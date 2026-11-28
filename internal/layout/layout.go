@@ -125,8 +125,53 @@ func (e *Engine) Layout(root *tree.Window, w, h float64) tree.Rect {
 }
 
 // children sizes and positions the visible children of b. w and h are b's outer
-// size; b's own padding and border are applied here, in one place.
+// size; b's own padding and border are applied here, in one place. A plain
+// container that was measured too short then grows to the height its children
+// took, so an auto-height column never clips the end of its own content.
 func (e *Engine) children(b *tree.NodeBase, w, h float64) {
+	e.placeChildren(b, w, h)
+	e.growAutoHeight(b, h)
+}
+
+// growAutoHeight stretches a plain container with no declared height to its
+// laid-out content. The parent reserved the measured height; a wrapped line or
+// a padded child can make the real content a little taller, and without this
+// the last row is unreachable inside the scroll viewport above.
+func (e *Engine) growAutoHeight(b *tree.NodeBase, h float64) {
+	if b.Height() >= 0 || b.Flex() > 0 {
+		// A height or a flex share is a viewport the parent chose; the
+		// container scrolls its content instead of growing past it.
+		return
+	}
+	if b.ScrollSet() && b.ScrollAxis() != tree.AxisNone {
+		// An explicit `scroll: true` asks for a viewport even at auto size.
+		return
+	}
+	switch b.Node().Kind() {
+	case "Column", "Row", "Flex", "Wrap", "Grid", "Stack", "ClipRRect":
+	default:
+		return
+	}
+	pe, be := b.PaddingEdges(), b.BorderEdges()
+	bottom := 0.0
+	for _, k := range b.Kids() {
+		if !k.Visible() {
+			continue
+		}
+		kb := k.Bounds()
+		if e := kb.Y + kb.H + k.MarginEdges().Bottom; e > bottom {
+			bottom = e
+		}
+	}
+	bottom += pe.Bottom + be.Bottom
+	if bottom > h+0.5 {
+		r := b.Bounds()
+		r.H = bottom
+		b.SetBounds(r)
+	}
+}
+
+func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 	kids := visibleChildren(b)
 	// A table places its own header and rows; the generic flow would treat a
 	// column as a child box.
@@ -1851,7 +1896,21 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 	insetW := pe.Left + pe.Right + be.Left + be.Right
 	insetH := pe.Top + pe.Bottom + be.Top + be.Bottom
 	kind := k.Node().Kind()
-	innerW := maxf(availW-insetW, 0)
+	// The content is measured at the width the box will have, not the width
+	// offered by the parent. A column with `maxWidth` laid its wrapped rows at
+	// the smaller width while they were measured at the full one, so the saved
+	// height was short by the extra lines.
+	boxW := availW
+	if dw := k.Width(); dw >= 0 {
+		boxW = dw
+	}
+	if mx := k.MaxWidth(); mx >= 0 && boxW > mx {
+		boxW = mx
+	}
+	if boxW < k.MinWidth() {
+		boxW = k.MinWidth()
+	}
+	innerW := maxf(boxW-insetW, 0)
 
 	switch kind {
 	case "Positioned":

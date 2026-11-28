@@ -75,3 +75,34 @@ func TestNaturalHeightFollowsFlexWidth(t *testing.T) {
 		t.Fatalf("inner height = %v, want the wrapped row plus the block", h)
 	}
 }
+
+// TestNaturalWidthClampsToMaxWidth keeps a wrapped box measured at the width it
+// is actually laid out at: `maxWidth` narrows it, so the rows wrap sooner and
+// the saved height has to include the extra lines.
+func TestNaturalWidthClampsToMaxWidth(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+		Column {
+			height: 600
+			Column {
+				id:       inner
+				maxWidth: 200
+				Wrap {
+					for range 5 {
+						Rectangle { width: 80 height: 20 }
+					}
+				}
+			}
+		}
+	}`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	layout.New(nil).Layout(tr.Root, 600, 600)
+	inner, ok := tr.ByID("inner")
+	if !ok {
+		t.Fatal("no inner")
+	}
+	if h := inner.Base().Bounds().H; h < 60 {
+		t.Fatalf("inner height = %v, want three rows of 20", h)
+	}
+}
