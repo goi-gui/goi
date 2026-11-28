@@ -1244,3 +1244,31 @@ func TestTextRelayoutsWhenExpressionChanges(t *testing.T) {
 		t.Fatalf("text width = %v, was %v", after, before)
 	}
 }
+
+// TestAutoFlexColumnKeepsItsContentHeight is the device screen's shape: a flex
+// child with no height of its own must hug its content, not shrink into a
+// viewport. The ancestor that has a height is the one that scrolls.
+func TestAutoFlexColumnKeepsItsContentHeight(t *testing.T) {
+	tr := build(t, `Window {
+		Column {
+			height: 200
+			Column {
+				id: page
+				flex: 1
+				Column { id: tall height: 500 }
+			}
+		}
+	}`)
+	New(nil).Layout(tr.Root, 300, 200)
+	page, _ := tr.ByID("page")
+	if h := page.Base().Bounds().H; h != 500 {
+		t.Fatalf("auto flex column height = %v, want the content's 500", h)
+	}
+	if page.Base().ScrollMax() != 0 {
+		t.Fatalf("the column scrolls instead of hugging its content: %v", page.Base().ScrollMax())
+	}
+	root := tr.Root.Children()[0].Base()
+	if root.ScrollMax() <= 0 {
+		t.Fatal("the sized page did not take the overflow")
+	}
+}

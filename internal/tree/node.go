@@ -711,6 +711,10 @@ func (b *NodeBase) SetAlignSelf(v string) { b.alignSelf.Set(v) }
 // SetScroll turns scrolling on or off for a node whose content overflows.
 func (b *NodeBase) SetScroll(v bool) { b.scroll.Set(v) }
 
+// ScrollSet reports whether the design or Go chose `scroll` explicitly, as
+// opposed to the container kind's default.
+func (b *NodeBase) ScrollSet() bool { return b.scroll.Written() }
+
 // SetRadius rounds all four corners.
 func (b *NodeBase) SetRadius(v float64) { b.radius.Set(v) }
 
