@@ -603,7 +603,13 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 	}
 	for i, k := range kids {
 		sz := sizes[i]
-		mw, mh := e.natural(k, availW, availH)
+		// A row's child wraps its text at the width the flex share gives it, so
+		// its cross size has to be measured at that width, not the whole row.
+		measureW := availW
+		if horizontal {
+			measureW = sz
+		}
+		mw, mh := e.natural(k, measureW, availH)
 		cs := mw
 		if horizontal {
 			cs = mh
@@ -1889,6 +1895,8 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 	stack := kind == "Stack" || kind == "Hero" || kind == "GestureDetector" || kind == "Point"
 	innerH := maxf(availH-insetH, 0)
 	var mainSum, maxW, maxH float64
+	widths := make([]float64, len(kids))
+	var usedMain, totalFlex float64
 	for i, c := range kids {
 		var cw, ch float64
 		if stack && c.Node().Kind() == "Positioned" {
@@ -1899,12 +1907,16 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 			// a padded card reserve the wrong number of wrapped lines.
 			cw, ch = e.natural(c, innerW, innerH)
 			if v := c.Width(); v >= 0 {
-				cw = v
+				cw = clampSize(v, minSize(c, true), maxSize(c, true))
+				// A declared width changes where the text wraps, so the height
+				// has to be measured at that width too.
+				_, ch = e.natural(c, cw, innerH)
 			}
 			if v := c.Height(); v >= 0 {
 				ch = v
 			}
 		}
+		widths[i] = cw
 		// Margins take room in the flow, so a column with no declared height
 		// must reserve them; without them its measured box was shorter than
 		// the children it then laid out, and it chose to scroll instead of
@@ -1913,6 +1925,8 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 		switch {
 		case horizontal:
 			mainSum += cw + me.Left + me.Right
+			usedMain += cw + me.Left + me.Right
+			totalFlex += c.Flex()
 		case stack:
 			mainSum = maxf(mainSum, cw)
 		default:
@@ -1927,9 +1941,33 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 		}
 		if i > 0 && !stack {
 			mainSum += spacing
+			if horizontal {
+				usedMain += spacing
+			}
 		}
 	}
 	if horizontal {
+		// A flex child's width is its share, not the whole row. Measuring every
+		// child at the full width undercounted a wrapped column's height, so a
+		// row laid out taller than the box the parent reserved and the parent
+		// chose to scroll instead of hugging its content.
+		if totalFlex > 0 && !stack {
+			delta := (innerW - usedMain) / totalFlex
+			for i, c := range kids {
+				if f := c.Flex(); f > 0 {
+					widths[i] = clampSize(widths[i]+delta*f, minSize(c, true), maxSize(c, true))
+				}
+			}
+			maxH = 0
+			for i, c := range kids {
+				_, ch := e.natural(c, widths[i], innerH)
+				if v := c.Height(); v >= 0 {
+					ch = v
+				}
+				me := c.MarginEdges()
+				maxH = maxf(maxH, ch+me.Top+me.Bottom)
+			}
+		}
 		return mainSum + insetW, maxH + insetH
 	}
 	if stack {
