@@ -49,18 +49,28 @@ func (b *NodeBase) ScrollAxis() Axis {
 	if !b.scroll.Get() {
 		return AxisNone
 	}
+	var axis Axis
 	switch b.Node().Kind() {
 	case "Row", "TitleBar", "Carousel":
-		return AxisX
+		axis = AxisX
 	case "Flex":
+		axis = AxisY
 		if b.Node().(*Flex).Direction.Get() != "column" {
-			return AxisX
+			axis = AxisX
 		}
-		return AxisY
 	case "Table":
-		return AxisBoth
+		axis = AxisBoth
+	default:
+		axis = AxisY
 	}
-	return AxisY
+	// A vertical container with no height and no flex share hugs its content:
+	// it has no viewport to scroll in, so a wheel over it must reach the
+	// ancestor that has one. Horizontal strips keep their default scrolling;
+	// they are the carousel row of thumbnails a design relies on.
+	if !b.scroll.Written() && axis == AxisY && b.Height() < 0 && b.Flex() <= 0 {
+		return AxisNone
+	}
+	return axis
 }
 
 // scrollsOn reports whether the node scrolls along one axis. AxisBoth scrolls

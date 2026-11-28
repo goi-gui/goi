@@ -440,8 +440,14 @@ func TestScrollDefaultsByKind(t *testing.T) {
 			t.Fatalf("%s: %v", kind, diag)
 		}
 		n := tr.Root.Children()[0].Base()
-		if got := n.ScrollAxis(); got != want {
-			t.Errorf("%s default axis = %v, want %v", kind, got, want)
+		autoWant := want
+		if want == AxisY {
+			// A vertical container with no height and no flex hugs its content;
+			// a horizontal strip keeps its default scrolling.
+			autoWant = AxisNone
+		}
+		if got := n.ScrollAxis(); got != autoWant {
+			t.Errorf("%s default axis = %v, want %v", kind, got, autoWant)
 		}
 
 		off := `Window { ` + kind + ` { scroll: false Rectangle { width: 10 height: 10 } } }`
