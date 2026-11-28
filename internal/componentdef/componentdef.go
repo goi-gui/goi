@@ -123,7 +123,7 @@ var props = map[string][]string{
 	"Checkbox":         {"label", "disabled", "readOnly", "checked"},
 	"RadioButton":      {"label", "disabled", "readOnly", "checked"},
 	"Switch":           {"label", "disabled", "readOnly", "checked", "icon", "iconOn", "iconOff", "filledIcon"},
-	"Slider":           {"variant", "orientation", "disabled", "readOnly", "value", "end", "center", "min", "max", "step", "showTooltip", "leadingIcon", "trailingIcon"},
+	"Slider":           {"variant", "orientation", "disabled", "readOnly", "value", "end", "center", "min", "max", "step", "showTooltip", "leadingIcon", "trailingIcon", "filledLeadingIcon", "filledTrailingIcon"},
 	"TextField":        {"label", "text", "placeholder", "supporting", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "autoFocus"},
 	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "autoFocus"},
 	"Tooltip":          {"text"},

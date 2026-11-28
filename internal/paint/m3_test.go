@@ -216,6 +216,37 @@ func TestSliderDrawsExpressiveTrack(t *testing.T) {
 	}
 }
 
+// TestFilledLeadingAndTrailingIcons fills one slot on its own: the leading
+// glyph of a slider and a dialog follows filledLeadingIcon while the trailing
+// glyph stays as it was.
+func TestFilledLeadingAndTrailingIcons(t *testing.T) {
+	l := m3list(t, `Window { Slider { value: 0.5 width: 240 leadingIcon: volume_mute trailingIcon: volume_up filledLeadingIcon: true } }`)
+	icons := map[string]bool{}
+	for _, op := range l.Ops {
+		if op.Kind == Text && op.Icon {
+			icons[op.Text] = op.FilledIcon
+		}
+	}
+	if !icons["volume_mute"] {
+		t.Fatalf("slider leading icon not filled: %v", icons)
+	}
+	if icons["volume_up"] {
+		t.Fatalf("slider trailing icon filled without its property: %v", icons)
+	}
+
+	// A dialog's leadingIcon is its only slot, so filledLeadingIcon fills it.
+	d := m3list(t, `Window { Dialog { label: "x" leadingIcon: info filledLeadingIcon: true } }`)
+	for _, op := range d.Ops {
+		if op.Kind == Text && op.Text == "info" {
+			if !op.FilledIcon {
+				t.Fatal("dialog leading icon not filled")
+			}
+			return
+		}
+	}
+	t.Fatalf("dialog leading icon not drawn:\n%s", d.Dump())
+}
+
 // TestSliderReadOnlyHidesTheThumb keeps a read-only slider a value display: no
 // handle to grab, and no gap left where one would sit.
 func TestSliderReadOnlyHidesTheThumb(t *testing.T) {

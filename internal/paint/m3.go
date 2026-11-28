@@ -1436,7 +1436,11 @@ func (l *List) paintSlider(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				color = iconOnActive
 			}
 			x, y := point(center)
-			l.iconIn(name, size, color, x, y, clip)
+			if leadingEnd {
+				l.leadingIconIn(name, size, color, x, y, clip)
+			} else {
+				l.trailingIconIn(name, size, color, x, y, clip)
+			}
 		}
 		place(leading, true)
 		place(trailing, false)
@@ -1862,7 +1866,7 @@ func (l *List) paintDialog(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	l.shadow(r, radius, m3.Elevation3)
 	l.fillRect(r, col.SurfaceContainerHigh, radius, 0, 0, clip)
 	if c.Icon.Get() != "" {
-		l.iconIn(c.Icon.Get(), 24, col.Secondary, r.X+r.W/2, r.Y+40, clip)
+		l.leadingIconIn(c.Icon.Get(), 24, col.Secondary, r.X+r.W/2, r.Y+40, clip)
 	}
 	y := r.Y + 24.0
 	if c.Icon.Get() != "" {
