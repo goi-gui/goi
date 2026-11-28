@@ -434,14 +434,34 @@ func TestScrollDefaultsByKind(t *testing.T) {
 		"NavigationRail": AxisY,
 	}
 	for kind, want := range axes {
+		// The default scrolling needs a size on the axis, from the design or
+		// from a flex share; a container that hugs its content is no viewport.
 		src := `Window { ` + kind + ` { Rectangle { width: 10 height: 10 } } }`
 		tr, diag := BuildSource([]byte(src), nil)
 		if !diag.Empty() {
 			t.Fatalf("%s: %v", kind, diag)
 		}
 		n := tr.Root.Children()[0].Base()
-		if got := n.ScrollAxis(); got != want {
-			t.Errorf("%s default axis = %v, want %v", kind, got, want)
+		if got := n.ScrollAxis(); got != AxisNone {
+			t.Errorf("%s auto-size axis = %v, want none", kind, got)
+		}
+
+		sized := `Window { ` + kind + ` { flex: 1 Rectangle { width: 10 height: 10 } } }`
+		tr, diag = BuildSource([]byte(sized), nil)
+		if !diag.Empty() {
+			t.Fatalf("%s: %v", kind, diag)
+		}
+		if got := tr.Root.Children()[0].Base().ScrollAxis(); got != want {
+			t.Errorf("%s flex axis = %v, want %v", kind, got, want)
+		}
+
+		withHeight := `Window { ` + kind + ` { height: 100 width: 100 Rectangle { width: 10 height: 10 } } }`
+		tr, diag = BuildSource([]byte(withHeight), nil)
+		if !diag.Empty() {
+			t.Fatalf("%s: %v", kind, diag)
+		}
+		if got := tr.Root.Children()[0].Base().ScrollAxis(); got != want {
+			t.Errorf("%s sized axis = %v, want %v", kind, got, want)
 		}
 
 		off := `Window { ` + kind + ` { scroll: false Rectangle { width: 10 height: 10 } } }`

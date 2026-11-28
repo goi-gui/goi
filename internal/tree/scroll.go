@@ -49,18 +49,42 @@ func (b *NodeBase) ScrollAxis() Axis {
 	if !b.scroll.Get() {
 		return AxisNone
 	}
+	var axis Axis
 	switch b.Node().Kind() {
 	case "Row", "TitleBar", "Carousel":
-		return AxisX
+		axis = AxisX
 	case "Flex":
+		axis = AxisY
 		if b.Node().(*Flex).Direction.Get() != "column" {
-			return AxisX
+			axis = AxisX
 		}
-		return AxisY
 	case "Table":
-		return AxisBoth
+		axis = AxisBoth
+	default:
+		axis = AxisY
 	}
-	return AxisY
+	// The containers that scroll by default need a size to scroll in: a
+	// height/width, a percentage, or a flex share. One with neither hugs its
+	// content and is not a viewport. An explicit `scroll: true` still opts in.
+	if !b.scroll.Written() && !b.scrollSized(axis) {
+		return AxisNone
+	}
+	return axis
+}
+
+// scrollSized reports whether the node has a size along axis for the default
+// scrolling to fill: a declared size, or a flex share in its parent.
+func (b *NodeBase) scrollSized(axis Axis) bool {
+	flex := b.Flex() > 0
+	switch axis {
+	case AxisX:
+		return b.Width() >= 0 || flex
+	case AxisY:
+		return b.Height() >= 0 || flex
+	case AxisBoth:
+		return b.Width() >= 0 || b.Height() >= 0 || flex
+	}
+	return false
 }
 
 // scrollsOn reports whether the node scrolls along one axis. AxisBoth scrolls
