@@ -1986,6 +1986,66 @@ Window {
 	}
 }
 
+// TestDefinitionOfPropsAndLoopFields jumps from a prop and a loop variable,
+// and from the shape fields they read, to the declarations.
+func TestDefinitionOfPropsAndLoopFields(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := `props {
+	user DeviceUser
+}
+
+type DeviceUser {
+	ImgURL string
+}
+
+type Device {
+	Users []DeviceUser
+}
+
+bridge {
+	selectedDevice Device
+}
+
+Window {
+	Column {
+		for _, user := range bridge.selectedDevice.Users {
+			Text { text: user.ImgURL }
+		}
+		Text { text: props.user.ImgURL }
+	}
+}`
+	uri := writeDesign(t, dir, "part.goi", src)
+	c.openDoc(uri, src)
+
+	for _, tc := range []struct {
+		marker  string
+		at      int
+		wantIdx int
+	}{
+		{"user.ImgURL", 1, strings.Index(src, "_, user := range") + len("_, ")},
+		{"user.ImgURL", len("user.") + 2, strings.Index(src, "ImgURL string")},
+		{"props.user", 1, strings.Index(src, "props {")},
+		{"props.user", len("props.") + 2, strings.Index(src, "user DeviceUser")},
+		{"props.user.ImgURL", len("props.user.") + 2, strings.Index(src, "ImgURL string")},
+	} {
+		res := c.request("textDocument/definition", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, tc.marker, tc.at),
+		})
+		var locs []location
+		if err := json.Unmarshal(res, &locs); err != nil {
+			t.Fatal(err)
+		}
+		if len(locs) != 1 {
+			t.Fatalf("%q+%d: locations = %+v, want one", tc.marker, tc.at, locs)
+		}
+		if want := pos(src, tc.wantIdx); locs[0].Range.Start != want {
+			t.Fatalf("%q+%d: definition = %+v, want %+v", tc.marker, tc.at, locs[0].Range.Start, want)
+		}
+	}
+}
+
 // TestFormattingAnswersWithOneEdit covers save-on-format: the server formats the
 // whole document, and answers with no edits when the file is already clean.
 func TestFormattingAnswersWithOneEdit(t *testing.T) {

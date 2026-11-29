@@ -2257,10 +2257,12 @@ func (s *Server) definition(raw json.RawMessage) any {
 			return []location{{URI: d.uri, Range: idx.at(at, at+len(call.Name))}}
 		}
 	}
-	// A bridge reference jumps to the variable or the shape field it names.
+	// A reference jumps to the declaration each of its parts names: the
+	// bridge or props block, its variable or prop, and a shape field.
 	if r := refAt(file, off); r != nil {
 		seg := refSegment(r, off)
-		if r.ID == "bridge" || r.ID == "data" {
+		switch r.ID {
+		case "bridge", "data":
 			switch {
 			case seg == 0:
 				// The keyword may be the first byte of the file, so 0 is a
@@ -2283,6 +2285,45 @@ func (s *Server) definition(raw json.RawMessage) any {
 				if dv := file.Var(r.Prop); dv != nil {
 					if field := typeFieldAt(file, &dv.Type, r.Path, seg-2); field != nil {
 						return []location{{URI: d.uri, Range: idx.at(int(field.NameAt), int(field.NameAt)+len(field.Name))}}
+					}
+				}
+			}
+		case "props":
+			switch {
+			case seg == 0:
+				at := int(file.PropsAt)
+				if at+len("props") <= len(d.text) && string(d.text[at:at+len("props")]) == "props" {
+					return []location{{URI: d.uri, Range: idx.at(at, at+len("props"))}}
+				}
+			case seg == 1:
+				if pr := file.Prop(r.Prop); pr != nil {
+					return []location{{URI: d.uri, Range: idx.at(int(pr.NameAt), int(pr.NameAt)+len(pr.Name))}}
+				}
+			default:
+				if pr := file.Prop(r.Prop); pr != nil {
+					if field := typeFieldAt(file, &pr.Type, r.Path, seg-2); field != nil {
+						return []location{{URI: d.uri, Range: idx.at(int(field.NameAt), int(field.NameAt)+len(field.Name))}}
+					}
+				}
+			}
+		default:
+			// A loop variable names the binding in its for, and its fields
+			// name the declared shape of the element the loop walks.
+			if sh := loopShapeAt(file, d.text, off, r.ID); sh != nil {
+				switch seg {
+				case 0:
+					if at, ok := loopVarDeclAt(file, off, r.ID); ok {
+						return []location{{URI: d.uri, Range: idx.at(at, at+len(r.ID))}}
+					}
+				case 1:
+					if field := fieldInShape(sh, r.Prop); field != nil {
+						return []location{{URI: d.uri, Range: idx.at(int(field.NameAt), int(field.NameAt)+len(field.Name))}}
+					}
+				default:
+					if field := fieldInShape(sh, r.Prop); field != nil {
+						if next := typeFieldAt(file, &field.Type, r.Path, seg-2); next != nil {
+							return []location{{URI: d.uri, Range: idx.at(int(next.NameAt), int(next.NameAt)+len(next.Name))}}
+						}
 					}
 				}
 			}
@@ -2962,6 +3003,63 @@ func typeFieldAt(file *syntax.File, t *syntax.Type, path []string, want int) *sy
 		t = &field.Type
 	}
 	return nil
+}
+
+// fieldInShape finds a declared field by name, ignoring the first letter's case.
+func fieldInShape(sh *syntax.DataShape, name string) *syntax.DataField {
+	if sh == nil {
+		return nil
+	}
+	for i := range sh.Fields {
+		if fieldMatchesName(sh.Fields[i].Name, name) {
+			return &sh.Fields[i]
+		}
+	}
+	return nil
+}
+
+// loopVarDeclAt returns the position of the loop binding named name in the for
+// block that contains off.
+func loopVarDeclAt(file *syntax.File, off int, name string) (int, bool) {
+	if file == nil || file.Root == nil {
+		return 0, false
+	}
+	var at int
+	found := false
+	var walk func(*syntax.Block)
+	walk = func(blk *syntax.Block) {
+		if found || off <= int(blk.At) || off > int(blk.Close) {
+			return
+		}
+		if blk.Kind == syntax.BlockFor {
+			if blk.LoopVal() == name {
+				at, found = int(blk.ValAt), true
+				return
+			}
+			if blk.LoopKey() == name {
+				at, found = int(blk.KeyAt), true
+				return
+			}
+		}
+		for _, br := range blk.Branches {
+			for _, m := range br.Members {
+				switch x := m.(type) {
+				case *syntax.Block:
+					walk(x)
+				case *syntax.Element:
+					walkElementsIn(x, walk)
+				}
+			}
+		}
+	}
+	syntax.WalkElements(file.Root, func(e *syntax.Element) {
+		for _, m := range e.Members {
+			if blk, ok := m.(*syntax.Block); ok {
+				walk(blk)
+			}
+		}
+	})
+	return at, found
 }
 
 // setupFuncAt returns the file offset of a setup function's declaration name.
