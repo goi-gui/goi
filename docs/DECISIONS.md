@@ -3220,3 +3220,12 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   path, which left the cell's written flag false; once the inherited sides read
   that flag, a transitioned border or margin looked unset. The raw write now
   marks the cell, because a transition is still the design asking for the value.
+- **A size accepts `nil` too, and -1 keeps its old meaning.** `width`, `height`,
+  `size` and the min/max limits join the nullable properties: `nil` returns them
+  to auto, 0 or no limit, while -1 stays the sentinel existing designs use. A
+  negative box has no meaning, so unlike a margin side these do not read as nil
+  when unwritten; `parent.width` still returns -1 (auto) rather than poisoning an
+  arithmetic expression. The Go API stays on plain floats for the aggregate
+  setters: their absent state is still a number (-1 auto, 0 none), so a pointer
+  would only add a second spelling. Pointers are reserved for the sides whose
+  absent state stopped being a number once a negative margin became real.

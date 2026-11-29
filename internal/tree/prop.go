@@ -297,9 +297,13 @@ func (p *NamedProp) SetDefault(v syntax.Value) bool {
 
 // clear returns the property to its default, for a design's `nil`.
 func (p *NamedProp) clear() {
-	switch c := p.cell.(type) {
-	case *Prop[float64]:
-		c.Clear()
+	switch p.kind {
+	case propSize:
+		b := p.cell.(*NodeBase)
+		b.width.Clear()
+		b.height.Clear()
+	case propNumber:
+		p.cell.(*Prop[float64]).Clear()
 	}
 }
 

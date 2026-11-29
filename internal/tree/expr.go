@@ -1293,7 +1293,7 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 	}
 	// An inherited property that nobody wrote has no value: reading it yields
 	// nil, so `marginRight: parent.marginRight` clears the child's side too.
-	if schema.NullableProp(prop) && !b.PropWritten(prop) {
+	if schema.InheritedProp(prop) && !b.PropWritten(prop) {
 		return nilValue{}, true
 	}
 	if spec, ok := b.exprSpecFor(prop); ok {

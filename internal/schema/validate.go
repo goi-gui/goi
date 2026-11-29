@@ -1270,7 +1270,7 @@ func (v *validator) checkNumeric(e *syntax.Element, pd *Prop, val syntax.Value) 
 	case *syntax.Nil:
 		if !NullableProp(pd.Name) {
 			v.add(x.At, x.At+4,
-				fmt.Sprintf("%s.%s cannot be nil: only an inherited side can (margin, padding, radius, border and a Positioned edge)", e.Name, pd.Name), "")
+				fmt.Sprintf("%s.%s cannot be nil: only an inherited side or a size can (margin, padding, radius, border, a Positioned edge, or width/height/size/min/max)", e.Name, pd.Name), "")
 		}
 		return true
 	case *syntax.Index:

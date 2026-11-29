@@ -285,3 +285,49 @@ func TestParentInheritedSide(t *testing.T) {
 		t.Fatalf("b right = %v, want the child's own margin", got)
 	}
 }
+
+// TestNilSizes: `nil` returns a size to auto or a limit to none, while -1 keeps
+// meaning the same thing, so existing designs do not change.
+func TestNilSizes(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window {
+		Rectangle {
+			id: auto
+			width: nil
+			height: nil
+			size: nil
+			minWidth: nil
+			minHeight: nil
+			maxWidth: nil
+			maxHeight: nil
+		}
+		Rectangle {
+			id: sized
+			width: 100
+			height: 50
+			minWidth: 10
+			minHeight: 5
+			maxWidth: 300
+			maxHeight: 200
+		}
+		Rectangle { id: sentinel width: -1 height: -1 maxWidth: -1 }
+	}`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	tr.ApplyExpressions()
+	auto := tr.ids["auto"].Base()
+	if auto.Width() != -1 || auto.Height() != -1 || auto.MinWidth() != 0 ||
+		auto.MinHeight() != 0 || auto.MaxWidth() != -1 || auto.MaxHeight() != -1 {
+		t.Fatalf("nil sizes = %v %v min %v %v max %v %v",
+			auto.Width(), auto.Height(), auto.MinWidth(), auto.MinHeight(), auto.MaxWidth(), auto.MaxHeight())
+	}
+	sized := tr.ids["sized"].Base()
+	if sized.Width() != 100 || sized.Height() != 50 || sized.MinWidth() != 10 ||
+		sized.MinHeight() != 5 || sized.MaxWidth() != 300 || sized.MaxHeight() != 200 {
+		t.Fatalf("sized = %v %v min %v %v max %v %v",
+			sized.Width(), sized.Height(), sized.MinWidth(), sized.MinHeight(), sized.MaxWidth(), sized.MaxHeight())
+	}
+	if tr.ids["sentinel"].Base().Width() != -1 {
+		t.Fatal("-1 stopped meaning auto")
+	}
+}

@@ -756,11 +756,31 @@ func RootNames() []string { return []string{"Window"} }
 // the checker both accept.
 func ValidID(name string) bool { return idPattern.MatchString(name) }
 
-// NullableProp reports whether a property starts at "inherit" and accepts
-// `nil` to return to it. A negative number is a real value here, so `nil` is
-// what clears the override: margin and padding sides and axes, radius sides and
-// corners, border thicknesses, and the four Positioned edges.
+// NullableProp reports whether a property accepts `nil` to return to the value
+// it starts at: the inherited sides and offsets, and the size properties whose
+// -1 means auto. A negative number is still meaningless for a size, so -1 keeps
+// working there; on an inherited side it is a real value.
 func NullableProp(name string) bool {
+	switch name {
+	case "marginX", "marginY",
+		"marginTop", "marginRight", "marginBottom", "marginLeft",
+		"paddingX", "paddingY",
+		"paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+		"radiusTop", "radiusRight", "radiusBottom", "radiusLeft",
+		"radiusTopLeft", "radiusTopRight", "radiusBottomRight", "radiusBottomLeft",
+		"borderThickness", "borderXThickness", "borderYThickness",
+		"borderTopThickness", "borderRightThickness", "borderBottomThickness", "borderLeftThickness",
+		"left", "top", "right", "bottom",
+		"width", "height", "size", "minWidth", "minHeight", "maxWidth", "maxHeight":
+		return true
+	}
+	return false
+}
+
+// InheritedProp reports whether an unwritten property reads as nil rather than
+// its sentinel. A size keeps -1 (auto) when read; a side that follows an
+// aggregate has no number of its own.
+func InheritedProp(name string) bool {
 	switch name {
 	case "marginX", "marginY",
 		"marginTop", "marginRight", "marginBottom", "marginLeft",
