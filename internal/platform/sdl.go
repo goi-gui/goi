@@ -50,16 +50,6 @@ func sdlStartVideo() error {
 
 func sdlQuit() { sdl.Quit() }
 
-// sdlUsableSize is the desktop area the window manager leaves for windows, in
-// logical pixels. It sizes a window whose design names no size.
-func sdlUsableSize() (int, int, bool) {
-	r, err := sdl.GetPrimaryDisplay().UsableBounds()
-	if err != nil || r.W <= 0 || r.H <= 0 {
-		return 0, 0, false
-	}
-	return int(r.W), int(r.H), true
-}
-
 func sdlShowWindow(p unsafe.Pointer) {
 	if p != nil {
 		_ = (*sdl.Window)(p).Show()
@@ -272,8 +262,22 @@ func sdlSetWindowSize(p unsafe.Pointer, w, h int) {
 
 func sdlSetSizeLimits(p unsafe.Pointer, minW, minH, maxW, maxH int) {
 	win := (*sdl.Window)(p)
-	_ = win.SetMinimumSize(int32(minW), int32(minH))
-	_ = win.SetMaximumSize(int32(maxW), int32(maxH))
+	// A zero is "no limit" in goi, but SDL treats 0 as a real minimum or
+	// maximum and resizes the window to 1x1 when it is asked for one on a
+	// Wayland window. Skip an unset side; a set maximum uses a huge value for
+	// the other axis instead of a zero.
+	if minW > 0 || minH > 0 {
+		_ = win.SetMinimumSize(int32(minW), int32(minH))
+	}
+	if maxW > 0 || maxH > 0 {
+		if maxW <= 0 {
+			maxW = 1 << 20
+		}
+		if maxH <= 0 {
+			maxH = 1 << 20
+		}
+		_ = win.SetMaximumSize(int32(maxW), int32(maxH))
+	}
 }
 
 func sdlSetFullscreen(p unsafe.Pointer, on bool) { _ = (*sdl.Window)(p).SetFullscreen(on) }

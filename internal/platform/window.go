@@ -84,27 +84,23 @@ func (p *Window) SetTextInput(active bool, x, y, w, h float64) {
 	sdlSetTextInputArea(p.win, int(x), int(y), int(w), int(h))
 }
 
-// autoWindowSize is the fallback a zero width or height asks for. On Wayland a
-// compositor lays new windows out itself: niri's default is a half-width column
-// with the full height, so asking for that lets it keep its own rule. Other
-// backends get half the usable area, or 1024x768 when the display reports none.
-func autoWindowSize() (int, int) {
-	if w, h, ok := sdlUsableSize(); ok {
-		if sdlVideoDriver() == "wayland" {
-			return w / 2, h
-		}
-		return w / 2, h / 2
-	}
-	return 1024, 768
-}
-
 // New creates the window. Call Init once on the main goroutine first.
 // decorated=false hides the platform title bar, so the design draws its own.
 func New(title string, width, height int, decorated bool) (*Window, error) {
-	// 0 means "the desktop decides". A compositor only offers its size to a
-	// resizable window, so the flags below are what make that work.
+	// 0 means "the desktop decides". On Wayland the compositor must choose the
+	// initial column; passing a size would make it honour that instead. Other
+	// backends keep the old 480x320 start, with a missing side filled from it.
 	if width <= 0 || height <= 0 {
-		width, height = autoWindowSize()
+		if width <= 0 && height <= 0 && sdlVideoDriver() == "wayland" {
+			width, height = 0, 0
+		} else {
+			if width <= 0 {
+				width = 480
+			}
+			if height <= 0 {
+				height = 320
+			}
+		}
 	}
 	win, err := sdlCreateWindow(title, width, height, decorated)
 	if err != nil {
