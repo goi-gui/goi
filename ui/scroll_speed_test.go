@@ -326,3 +326,33 @@ func TestDragScrollsTheHorizontalRow(t *testing.T) {
 	}
 	in.MouseUp(10, 50, 0)
 }
+
+// stackPageUI is the gallery's page shape: an auto-height Column in a Stack,
+// which the stack stretches to its own box.
+const stackPageUI = `Window {
+	Stack {
+		Column {
+			id: page
+			Column { width: 300 height: 600 }
+		}
+	}
+}`
+
+// TestStackPageScrolls: an auto-height page inside a Stack is still a viewport,
+// because the stack gives it the box. The wheel must scroll it rather than run
+// off to a parent that has nothing to scroll.
+func TestStackPageScrolls(t *testing.T) {
+	_, win, in := inputFixture(t, stackPageUI, 300, 300)
+	page, ok := win.tree.ByID("page")
+	if !ok {
+		t.Fatal("no page")
+	}
+	if got := page.Base().ScrollAxis(); got != tree.AxisY {
+		t.Fatalf("axis = %v, want Y", got)
+	}
+	in.MouseMove(50, 50)
+	in.Scroll(0, -1, false)
+	if got := page.Base().ScrollOffset(); got != float64(scrollStep) {
+		t.Fatalf("offset = %v, want one step %v", got, float64(scrollStep))
+	}
+}

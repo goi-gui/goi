@@ -68,9 +68,27 @@ func (b *NodeBase) ScrollAxis() Axis {
 	// ancestor that has one. Horizontal strips keep their default scrolling;
 	// they are the carousel row of thumbnails a design relies on.
 	if !b.scroll.Written() && axis == AxisY && b.Height() < 0 && b.Flex() <= 0 {
-		return AxisNone
+		// A Stack or the Window overlays its children and stretches an
+		// undeclared one to its own box, so that child has a viewport after
+		// all. Every other auto-height column hugs its content and must let the
+		// wheel reach the ancestor that has one.
+		if !b.StretchedByOverlay() {
+			return AxisNone
+		}
 	}
 	return axis
+}
+
+// StretchedByOverlay reports whether an overlay parent (a Stack, or the Window
+// that overlays its children) gave this node its box instead of leaving it at
+// its measured size. An undeclared child of either fills the area, so it has a
+// viewport to scroll in even without a declared height.
+func (b *NodeBase) StretchedByOverlay() bool {
+	if b.parent == nil || b.Node().Kind() == "Positioned" {
+		return false
+	}
+	kind := b.parent.Node().Kind()
+	return kind == "Stack" || kind == "Window"
 }
 
 // scrollsOn reports whether the node scrolls along one axis. AxisBoth scrolls

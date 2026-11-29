@@ -3229,3 +3229,10 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   setters: their absent state is still a number (-1 auto, 0 none), so a pointer
   would only add a second spelling. Pointers are reserved for the sides whose
   absent state stopped being a number once a negative margin became real.
+- **A Stack or the Window gives an undeclared child its viewport.** The auto-
+  height scroll rule says a vertical container without a height or flex hugs its
+  content, so the wheel reaches an ancestor. A Stack (and the Window, which
+  overlays the same way) stretches an undeclared child to its own box, so that
+  child already has a viewport: it keeps the box, scrolls its overflow, and is
+  not grown to its content. Without both halves the gallery's page column grew
+  past the stack and clipped its last rows with no way to scroll.

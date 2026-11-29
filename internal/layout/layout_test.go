@@ -1283,3 +1283,32 @@ func TestNegativeEdges(t *testing.T) {
 	want(t, bounds(t, tr, "p"), -10, -4, 20, 20)
 	want(t, bounds(t, tr, "b"), 0, 5, 10, 10)
 }
+
+// TestStackChildScrolls: an undeclared child of a Stack fills the stack, so it
+// keeps that box as its viewport and scrolls its taller content instead of
+// growing to it.
+func TestStackChildScrolls(t *testing.T) {
+	tr := build(t, `Window {
+		Stack {
+			Column {
+				id:      page
+				spacing: 10
+				Rectangle { width: 10 height: 200 }
+				Rectangle { width: 10 height: 200 }
+				Rectangle { width: 10 height: 200 }
+			}
+		}
+	}`)
+	New(nil).Layout(tr.Root, 300, 200)
+	n, _ := tr.ByID("page")
+	page := n.Base()
+	if got := page.ScrollAxis(); got != tree.AxisY {
+		t.Fatalf("axis = %v, want Y", got)
+	}
+	if got := page.Bounds(); got.W != 300 || got.H != 200 {
+		t.Fatalf("page box = %+v, want the stack viewport", got)
+	}
+	if got := page.ScrollMax(); got <= 0 {
+		t.Fatalf("scroll max = %v, want the overflow", got)
+	}
+}

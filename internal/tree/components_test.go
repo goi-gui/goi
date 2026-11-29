@@ -439,15 +439,22 @@ func TestScrollDefaultsByKind(t *testing.T) {
 		if !diag.Empty() {
 			t.Fatalf("%s: %v", kind, diag)
 		}
-		n := tr.Root.Children()[0].Base()
-		autoWant := want
-		if want == AxisY {
-			// A vertical container with no height and no flex hugs its content;
-			// a horizontal strip keeps its default scrolling.
-			autoWant = AxisNone
+		// The Window overlays its children and stretches an undeclared one, so
+		// even an auto-height vertical container is a viewport there.
+		if got := tr.Root.Children()[0].Base().ScrollAxis(); got != want {
+			t.Errorf("%s under Window = %v, want %v", kind, got, want)
 		}
-		if got := n.ScrollAxis(); got != autoWant {
-			t.Errorf("%s default axis = %v, want %v", kind, got, autoWant)
+		if want == AxisY {
+			// Inside a plain Column there is no imposed box, so an auto-height
+			// vertical container hugs its content instead.
+			nested := `Window { Column { ` + kind + ` { Rectangle { width: 10 height: 10 } } } }`
+			tr, diag = BuildSource([]byte(nested), nil)
+			if !diag.Empty() {
+				t.Fatalf("%s nested: %v", kind, diag)
+			}
+			if got := tr.Root.Children()[0].Base().Children()[0].Base().ScrollAxis(); got != AxisNone {
+				t.Errorf("%s inside a Column = %v, want none", kind, got)
+			}
 		}
 
 		off := `Window { ` + kind + ` { scroll: false Rectangle { width: 10 height: 10 } } }`

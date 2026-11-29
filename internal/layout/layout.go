@@ -138,6 +138,12 @@ func (e *Engine) children(b *tree.NodeBase, w, h float64) {
 // a padded child can make the real content a little taller, and without this
 // the last row is unreachable inside the scroll viewport above.
 func (e *Engine) growAutoHeight(b *tree.NodeBase, h float64) {
+	// A Stack (and the Window, which overlays the same way) stretched this
+	// undeclared child to the box it sits in. That box is the viewport; growing
+	// the child to its content would remove the overflow it should scroll.
+	if b.Height() < 0 && b.Flex() <= 0 && b.StretchedByOverlay() {
+		return
+	}
 	if b.Height() >= 0 || b.Flex() > 0 {
 		// A height or a flex share is a viewport the parent chose; the
 		// container scrolls its content instead of growing past it.
