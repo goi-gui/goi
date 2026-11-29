@@ -3679,3 +3679,151 @@ func TestSetupTypeErrorsAreReported(t *testing.T) {
 		t.Fatalf("setup type error was not reported: %v", diags)
 	}
 }
+
+// TestParentHoverAndDefinition covers the two editor answers a `parent` chain
+// needs: the word explains the element it names, and it jumps there.
+func TestParentHoverAndDefinition(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "Window {\n\tColumn {\n\t\tspacing: 8\n\t\tIcon { width: parent.spacing }\n\t}\n}\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	hover := func(needle string, off int) string {
+		res := c.request("textDocument/hover", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, needle, off),
+		})
+		var h struct {
+			Contents doc `json:"contents"`
+		}
+		if err := json.Unmarshal(res, &h); err != nil {
+			t.Fatal(err)
+		}
+		return h.Contents.Value
+	}
+	if got := hover("parent.spacing", 1); !strings.Contains(got, "Column") {
+		t.Fatalf("parent hover = %q", got)
+	}
+	if got := hover("parent.spacing", len("parent.s")); !strings.Contains(got, "spacing") {
+		t.Fatalf("parent property hover = %q", got)
+	}
+
+	res := c.request("textDocument/definition", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     at(t, src, "parent.spacing", 1),
+	})
+	var locs []location
+	if err := json.Unmarshal(res, &locs); err != nil {
+		t.Fatal(err)
+	}
+	if len(locs) != 1 || locs[0].Range.Start != at(t, src, "Column", 0) {
+		t.Fatalf("parent definition = %+v, want the Column", locs)
+	}
+
+	res = c.request("textDocument/definition", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     at(t, src, "parent.spacing", len("parent.s")),
+	})
+	if err := json.Unmarshal(res, &locs); err != nil {
+		t.Fatal(err)
+	}
+	if len(locs) != 1 || locs[0].Range.Start != at(t, src, "spacing: 8", 0) {
+		t.Fatalf("property definition = %+v, want the spacing line", locs)
+	}
+}
+
+// TestReferencesRenameAndHighlight: an id is one name in two places, so the
+// editor can list, rename and highlight both.
+func TestReferencesRenameAndHighlight(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "Window {\n\tColumn {\n\t\tRectangle { id: box width: 10 }\n\t\tRectangle { width: box.width }\n\t}\n}\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	pos := at(t, src, "box.width", 1)
+	res := c.request("textDocument/references", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     pos,
+	})
+	var locs []location
+	if err := json.Unmarshal(res, &locs); err != nil {
+		t.Fatal(err)
+	}
+	if len(locs) != 2 {
+		t.Fatalf("references = %+v, want the declaration and the use", locs)
+	}
+
+	res = c.request("textDocument/documentHighlight", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     pos,
+	})
+	var highlights []struct {
+		Range rng `json:"range"`
+	}
+	if err := json.Unmarshal(res, &highlights); err != nil {
+		t.Fatal(err)
+	}
+	if len(highlights) != 2 {
+		t.Fatalf("highlights = %+v", highlights)
+	}
+
+	res = c.request("textDocument/prepareRename", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     pos,
+	})
+	var prep struct {
+		Placeholder string `json:"placeholder"`
+	}
+	if err := json.Unmarshal(res, &prep); err != nil {
+		t.Fatal(err)
+	}
+	if prep.Placeholder != "box" {
+		t.Fatalf("prepareRename = %+v", prep)
+	}
+
+	res = c.request("textDocument/rename", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     pos,
+		"newName":      "panel",
+	})
+	var edit struct {
+		Changes map[string][]textEdit `json:"changes"`
+	}
+	if err := json.Unmarshal(res, &edit); err != nil {
+		t.Fatal(err)
+	}
+	edits := edit.Changes[uri]
+	if len(edits) != 2 {
+		t.Fatalf("rename edits = %+v", edits)
+	}
+	for _, e := range edits {
+		if e.NewText != "panel" {
+			t.Fatalf("rename text = %q", e.NewText)
+		}
+	}
+}
+
+// TestDocumentLinkOpensTheImport keeps a fragment import clickable.
+func TestDocumentLinkOpensTheImport(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	fragURI := writeDesign(t, dir, "Side.goi", "props { title string }\nColumn { }\n")
+	src := "import Side \"./Side.goi\"\nWindow {\n\tSide { }\n}\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	res := c.request("textDocument/documentLink", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+	})
+	var links []struct {
+		Target string `json:"target"`
+	}
+	if err := json.Unmarshal(res, &links); err != nil {
+		t.Fatal(err)
+	}
+	if len(links) != 1 || links[0].Target != fragURI {
+		t.Fatalf("links = %+v, want %s", links, fragURI)
+	}
+}

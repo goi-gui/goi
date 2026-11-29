@@ -447,3 +447,41 @@ func MustByID[T Node](w *Window, id string) T {
 	}
 	return n
 }
+
+// Parent returns the parent of n, typed, the Go side of `parent` in a design:
+//
+//	column, err := ui.Parent[*ui.Column](icon)
+//
+// A missing parent or a type mismatch returns an error explaining which.
+func Parent[T Node](n Node) (T, error) {
+	var zero T
+	if n == nil || n.Base() == nil {
+		return zero, fmt.Errorf("ui: a nil node has no parent")
+	}
+	p := n.Base().Parent()
+	if p == nil {
+		return zero, fmt.Errorf("ui: element %q is the root, so it has no parent", n.Base().ID())
+	}
+	t, ok := p.(T)
+	if !ok {
+		return zero, fmt.Errorf("ui: parent of %q is %s, not %T", n.Base().ID(), p.Kind(), zero)
+	}
+	return t, nil
+}
+
+// MustParent is Parent but panics, for a Bind body where the parent is part of
+// the design.
+func MustParent[T Node](n Node) T {
+	p, err := Parent[T](n)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+// Ptr returns a pointer to v, for a setter whose nil means "inherit" while the
+// pointer writes a real value, including a negative one:
+//
+//	node.SetMarginTop(ui.Ptr(-10))
+//	node.SetMarginTop(nil) // follow margin again
+func Ptr[T any](v T) *T { return &v }

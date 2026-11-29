@@ -120,6 +120,16 @@ func (s *Server) handle(m *message) error {
 		return s.reply(m, s.foldingRanges(m.Params))
 	case "textDocument/definition":
 		return s.reply(m, s.definition(m.Params))
+	case "textDocument/references":
+		return s.reply(m, s.references(m.Params))
+	case "textDocument/prepareRename":
+		return s.reply(m, s.prepareRename(m.Params))
+	case "textDocument/rename":
+		return s.reply(m, s.rename(m.Params))
+	case "textDocument/documentHighlight":
+		return s.reply(m, s.documentHighlight(m.Params))
+	case "textDocument/documentLink":
+		return s.reply(m, s.documentLinks(m.Params))
 	case "textDocument/formatting":
 		return s.reply(m, s.formatting(m.Params))
 	case "textDocument/codeAction":
@@ -183,9 +193,15 @@ func (s *Server) initialize(raw json.RawMessage) any {
 				"triggerCharacters": []string{":", " ", "$", ".", "\"", "/"},
 				"resolveProvider":   false,
 			},
-			"hoverProvider":              true,
-			"definitionProvider":         true,
+			"hoverProvider":             true,
+			"definitionProvider":        true,
+			"referencesProvider":        true,
+			"documentHighlightProvider": true,
+			"renameProvider": map[string]any{
+				"prepareProvider": true,
+			},
 			"documentSymbolProvider":     true,
+			"documentLinkProvider":       map[string]any{},
 			"documentFormattingProvider": true,
 			"foldingRangeProvider":       true,
 			"codeActionProvider": map[string]any{

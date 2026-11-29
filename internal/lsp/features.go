@@ -1349,6 +1349,12 @@ func valueItems(file *syntax.File, prop string, src []byte, off int, prefix stri
 		return append(fragmentValueItems(file, prop, frag, prefix), setupValueItems(file, off)...), false
 	}
 	if pd := el.Prop(prop); pd != nil {
+		if pd.Type == schema.TypeNumber && schema.NullableProp(prop) {
+			out = append(out, completionResult{
+				Label: "nil", Kind: kindKeyword,
+				Detail: prop + ": nil · follows the inherited value",
+			})
+		}
 		switch {
 		case isIconProp(prop) && pd.Type == schema.TypeString:
 			out, truncated = iconItems(prefix, inString)
@@ -1891,6 +1897,31 @@ func (s *Server) hover(raw json.RawMessage) any {
 				"range":    idx.at(propStart, propStart+len(r.Prop)),
 			}
 		}
+		if hasParentStep(r) && (r.ID == "parent" || refSegment(r, off) > 0) {
+			target, ok := parentTarget(file, r, off)
+			if !ok {
+				return nil
+			}
+			seg := refSegment(r, off)
+			start, end := refSegmentRange(r, seg)
+			if prop, isProp := parentProperty(r, off); isProp {
+				if el, ok := schema.Lookup(target.Name); ok {
+					if pd := el.Prop(prop); pd != nil {
+						return map[string]any{
+							"contents": doc{Kind: "markdown", Value: propDoc(el.Name, *pd)},
+							"range":    idx.at(start, end),
+						}
+					}
+				}
+			}
+			if el, ok := schema.Lookup(target.Name); ok {
+				return map[string]any{
+					"contents": doc{Kind: "markdown", Value: elementDoc(el)},
+					"range":    idx.at(start, end),
+				}
+			}
+			return nil
+		}
 		if r.ID == "props" {
 			// Either half of props.title explains the prop.
 			if pr := file.Prop(r.Prop); pr != nil {
@@ -2300,6 +2331,22 @@ func (s *Server) definition(raw json.RawMessage) any {
 	// bridge or props block, its variable or prop, and a shape field.
 	if r := refAt(file, off); r != nil {
 		seg := refSegment(r, off)
+		// A parent chain jumps to the element it names: the base goes to its
+		// id, a step to the ancestor, and the property to the line that wrote
+		// it on that ancestor.
+		if hasParentStep(r) && (r.ID == "parent" || seg > 0) {
+			target, ok := parentTarget(file, r, off)
+			if !ok {
+				return nil
+			}
+			at, n := int(target.NameAt), len(target.Name)
+			if prop, isProp := parentProperty(r, off); isProp {
+				if p := propertyOf(target, prop); p != nil {
+					at, n = int(p.NameAt), len(p.Name)
+				}
+			}
+			return []location{{URI: d.uri, Range: idx.at(at, at+n)}}
+		}
 		switch r.ID {
 		case "bridge", "data":
 			switch {
