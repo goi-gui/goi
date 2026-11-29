@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"sync/atomic"
 	"time"
 
@@ -65,6 +66,26 @@ func (a *App) initWindow(w *Window) error {
 	pw, err := platform.New(w.title, w.width, w.height, w.tree.Root.TitleBar.Get() != "custom")
 	if err != nil {
 		return fmt.Errorf("ui: create window: %w", err)
+	}
+	// A missing size asks the platform for its default. Adopt what it gave, so
+	// the design lays out in the real window; a platform that hands back
+	// nothing usable gets the old fallback rather than a zero-size surface.
+	if w.width <= 0 || w.height <= 0 {
+		lw, lh := pw.LogicalSize()
+		if lw >= 1 && lh >= 1 {
+			w.width, w.height = int(math.Round(lw)), int(math.Round(lh))
+		} else {
+			pw.Destroy()
+			w.width, w.height = 480, 320
+			pw, err = platform.New(w.title, w.width, w.height, w.tree.Root.TitleBar.Get() != "custom")
+			if err != nil {
+				return fmt.Errorf("ui: create window: %w", err)
+			}
+		}
+	} else if lw, lh := pw.LogicalSize(); lw >= 1 && lh >= 1 {
+		// The compositor may have chosen another size (tiling, scaling); the
+		// app reads the real one from Window.Size.
+		w.width, w.height = int(math.Round(lw)), int(math.Round(lh))
 	}
 	display, handle, kind, err := pw.SurfaceHandles()
 	if err != nil {

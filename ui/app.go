@@ -283,7 +283,9 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 	a.loadSystemFonts(tr)
 
 	w := &Window{tree: tr, app: a, title: tr.Root.Title.Get()}
-	w.width, w.height = 480, 320
+	// A design that names neither size gets the platform's own default: the
+	// platform creates the window and the driver adopts the size it came back
+	// with, instead of the framework forcing 480x320.
 	if v, ok := tr.Root.PropValue("width"); ok {
 		if f, ok := v.(float64); ok && f > 0 {
 			w.width = int(f)

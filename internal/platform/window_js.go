@@ -90,6 +90,14 @@ func Terminate() {}
 // page with several apps can order its canvases to match the order the apps
 // load; no id has to be passed to the framework.
 func New(title string, width, height int, decorated bool) (*Window, error) {
+	// A design with no size on the page asks for the browser viewport rather
+	// than a fixed default; the canvas CSS rule below may still override it.
+	if width <= 0 {
+		width = js.Global().Get("innerWidth").Int()
+	}
+	if height <= 0 {
+		height = js.Global().Get("innerHeight").Int()
+	}
 	doc := js.Global().Get("document")
 	var canvas js.Value
 	all := doc.Call("querySelectorAll", "canvas")
