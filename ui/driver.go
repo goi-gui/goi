@@ -62,6 +62,17 @@ func (a *App) initWindow(w *Window) error {
 	if err := platform.StartVideo(); err != nil {
 		return fmt.Errorf("ui: start video: %w", err)
 	}
+	// A missing size gets the platform's own starting size. Asking for a
+	// zero-size window lets some window managers open a dot instead.
+	if w.width <= 0 || w.height <= 0 {
+		dw, dh := platform.DefaultSize()
+		if w.width <= 0 {
+			w.width = dw
+		}
+		if w.height <= 0 {
+			w.height = dh
+		}
+	}
 	// A custom title bar means the platform draws no decorations of its own.
 	pw, err := platform.New(w.title, w.width, w.height, w.tree.Root.TitleBar.Get() != "custom")
 	if err != nil {

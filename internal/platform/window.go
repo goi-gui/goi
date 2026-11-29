@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unsafe"
+
+	"github.com/Zyko0/go-sdl3/sdl"
 )
 
 // Window is a native window with no graphics context of its own: WebGPU draws
@@ -82,6 +84,36 @@ func (p *Window) SetTextInput(active bool, x, y, w, h float64) {
 		p.imeActive = true
 	}
 	sdlSetTextInputArea(p.win, int(x), int(y), int(w), int(h))
+}
+
+// DefaultSize is the starting size a design that names none gets: a comfortable
+// share of the primary display's usable area, capped so it does not open as a
+// full-screen wall on a large monitor. The platform still owns the size, so a
+// compositor may tile or resize it after creation.
+func DefaultSize() (int, int) {
+	if r, err := sdl.GetPrimaryDisplay().UsableBounds(); err == nil && r.W > 0 && r.H > 0 {
+		w, h := int(r.W)*4/5, int(r.H)*4/5
+		if w > 1280 {
+			w = 1280
+		}
+		if h > 800 {
+			h = 800
+		}
+		if w > int(r.W) {
+			w = int(r.W)
+		}
+		if h > int(r.H) {
+			h = int(r.H)
+		}
+		if w < 480 {
+			w = 480
+		}
+		if h < 320 {
+			h = 320
+		}
+		return w, h
+	}
+	return 480, 320
 }
 
 // New creates the window. Call Init once on the main goroutine first.
