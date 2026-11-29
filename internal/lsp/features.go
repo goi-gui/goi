@@ -2251,6 +2251,19 @@ func (s *Server) definition(raw json.RawMessage) any {
 			return nil
 		}
 	}
+	// A name written inside a setup block is Go: a setup function call, a
+	// bridge field or a selector into one.
+	if st, ok := setupAt(file, off); ok {
+		if at, n, ok := setupDefinitionAt(file, st, off); ok {
+			return []location{{URI: d.uri, Range: idx.at(at, at+n)}}
+		}
+	}
+	// A declared type's name jumps to the `type` that declares it.
+	if t := typeRefAt(file, off); t != nil {
+		if sh := file.Shape(t.Name); sh != nil {
+			return []location{{URI: d.uri, Range: idx.at(int(sh.NameAt), int(sh.NameAt)+len(sh.Name))}}
+		}
+	}
 	// A setup function call jumps to its declaration in the setup block.
 	if call := setupCallAt(file, off); call != nil {
 		if at, ok := setupFuncAt(file, call.Name); ok {
@@ -2977,6 +2990,117 @@ func refSegment(r *syntax.Ref, off int) int {
 		pos += len(f) + 1
 	}
 	return -1
+}
+
+// typeRefAt finds a declared type name under off in a field, a prop or a
+// bridge variable, so `[]Connection` can jump to `type Connection`.
+func typeRefAt(file *syntax.File, off int) *syntax.Type {
+	var found *syntax.Type
+	var visit func(*syntax.Type)
+	visit = func(t *syntax.Type) {
+		if t == nil || found != nil {
+			return
+		}
+		if t.Kind == syntax.TypeScalar && t.Name != "" &&
+			off >= int(t.At) && off <= int(t.At)+len(t.Name) {
+			found = t
+			return
+		}
+		visit(t.Elem)
+		for i := range t.Args {
+			visit(&t.Args[i].Type)
+		}
+		visit(t.Result)
+	}
+	for i := range file.Vars {
+		visit(&file.Vars[i].Type)
+	}
+	for i := range file.Props {
+		visit(&file.Props[i].Type)
+	}
+	for i := range file.Shapes {
+		sh := &file.Shapes[i]
+		for j := range sh.Fields {
+			visit(&sh.Fields[j].Type)
+		}
+	}
+	return found
+}
+
+// setupDefinitionAt resolves an identifier inside a setup block. The block's
+// body is Go, so this parses it and maps the file offset back to the Go token.
+func setupDefinitionAt(file *syntax.File, st syntax.Setup, off int) (int, int, bool) {
+	const prefix = "package setup\n"
+	codeOff := off - int(st.Body)
+	if codeOff < 0 || codeOff > len(st.Code) {
+		return 0, 0, false
+	}
+	fset := token.NewFileSet()
+	pf, err := parser.ParseFile(fset, "_.go", prefix+st.Code, parser.SkipObjectResolution)
+	if err != nil {
+		return 0, 0, false
+	}
+	var ident *ast.Ident
+	ast.Inspect(pf, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		start := fset.Position(id.Pos()).Offset - len(prefix)
+		end := fset.Position(id.End()).Offset - len(prefix)
+		if codeOff >= start && codeOff <= end {
+			ident = id
+		}
+		return true
+	})
+	if ident == nil {
+		return 0, 0, false
+	}
+	var sel *ast.SelectorExpr
+	ast.Inspect(pf, func(n ast.Node) bool {
+		if x, ok := n.(*ast.SelectorExpr); ok && x.Sel == ident {
+			sel = x
+		}
+		return true
+	})
+	if sel != nil {
+		if base, parts, ok := selectorPath(sel.X); ok && (base == "bridge" || base == "data") {
+			// selectorPath returns everything before the selected member; the
+			// member the cursor is on is this selector's Sel.
+			parts = append(parts, sel.Sel.Name)
+			dv := file.Var(parts[0])
+			if dv == nil {
+				return 0, 0, false
+			}
+			if len(parts) == 1 {
+				return int(dv.NameAt), len(dv.Name), true
+			}
+			if field := typeFieldAt(file, &dv.Type, parts[1:], len(parts)-2); field != nil {
+				return int(field.NameAt), len(field.Name), true
+			}
+			return 0, 0, false
+		}
+	}
+	if at, ok := setupFuncAt(file, ident.Name); ok {
+		return at, len(ident.Name), true
+	}
+	return 0, 0, false
+}
+
+// selectorPath splits `bridge.selectedDevice.CPUUsage` into its base and the
+// selected field names after it.
+func selectorPath(e ast.Expr) (base string, parts []string, ok bool) {
+	switch x := e.(type) {
+	case *ast.Ident:
+		return x.Name, nil, true
+	case *ast.SelectorExpr:
+		b, p, ok := selectorPath(x.X)
+		if !ok {
+			return "", nil, false
+		}
+		return b, append(p, x.Sel.Name), true
+	}
+	return "", nil, false
 }
 
 // typeFieldAt walks the fields a reference names after its first one and

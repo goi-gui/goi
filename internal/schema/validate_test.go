@@ -493,6 +493,32 @@ func TestBlockSamplesAreTheShippedDocs(t *testing.T) {
 	}
 }
 
+// TestSetupCallArity reports a setup call with the wrong argument count, so the
+// editor shows it instead of only the interpreter at run time.
+func TestSetupCallArity(t *testing.T) {
+	good := `setup {
+	func pair(a, b uint) uint { return a + b }
+}
+
+Window { Column { gap: pair(1, 2) } }`
+	if _, diag := validate(t, good); !diag.Empty() {
+		t.Fatalf("a valid setup call was rejected: %v", diag.Format("<src>", []byte(good)))
+	}
+
+	bad := `setup {
+	func pair(a, b uint) uint { return a + b }
+}
+
+Window { Column { gap: pair(1) } }`
+	_, diag := validate(t, bad)
+	if diag.Empty() {
+		t.Fatal("a setup call with one argument for two parameters was accepted")
+	}
+	if got := diag.Format("<src>", []byte(bad)); !strings.Contains(got, "pair takes 2 argument(s), got 1") {
+		t.Fatalf("diagnostic = %s", got)
+	}
+}
+
 // TestSetupFunctionCallFeedsANumber lets a setup function's declared result
 // type decide whether its call can feed a number property. The call is not a
 // handler just because it is a call.

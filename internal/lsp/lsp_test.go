@@ -2046,6 +2046,67 @@ Window {
 	}
 }
 
+// TestDefinitionOfTypeAndSetupCode jumps from a field's declared type to the
+// `type` block, and from Go names inside a setup body to their declarations.
+func TestDefinitionOfTypeAndSetupCode(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := `bridge {
+	selectedDevice Device
+	fetchDevice    func(id string)
+}
+
+type Device {
+	Serial      string
+	Connections []Connection
+}
+
+type Connection {
+	MacAddress string
+}
+
+setup {
+	func helper() string { return "" }
+
+	func onMount() {
+		bridge.fetchDevice(bridge.selectedDevice.Serial)
+		_ = helper()
+	}
+}
+
+Window {
+	Text { text: "x" }
+}`
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	for _, tc := range []struct {
+		marker  string
+		at      int
+		wantIdx int
+	}{
+		{"Connections []Connection", len("Connections []") + 2, strings.Index(src, "type Connection") + len("type ")},
+		{"bridge.fetchDevice", len("bridge.") + 2, strings.Index(src, "fetchDevice    func")},
+		{"bridge.selectedDevice", len("bridge.") + 2, strings.Index(src, "selectedDevice Device")},
+		{"helper()", 2, strings.Index(src, "func helper") + len("func ")},
+	} {
+		res := c.request("textDocument/definition", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, tc.marker, tc.at),
+		})
+		var locs []location
+		if err := json.Unmarshal(res, &locs); err != nil {
+			t.Fatal(err)
+		}
+		if len(locs) != 1 {
+			t.Fatalf("%q+%d: locations = %+v, want one", tc.marker, tc.at, locs)
+		}
+		if want := pos(src, tc.wantIdx); locs[0].Range.Start != want {
+			t.Fatalf("%q+%d: definition = %+v, want %+v", tc.marker, tc.at, locs[0].Range.Start, want)
+		}
+	}
+}
+
 // TestFormattingAnswersWithOneEdit covers save-on-format: the server formats the
 // whole document, and answers with no edits when the file is already clean.
 func TestFormattingAnswersWithOneEdit(t *testing.T) {

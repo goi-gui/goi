@@ -107,7 +107,7 @@ type validator struct {
 	loopDepth int
 	// setupFuncs and setupValues are the names a file's setup blocks declare,
 	// so a value can call or read them where a literal would be expected.
-	setupFuncs  map[string]*syntax.Type
+	setupFuncs  map[string]setupSig
 	setupValues map[string]*syntax.Type
 }
 
@@ -1266,11 +1266,11 @@ func (v *validator) checkNumeric(e *syntax.Element, pd *Prop, val syntax.Value) 
 		// A setup function is typed by its Go result; formatf and t build a
 		// string, so they are not numbers here. An unknown result is left to
 		// the interpreter rather than reported as the wrong kind.
-		if t, ok := v.setupFuncs[x.Name]; ok {
-			if t == nil {
+		if sig, ok := v.setupFuncs[x.Name]; ok {
+			if sig.result == nil {
 				return true
 			}
-			ft, known := TypeOf(t)
+			ft, known := TypeOf(sig.result)
 			return !known || typesFit(ft, TypeNumber)
 		}
 		switch x.Name {
@@ -1425,6 +1425,24 @@ var builtinSigs = map[string]struct {
 	"max":     {1, -1, "max(a, b, …) — the largest number or string"},
 }
 
+// checkSetupArgs reports a setup call whose argument count does not fit the
+// declaration, so the editor shows the mistake before the interpreter runs.
+func (v *validator) checkSetupArgs(call *syntax.Call, sig setupSig, at syntax.Pos) {
+	n := len(call.Args)
+	if n >= sig.min && (sig.max < 0 || n <= sig.max) {
+		return
+	}
+	want := fmt.Sprintf("%d", sig.min)
+	switch {
+	case sig.max < 0:
+		want = fmt.Sprintf("at least %d", sig.min)
+	case sig.max != sig.min:
+		want = fmt.Sprintf("%d to %d", sig.min, sig.max)
+	}
+	v.add(at, at+syntax.Pos(len(call.Name)+2),
+		fmt.Sprintf("%s takes %s argument(s), got %d", call.Name, want, n), "")
+}
+
 // checkBuiltin validates a call in a value position: the name is a builtin, the
 // argument count fits, and each argument can be a value. len and cap accept a
 // list, which no other value position does. A function a setup block declares is
@@ -1432,7 +1450,8 @@ var builtinSigs = map[string]struct {
 func (v *validator) checkBuiltin(e *syntax.Element, call *syntax.Call) {
 	at := call.At
 	end := at + syntax.Pos(len(call.Name)+2)
-	if _, ok := v.setupFuncs[call.Name]; ok {
+	if sig, ok := v.setupFuncs[call.Name]; ok {
+		v.checkSetupArgs(call, sig, at)
 		for _, a := range call.Args {
 			v.checkRefs(e, anyProp, a)
 		}
@@ -1530,11 +1549,19 @@ func setupLineStarts(s string) []int {
 // setupDecls collects the top-level functions and values a file's setup blocks
 // declare. A broken block is reported by the interpreter at load; validation
 // only needs the names it can read.
-func setupDecls(f *syntax.File) (funcs map[string]*syntax.Type, values map[string]*syntax.Type) {
+// setupSig is what the checker knows about one setup function: its declared
+// result type and the number of arguments a call takes. max is -1 for a
+// variadic function, where min is the fixed part.
+type setupSig struct {
+	result   *syntax.Type
+	min, max int
+}
+
+func setupDecls(f *syntax.File) (funcs map[string]setupSig, values map[string]*syntax.Type) {
 	if f == nil || len(f.Setups) == 0 {
 		return nil, nil
 	}
-	funcs, values = map[string]*syntax.Type{}, map[string]*syntax.Type{}
+	funcs, values = map[string]setupSig{}, map[string]*syntax.Type{}
 	for _, st := range f.Setups {
 		pf, err := parser.ParseFile(token.NewFileSet(), "_.go", "package setup\n"+st.Code, parser.SkipObjectResolution)
 		if err != nil {
@@ -1548,7 +1575,25 @@ func setupDecls(f *syntax.File) (funcs map[string]*syntax.Type, values map[strin
 					if d.Type.Results != nil && len(d.Type.Results.List) == 1 {
 						result = goSetupType(d.Type.Results.List[0].Type)
 					}
-					funcs[d.Name.Name] = result
+					fixed, variadic := 0, false
+					if d.Type.Params != nil {
+						for _, field := range d.Type.Params.List {
+							if _, ok := field.Type.(*ast.Ellipsis); ok {
+								variadic = true
+								continue
+							}
+							n := len(field.Names)
+							if n == 0 {
+								n = 1
+							}
+							fixed += n
+						}
+					}
+					sig := setupSig{result: result, min: fixed, max: fixed}
+					if variadic {
+						sig.max = -1
+					}
+					funcs[d.Name.Name] = sig
 				}
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
@@ -1874,11 +1919,13 @@ func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Pro
 		return // already reported where the property was read
 	}
 	if call.Callee == nil {
-		if _, ok := v.setupFuncs[call.Name]; !ok {
+		sig, ok := v.setupFuncs[call.Name]
+		if !ok {
 			v.add(call.At, call.At+syntax.Pos(len(call.Name)+2),
 				fmt.Sprintf("%s.%s: %q is not a setup function; an event needs bridge., an element id or a setup function", e.Name, p.Name, call.Name), "")
 			return
 		}
+		v.checkSetupArgs(call, sig, call.At)
 		for _, a := range call.Args {
 			v.checkRefs(e, anyProp, a)
 		}
