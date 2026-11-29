@@ -112,7 +112,7 @@ func Lookup(name string) (Kind, bool) {
 var props = map[string][]string{
 	"Button":           {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "leadingIconSize", "trailingIconSize", "variant", "color", "disabled", "role", "fontSize", "weight", "fontWeight", "fontStyle", "align", "wrap", "truncate", "maxLines", "decoration", "decorationStyle", "decorationThickness", "decorationColor"},
 	"Icon":             {"icon", "filledIcon", "color"},
-	"IconButton":       {"icon", "filledIcon", "variant", "disabled", "selected", "iconColor"},
+	"IconButton":       {"icon", "filledIcon", "variant", "disabled", "selected", "iconColor", "iconSize", "iconWidth", "iconHeight"},
 	"FAB":              {"label", "icon", "filledIcon", "variant", "disabled"},
 	"FABMenu":          {"icon", "filledIcon", "variant", "disabled", "expanded"},
 	"ButtonGroup":      {},
@@ -362,7 +362,8 @@ func TypeOf(name string) PropType {
 		"rowHeight", "headerHeight", "sortColumn", "selectedRow",
 		"innerRadius", "startAngle", "thickness", "zoom",
 		"barRadius", "barGap", "barBorderThickness", "fontSize", "scrollback",
-		"leadingIconSize", "trailingIconSize", "weight", "fontWeight", "decorationThickness", "maxLines":
+		"leadingIconSize", "trailingIconSize", "iconSize", "iconWidth", "iconHeight",
+		"weight", "fontWeight", "decorationThickness", "maxLines":
 		return Number
 	case "variant", "orientation", "animation", "crossAxisAlign", "mainAxisAlign", "align", "selectable",
 		"role", "fontStyle", "decorationStyle":

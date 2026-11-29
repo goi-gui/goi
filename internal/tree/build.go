@@ -793,8 +793,11 @@ func newM3Component(name string) Node {
 		}
 	case "IconButton":
 		return &IconButton{
-			Component: newComponent(),
-			IconColor: newProp(nil, "iconColor", DirtyPaint, uint32(0)),
+			Component:  newComponent(),
+			IconColor:  newProp(nil, "iconColor", DirtyPaint, uint32(0)),
+			IconSize:   newProp(nil, "iconSize", DirtyPaint, 0.0),
+			IconWidth:  newProp(nil, "iconWidth", DirtyPaint, 0.0),
+			IconHeight: newProp(nil, "iconHeight", DirtyPaint, 0.0),
 		}
 	case "FAB":
 		return &FAB{Component: newComponent()}

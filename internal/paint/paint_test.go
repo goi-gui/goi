@@ -992,8 +992,8 @@ func TestIconButtonIconColor(t *testing.T) {
 }
 
 // TestIconButtonGlyphFollowsSize: an IconButton keeps Material's 24dp glyph in
-// its 40dp default, and a design that gives it another size gets the same ratio
-// instead of a glyph that stays 24 while the container grows.
+// its 40dp default and scales it with the button, while iconSize or iconWidth
+// and iconHeight name the glyph box instead.
 func TestIconButtonGlyphFollowsSize(t *testing.T) {
 	glyph := func(l *List) *Op {
 		for i := range l.Ops {
@@ -1009,6 +1009,9 @@ func TestIconButtonGlyphFollowsSize(t *testing.T) {
 	}{
 		{`Window { Column { IconButton { icon: close } } }`, 24},
 		{`Window { Column { IconButton { icon: close size: 60 } } }`, 36},
+		{`Window { Column { IconButton { icon: close iconSize: 20 } } }`, 20},
+		{`Window { Column { IconButton { icon: close size: 60 iconWidth: 30 } } }`, 30},
+		{`Window { Column { IconButton { icon: close size: 60 iconHeight: 30 } } }`, 30},
 	} {
 		l := list(t, tc.src, 120, 120)
 		op := glyph(l)

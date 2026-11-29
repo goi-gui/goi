@@ -706,15 +706,26 @@ func (l *List) paintIconButton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			icon = disabledAlpha(c, col.OnSurfaceVariant)
 		}
 	}
+	// Material puts a 24dp glyph in a 40dp button, so a design that sizes the
+	// button scales the glyph with it. iconSize or iconWidth/iconHeight give the
+	// glyph box explicitly; the shorter side wins, as with Icon.
+	gw, gh := r.W*0.6, r.H*0.6
 	if ib, ok := c.Node().(*tree.IconButton); ok {
 		if v := ib.IconColor.Get(); v != 0 {
 			icon = disabledAlpha(c, v)
 		}
+		if v := ib.IconSize.Get(); v > 0 {
+			gw, gh = v, v
+		}
+		if v := ib.IconWidth.Get(); v > 0 {
+			gw = v
+		}
+		if v := ib.IconHeight.Get(); v > 0 {
+			gh = v
+		}
 	}
 	l.stateLayer(c, r, radius, icon, clip)
-	// Material puts a 24dp glyph in a 40dp button; keeping that ratio lets a
-	// design that sizes the button scale its icon with it.
-	l.iconIn(c.Icon.Get(), minf(r.W, r.H)*0.6, icon, r.X+r.W/2, r.Y+r.H/2, clip)
+	l.iconIn(c.Icon.Get(), minf(gw, gh), icon, r.X+r.W/2, r.Y+r.H/2, clip)
 }
 
 func (l *List) paintFAB(c *tree.Component, r tree.Rect, clip tree.Rect) {

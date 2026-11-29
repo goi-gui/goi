@@ -409,13 +409,22 @@ type IconButton struct {
 	Component
 	// IconColor overrides the glyph colour; zero keeps the variant's role.
 	IconColor Prop[uint32]
+	// IconSize sets both glyph axes; IconWidth and IconHeight override one axis
+	// each. Zero keeps the automatic 60% of the button's shorter side.
+	IconSize   Prop[float64]
+	IconWidth  Prop[float64]
+	IconHeight Prop[float64]
 }
 
 // Kind implements Node.
 func (*IconButton) Kind() string { return "IconButton" }
 func (c *IconButton) namedProps() []NamedProp {
-	return append(c.propsExcept("IconButton", "iconColor"),
-		ColorProp(&c.NodeBase, "iconColor", DirtyPaint, &c.IconColor))
+	return append(c.propsExcept("IconButton", "iconColor", "iconSize", "iconWidth", "iconHeight"),
+		ColorProp(&c.NodeBase, "iconColor", DirtyPaint, &c.IconColor),
+		NumberProp(&c.NodeBase, "iconSize", DirtyPaint, &c.IconSize),
+		NumberProp(&c.NodeBase, "iconWidth", DirtyPaint, &c.IconWidth),
+		NumberProp(&c.NodeBase, "iconHeight", DirtyPaint, &c.IconHeight),
+	)
 }
 
 // FAB is a floating action button.
