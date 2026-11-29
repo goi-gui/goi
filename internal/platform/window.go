@@ -9,8 +9,6 @@ import (
 	"sync"
 	"time"
 	"unsafe"
-
-	"github.com/Zyko0/go-sdl3/sdl"
 )
 
 // Window is a native window with no graphics context of its own: WebGPU draws
@@ -86,43 +84,33 @@ func (p *Window) SetTextInput(active bool, x, y, w, h float64) {
 	sdlSetTextInputArea(p.win, int(x), int(y), int(w), int(h))
 }
 
-// DefaultSize is the starting size a design that names none gets: a comfortable
-// share of the primary display's usable area, capped so it does not open as a
-// full-screen wall on a large monitor. The platform still owns the size, so a
-// compositor may tile or resize it after creation.
-func DefaultSize() (int, int) {
-	if r, err := sdl.GetPrimaryDisplay().UsableBounds(); err == nil && r.W > 0 && r.H > 0 {
-		w, h := int(r.W)*4/5, int(r.H)*4/5
-		if w > 1280 {
-			w = 1280
-		}
-		if h > 800 {
-			h = 800
-		}
-		if w > int(r.W) {
-			w = int(r.W)
-		}
-		if h > int(r.H) {
-			h = int(r.H)
-		}
-		if w < 480 {
-			w = 480
-		}
-		if h < 320 {
-			h = 320
-		}
-		return w, h
+// autoWindowSize is the fallback a zero width or height asks for: half the
+// primary display's usable area, or 1024x768 when the display reports none.
+// A Wayland compositor still owns the final size and may pick its own.
+func autoWindowSize() (int, int) {
+	if w, h, ok := sdlUsableSize(); ok {
+		return w / 2, h / 2
 	}
-	return 480, 320
+	return 1024, 768
 }
 
 // New creates the window. Call Init once on the main goroutine first.
 // decorated=false hides the platform title bar, so the design draws its own.
 func New(title string, width, height int, decorated bool) (*Window, error) {
+	// 0 means "the desktop decides". A compositor only offers its size to a
+	// resizable window, so the flags below are what make that work.
+	if width <= 0 || height <= 0 {
+		width, height = autoWindowSize()
+	}
 	win, err := sdlCreateWindow(title, width, height, decorated)
 	if err != nil {
 		return nil, err
 	}
+	// Show and wait for the first configure before reading the size: on
+	// Wayland the compositor's size arrives with that event, not from the
+	// request passed to CreateWindow.
+	sdlShowWindow(win)
+	sdlSyncWindow(win)
 	p := &Window{win: win, width: width, height: height, scale: 1, resizable: true, minimizable: true, maximizable: true}
 	if s := sdlWindowScale(win); s > 0 {
 		p.scale = s

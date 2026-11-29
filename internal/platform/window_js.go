@@ -85,15 +85,6 @@ func Init() error { return nil }
 // Terminate is a no-op.
 func Terminate() {}
 
-// DefaultSize is the browser viewport, which is the natural size on the web.
-func DefaultSize() (int, int) {
-	w, h := js.Global().Get("innerWidth").Int(), js.Global().Get("innerHeight").Int()
-	if w < 1 || h < 1 {
-		return 480, 320
-	}
-	return w, h
-}
-
 // New takes over the first canvas the page has not already claimed, or creates
 // one when every canvas belongs to another app, and starts the frame pump. A
 // page with several apps can order its canvases to match the order the apps

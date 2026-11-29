@@ -62,41 +62,23 @@ func (a *App) initWindow(w *Window) error {
 	if err := platform.StartVideo(); err != nil {
 		return fmt.Errorf("ui: start video: %w", err)
 	}
-	// A missing size gets the platform's own starting size. Asking for a
-	// zero-size window lets some window managers open a dot instead.
-	if w.width <= 0 || w.height <= 0 {
-		dw, dh := platform.DefaultSize()
-		if w.width <= 0 {
-			w.width = dw
-		}
-		if w.height <= 0 {
-			w.height = dh
-		}
-	}
 	// A custom title bar means the platform draws no decorations of its own.
 	pw, err := platform.New(w.title, w.width, w.height, w.tree.Root.TitleBar.Get() != "custom")
 	if err != nil {
 		return fmt.Errorf("ui: create window: %w", err)
 	}
-	// A missing size asks the platform for its default. Adopt what it gave, so
-	// the design lays out in the real window; a platform that hands back
-	// nothing usable gets the old fallback rather than a zero-size surface.
-	if w.width <= 0 || w.height <= 0 {
-		lw, lh := pw.LogicalSize()
-		if lw >= 1 && lh >= 1 {
-			w.width, w.height = int(math.Round(lw)), int(math.Round(lh))
-		} else {
-			pw.Destroy()
-			w.width, w.height = 480, 320
-			pw, err = platform.New(w.title, w.width, w.height, w.tree.Root.TitleBar.Get() != "custom")
-			if err != nil {
-				return fmt.Errorf("ui: create window: %w", err)
-			}
-		}
-	} else if lw, lh := pw.LogicalSize(); lw >= 1 && lh >= 1 {
-		// The compositor may have chosen another size (tiling, scaling); the
-		// app reads the real one from Window.Size.
+	// Adopt the size the window actually got. On Wayland that is the
+	// compositor's first configure, which platform.New has already waited for;
+	// layout starts from this, never from a requested constant.
+	if lw, lh := pw.LogicalSize(); lw >= 1 && lh >= 1 {
 		w.width, w.height = int(math.Round(lw)), int(math.Round(lh))
+	} else {
+		pw.Destroy()
+		w.width, w.height = 1024, 768
+		pw, err = platform.New(w.title, w.width, w.height, w.tree.Root.TitleBar.Get() != "custom")
+		if err != nil {
+			return fmt.Errorf("ui: create window: %w", err)
+		}
 	}
 	display, handle, kind, err := pw.SurfaceHandles()
 	if err != nil {

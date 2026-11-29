@@ -50,6 +50,30 @@ func sdlStartVideo() error {
 
 func sdlQuit() { sdl.Quit() }
 
+// sdlUsableSize is the desktop area the window manager leaves for windows, in
+// logical pixels. It sizes a window whose design names no size.
+func sdlUsableSize() (int, int, bool) {
+	r, err := sdl.GetPrimaryDisplay().UsableBounds()
+	if err != nil || r.W <= 0 || r.H <= 0 {
+		return 0, 0, false
+	}
+	return int(r.W), int(r.H), true
+}
+
+func sdlShowWindow(p unsafe.Pointer) {
+	if p != nil {
+		_ = (*sdl.Window)(p).Show()
+	}
+}
+
+// sdlSyncWindow waits for the compositor's first configure, so the size read
+// after creation is the one the window actually got.
+func sdlSyncWindow(p unsafe.Pointer) {
+	if p != nil {
+		_ = (*sdl.Window)(p).Sync()
+	}
+}
+
 func sdlCreateWindow(title string, w, h int, decorated bool) (unsafe.Pointer, error) {
 	flags := sdl.WINDOW_RESIZABLE | sdl.WINDOW_HIGH_PIXEL_DENSITY | sdl.WindowFlags(sdlExtraWindowFlags())
 	if !decorated {
