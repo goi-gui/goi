@@ -3256,3 +3256,11 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   program reserves are reported by `goicheck`, `goipls` and the loader. The
   fallback interpreter used to hide the hook and name mistakes, and generic code
   ran as a no-op.
+- **A props handler may be supplied by a bridge handler or a setup function.**
+  A handler prop has no value in the generated setup struct until an instance
+  supplies one. A bridge reference becomes a `HandlerRef` that calls the
+  registered handler; a setup function name becomes a `HandlerRef` that calls
+  it in the caller's file and instance. A fragment design call is rewritten to
+  `setup.name(…)` with the caller's source and scope, so an event fires it in
+  the same place a property value would. This keeps the prop callable from both
+  the fragment's `setup` and its design while the caller's setup stays private.

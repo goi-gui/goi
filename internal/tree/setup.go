@@ -113,12 +113,23 @@ func (t *Tree) InstanceProps(scope string) map[string]any {
 	}
 	out := make(map[string]any, len(b.instanceProps))
 	for name, ip := range b.instanceProps {
-		// A handler prop is a bridge handler reference, not a value; hand setup
-		// a callable so `props.onOpen(…)` works there too.
+		// A handler prop is a handler reference, not a value; hand setup a
+		// callable so `props.onOpen(…)` works there too.
 		if r, ok := ip.Value.(*syntax.Ref); ok && (r.ID == "bridge" || r.ID == "data") && t.bridge.Has(r.Prop) {
 			handler := r.Prop
 			out[name] = HandlerRef{Call: func(args []any) (any, error) {
 				return t.CallBridge(handler, args)
+			}}
+			continue
+		}
+		if id, ok := ip.Value.(*syntax.Ident); ok && t.setupHasFunc(ip.Src, ip.Scope, id.Val) {
+			fn, src, scope := id.Val, ip.Src, ip.Scope
+			out[name] = HandlerRef{Call: func(args []any) (any, error) {
+				v, found := t.setupCall(src, scope, fn, args)
+				if !found {
+					return nil, fmt.Errorf("setup has no function %q", fn)
+				}
+				return v, nil
 			}}
 			continue
 		}

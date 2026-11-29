@@ -364,8 +364,10 @@ type Element struct {
 type InstanceProp struct {
 	Value Value
 	// Src is the file the value was written in, so a reference to that file's
-	// setup resolves there.
-	Src string
+	// setup resolves there. Scope is the caller's fragment instance, when the
+	// value names a setup function in a fragment.
+	Src   string
+	Scope string
 }
 
 // Props returns the element's properties in source order.
@@ -727,6 +729,10 @@ type Call struct {
 	// when Callee names a bridge handler.
 	Name string
 	Args []Value
+	// CallerSrc and CallerScope mark a call substituted for a fragment's
+	// `props.handler`: the callee is a setup function in the caller's file.
+	CallerSrc   string
+	CallerScope string
 }
 
 // Binary is an expression: Left Op Right. Op is one of "+", "-", "*", "/",

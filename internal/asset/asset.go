@@ -598,7 +598,7 @@ func (l *loader) instance(target string, call *syntax.Element, callerAliases map
 			if _, ok := passed[name]; ok {
 				src = call.Src
 			}
-			body.InstanceProps[name] = syntax.InstanceProp{Value: copyValue(v), Src: src}
+			body.InstanceProps[name] = syntax.InstanceProp{Value: copyValue(v), Src: src, Scope: call.Scope}
 		}
 	}
 	l.nextScope++
@@ -901,20 +901,38 @@ func substValue(v syntax.Value, props map[string]syntax.Value, src, from, caller
 				})
 				return x, false, diag
 			}
-			ref, ok := got.(*syntax.Ref)
-			if !ok || (ref.ID != "bridge" && ref.ID != "data") {
+			switch g := got.(type) {
+			case *syntax.Ref:
+				if g.ID != "bridge" && g.ID != "data" {
+					diag = append(diag, syntax.Diagnostic{
+						Pos:     x.At,
+						End:     x.At + syntax.Pos(len("props.")+len(callee.Prop)),
+						Src:     src,
+						Message: fmt.Sprintf("props.%s is a handler; the instance must pass bridge.onSomething or a setup function", callee.Prop),
+					})
+					return x, false, diag
+				}
+				callee = g
+				changed = true
+			case *syntax.Ident:
+				// A setup function in the caller's file: `props.onOpen(…)` becomes
+				// `setup.onOpen(…)`, resolved against the caller's scope at run time.
+				callee = &syntax.Ref{At: g.At, ID: "setup", Prop: g.Val}
+				changed = true
+			default:
 				diag = append(diag, syntax.Diagnostic{
 					Pos:     x.At,
 					End:     x.At + syntax.Pos(len("props.")+len(callee.Prop)),
 					Src:     src,
-					Message: fmt.Sprintf("props.%s is a handler; the instance must pass one, as %s: bridge.onSomething", callee.Prop, callee.Prop),
+					Message: fmt.Sprintf("props.%s is a handler; the instance must pass bridge.onSomething or a setup function", callee.Prop),
 				})
 				return x, false, diag
 			}
-			callee = ref
-			changed = true
 		}
 		out := &syntax.Call{At: x.At, Callee: callee, Name: x.Name, Args: make([]syntax.Value, len(x.Args))}
+		if callee != nil && callee.ID == "setup" {
+			out.CallerSrc, out.CallerScope = callerSrc, callerScope
+		}
 		for i, a := range x.Args {
 			var argChanged bool
 			out.Args[i], argChanged, diag = substValue(a, props, src, from, callerSrc, callerScope, diag)
@@ -1105,7 +1123,7 @@ func copyValue(v syntax.Value) syntax.Value {
 		if x.Callee != nil {
 			callee = &syntax.Ref{At: x.Callee.At, ID: x.Callee.ID, Prop: x.Callee.Prop, Path: append([]string(nil), x.Callee.Path...), Alpha: x.Callee.Alpha, HasAlpha: x.Callee.HasAlpha}
 		}
-		return &syntax.Call{At: x.At, Callee: callee, Name: x.Name, Args: args}
+		return &syntax.Call{At: x.At, Callee: callee, Name: x.Name, Args: args, CallerSrc: x.CallerSrc, CallerScope: x.CallerScope}
 	}
 	return v
 }

@@ -340,6 +340,14 @@ func (t *Tree) bindEvent(b *NodeBase, name string, v syntax.Value) error {
 		if !schema.WindowMethod(call.Callee.Prop) {
 			return fmt.Errorf("%s.%s: window has no method %q", b.node.Kind(), name, call.Callee.Prop)
 		}
+	} else if call.Callee.ID == "setup" {
+		src, scope := call.CallerSrc, call.CallerScope
+		if src == "" {
+			src, scope = nodeSource(b), nodeScope(b)
+		}
+		if !t.setupHasFunc(src, scope, call.Callee.Prop) {
+			return fmt.Errorf("%s.%s: setup has no function %q", b.node.Kind(), name, call.Callee.Prop)
+		}
 	} else if call.Callee.ID != "bridge" && call.Callee.ID != "data" {
 		if !schema.NodeMethod(call.Callee.Prop) {
 			return fmt.Errorf("%s.%s: a handler call starts with bridge., or calls play, pause or stop on an id",
@@ -510,6 +518,16 @@ func (t *Tree) fire(b *NodeBase, name string, call *syntax.Call, payload any) {
 	}
 	if call.Callee.ID == "window" {
 		t.callWindowMethod(call.Callee.Prop, args)
+		return
+	}
+	if call.Callee.ID == "setup" {
+		src, scope := call.CallerSrc, call.CallerScope
+		if src == "" {
+			src, scope = nodeSource(b), nodeScope(b)
+		}
+		if _, found := t.setupCall(src, scope, call.Callee.Prop, args); !found {
+			t.bridgeErr(fmt.Errorf("goi: setup has no function %q", call.Callee.Prop))
+		}
 		return
 	}
 	if call.Callee.ID != "bridge" && call.Callee.ID != "data" {

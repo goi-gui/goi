@@ -699,6 +699,25 @@ func (c *evalCtx) eval(v syntax.Value, percent float64) (any, bool) {
 		return c.evalIndex(x, percent)
 	case *syntax.Call:
 		if x.Callee != nil {
+			if x.Callee.ID == "setup" {
+				src, scope := x.CallerSrc, x.CallerScope
+				if src == "" {
+					src, scope = c.src, c.scopeID
+				}
+				args := make([]any, len(x.Args))
+				for i, a := range x.Args {
+					v, ok := c.eval(a, percent)
+					if !ok {
+						return nil, false
+					}
+					args[i] = v
+				}
+				v, found := c.tree.setupCall(src, scope, x.Callee.Prop, args)
+				if !found {
+					return nil, false
+				}
+				return v, true
+			}
 			if x.Callee.ID == "bridge" || x.Callee.ID == "data" {
 				args := make([]any, len(x.Args))
 				for i, a := range x.Args {

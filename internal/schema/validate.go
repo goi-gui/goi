@@ -610,6 +610,10 @@ func (v *validator) callReturnType(call *syntax.Call) (*syntax.Type, bool) {
 		return nil, false
 	}
 	switch call.Callee.ID {
+	case "setup":
+		if sig, ok := v.setupFuncs[call.Callee.Prop]; ok && sig.result != nil {
+			return sig.result, true
+		}
 	case "bridge", "data":
 		if dv := v.file.Var(call.Callee.Prop); dv != nil && dv.Type.Kind == syntax.TypeFunc && dv.Type.Result != nil {
 			return dv.Type.Result, true
@@ -1617,6 +1621,18 @@ func (v *validator) checkValueCall(e *syntax.Element, pd *Prop, call *syntax.Cal
 		}
 		v.checkCallArgs(e, pd.Name, call, dv.Type.Args, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)), nil)
 		v.checkCallResult(e, pd, call, callee.ID+"."+callee.Prop, dv.Type.Result)
+	case "setup":
+		sig, ok := v.setupFuncs[callee.Prop]
+		if !ok {
+			v.add(call.At, call.At+syntax.Pos(len("setup.")+len(callee.Prop)),
+				fmt.Sprintf("%s.%s: no setup function %q", e.Name, pd.Name, callee.Prop), "")
+			return
+		}
+		v.checkSetupArgs(call, sig, call.At)
+		for _, a := range call.Args {
+			v.checkRefs(e, anyProp, a)
+		}
+		v.checkCallResult(e, pd, call, "setup function "+callee.Prop, sig.result)
 	case "props":
 		if v.entry {
 			v.add(call.At, call.At+syntax.Pos(len("props.")+len(callee.Prop)),
@@ -2279,6 +2295,22 @@ func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Pro
 	}
 	at := call.Callee.At
 	end := at + syntax.Pos(len(call.Callee.ID)+1+len(call.Callee.Prop))
+	if call.Callee.ID == "setup" {
+		sig, ok := v.setupFuncs[call.Callee.Prop]
+		if !ok {
+			v.add(at, end, fmt.Sprintf("%s.%s: no setup function %q", e.Name, p.Name, call.Callee.Prop), "")
+			return
+		}
+		if sig.result != nil {
+			v.add(at, end,
+				fmt.Sprintf("%s.%s: %s returns a value; an event needs a function that returns nothing", e.Name, p.Name, call.Callee.Prop), "")
+		}
+		v.checkSetupArgs(call, sig, call.At)
+		for _, a := range call.Args {
+			v.checkRefs(e, anyProp, a)
+		}
+		return
+	}
 	if call.Callee.ID == "props" {
 		v.checkPropCall(e, p, call, at, end)
 		return

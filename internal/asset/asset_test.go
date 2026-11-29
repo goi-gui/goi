@@ -1090,3 +1090,54 @@ Column { Text { id: label text: label() } }`,
 		t.Fatalf("text = %#v", v)
 	}
 }
+
+// TestSetupFunctionAsPropHandler: a fragment instance may pass a setup function
+// as a handler prop, and both the fragment's design value and its setup call it
+// in the caller's scope.
+func TestSetupFunctionAsPropHandler(t *testing.T) {
+	dir := design(t, map[string]string{
+		"Main.goi": `import Part "./Part.goi"
+setup {
+	var got = ""
+	func picked(id string) string { return "S:" + id }
+	func pickedEvent(id string) { got = id }
+}
+Window { Part { onPick: picked onEvent: pickedEvent } Text { id: out text: got } }`,
+		"Part.goi": `props { onPick func(id string) string onEvent func(id string) }
+setup {
+	func label() string { return props.onPick("setup") }
+}
+Column {
+	Text { id: tag text: label() }
+	Text { id: hit text: "x" onClick: props.onEvent("event") }
+}`,
+	})
+	b, diag := Load(os.DirFS(dir), "Main.goi")
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	if _, vd := schema.ValidateEntry(b.File); !vd.Empty() {
+		t.Fatalf("validate: %v", vd.FormatFiles("Main.goi", b.Sources["Main.goi"], b.Sources))
+	}
+	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: scopes.For})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	tr.ApplyExpressions()
+	tag, _ := tr.ByID("tag")
+	if v, _ := tag.Base().PropValue("text"); v != "S:setup" {
+		t.Fatalf("setup call = %#v", v)
+	}
+	hit, _ := tr.ByID("hit")
+	hit.Base().Click.Emit(tree.ClickEvent{})
+	tr.ApplyExpressions()
+	out, _ := tr.ByID("out")
+	if v, _ := out.Base().PropValue("text"); v != "event" {
+		t.Fatalf("event call = %#v", v)
+	}
+}
