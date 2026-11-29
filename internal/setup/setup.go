@@ -148,6 +148,10 @@ func New(setups []syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape
 			return nil, fmt.Errorf("%s: setup may appear only once per file", st.Src)
 		}
 		seen[st.Src] = true
+		for _, item := range gosetup.CheckSetup(st.Code, shapes) {
+			line := 1 + strings.Count(st.Code[:item.Offset], "\n")
+			return nil, fmt.Errorf("%s:%d: %s", st.Src, line, item.Msg)
+		}
 		if setupHooks(st.Code) {
 			r.hookSrc[st.Src] = true
 		}
@@ -231,8 +235,10 @@ func newScope(st syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape)
 			"Field":    reflect.ValueOf(rowField),
 		},
 	})
-	src := gosetup.ImportBlock(imports) + gosetup.BridgePrelude(vars, st.Props) + "\n//line " + st.Src + ":" + strconv.Itoa(st.Line) + "\n" +
-		body + "\n//line _.go:1\n" + gosetup.BridgeDecls(vars, shapes, st.Props)
+	// The generated bridge and shape types come first: Yaegi rejects a setup
+	// function that names a shape declared after it, even though Go allows it.
+	src := gosetup.ImportBlock(imports) + gosetup.BridgePrelude(vars, st.Props) + "\n//line _.go:1\n" +
+		gosetup.BridgeDecls(vars, shapes, st.Props) + "\n//line " + st.Src + ":" + strconv.Itoa(st.Line) + "\n" + body
 	if _, err := i.Eval(src); err != nil {
 		return nil, evalError(st, err)
 	}
@@ -698,22 +704,45 @@ func (s *Scope) Call(name string, args []any) (result any, found bool, err error
 		}
 	}()
 	ft := fn.Type()
+	var out []reflect.Value
 	if ft.IsVariadic() {
-		return nil, true, fmt.Errorf("setup %s: variadic functions are not supported", name)
-	}
-	if ft.NumIn() != len(args) {
-		return nil, true, fmt.Errorf("setup %s takes %d argument(s), the design passes %d",
-			name, ft.NumIn(), len(args))
-	}
-	in := make([]reflect.Value, len(args))
-	for i, a := range args {
-		v, err := tree.BridgeArg(a, ft.In(i))
-		if err != nil {
-			return nil, true, fmt.Errorf("setup %s argument %d: %w", name, i+1, err)
+		fixed := ft.NumIn() - 1
+		if len(args) < fixed {
+			return nil, true, fmt.Errorf("setup %s takes at least %d argument(s), the design passes %d",
+				name, fixed, len(args))
 		}
-		in[i] = v
+		in := make([]reflect.Value, fixed, fixed+1)
+		for i := 0; i < fixed; i++ {
+			v, err := tree.BridgeArg(args[i], ft.In(i))
+			if err != nil {
+				return nil, true, fmt.Errorf("setup %s argument %d: %w", name, i+1, err)
+			}
+			in[i] = v
+		}
+		rest := reflect.MakeSlice(ft.In(fixed), 0, len(args)-fixed)
+		for i := fixed; i < len(args); i++ {
+			v, err := tree.BridgeArg(args[i], ft.In(fixed).Elem())
+			if err != nil {
+				return nil, true, fmt.Errorf("setup %s argument %d: %w", name, i+1, err)
+			}
+			rest = reflect.Append(rest, v)
+		}
+		out = fn.CallSlice(append(in, rest))
+	} else {
+		if ft.NumIn() != len(args) {
+			return nil, true, fmt.Errorf("setup %s takes %d argument(s), the design passes %d",
+				name, ft.NumIn(), len(args))
+		}
+		in := make([]reflect.Value, len(args))
+		for i, a := range args {
+			v, err := tree.BridgeArg(a, ft.In(i))
+			if err != nil {
+				return nil, true, fmt.Errorf("setup %s argument %d: %w", name, i+1, err)
+			}
+			in[i] = v
+		}
+		out = fn.Call(in)
 	}
-	out := fn.Call(in)
 	if n := len(out); n > 0 {
 		last := out[n-1]
 		if last.Type().Implements(errorType) {

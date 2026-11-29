@@ -472,9 +472,21 @@ func (p *parser) parseFuncArgs() ([]Field, bool) {
 			return nil, false
 		}
 		p.next()
+		variadic := false
+		if p.peek().kind == tokEllipsis {
+			p.next()
+			variadic = true
+		}
 		typ, ok := p.parseType()
 		if !ok {
 			return nil, false
+		}
+		if variadic {
+			if p.peek().kind != tokRParen {
+				p.errorf(p.peek(), "a variadic parameter must be last")
+				return nil, false
+			}
+			typ.Variadic = true
 		}
 		out = append(out, Field{Name: name.text, NameAt: name.pos, Type: typ, At: typ.At})
 		switch p.peek().kind {

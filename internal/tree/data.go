@@ -1056,3 +1056,49 @@ func isNumericName(name string) bool {
 	}
 	return false
 }
+
+// RefreshLoops rebuilds every range block after handlers are registered. A
+// range over a bridge handler cannot be evaluated while the tree is built,
+// because Bind runs after it; the first refresh fills those loops with the
+// values the handlers return.
+func (t *Tree) RefreshLoops() {
+	if t == nil {
+		return
+	}
+	for _, eb := range append([]*eachBlock(nil), t.eachs...) {
+		// Fill a hidden handler loop too: showing its arm later must not reveal
+		// an empty list built while the handler did not exist.
+		if callsHandler(eb.rng) {
+			t.fillEach(eb)
+		}
+	}
+	if t.Root != nil {
+		t.Root.mark(DirtyLayout)
+	}
+}
+
+// callsHandler reports whether a range names a bridge handler call, which is
+// the only kind of range that has to wait for Bind. A range over bridge data or
+// a setup value was already filled while the tree was built.
+func callsHandler(v syntax.Value) bool {
+	switch x := v.(type) {
+	case *syntax.Call:
+		if x.Callee != nil && (x.Callee.ID == "bridge" || x.Callee.ID == "data") {
+			return true
+		}
+		for _, a := range x.Args {
+			if callsHandler(a) {
+				return true
+			}
+		}
+	case *syntax.Binary:
+		return callsHandler(x.Left) || callsHandler(x.Right)
+	case *syntax.Unary:
+		return callsHandler(x.X)
+	case *syntax.Ternary:
+		return callsHandler(x.Cond) || callsHandler(x.Then) || callsHandler(x.Else)
+	case *syntax.Index:
+		return callsHandler(x.Base) || callsHandler(x.Key)
+	}
+	return false
+}

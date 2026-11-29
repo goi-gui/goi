@@ -235,15 +235,23 @@ func (v *validator) checkType(t syntax.Type, what string) {
 			v.checkType(*t.Elem, what)
 		}
 	case syntax.TypeFunc:
-		for _, a := range t.Args {
+		for i, a := range t.Args {
 			v.checkType(a.Type, what)
-			if _, ok := TypeOf(&a.Type); !ok {
+			if a.Type.Kind == syntax.TypeFunc {
 				v.add(a.At, a.At+syntax.Pos(len(a.Type.String())),
-					fmt.Sprintf("handler parameter %q must be a primitive", a.Name), "")
+					fmt.Sprintf("handler parameter %q cannot be a function", a.Name), "")
+			}
+			if a.Type.Variadic && i != len(t.Args)-1 {
+				v.add(a.At, a.At+syntax.Pos(len(a.Type.String())),
+					fmt.Sprintf("variadic handler parameter %q must be last", a.Name), "")
 			}
 		}
 		if t.Result != nil {
 			v.checkType(*t.Result, what+" result")
+			if t.Result.Kind == syntax.TypeFunc {
+				v.add(t.Result.At, t.Result.At+syntax.Pos(len("func")),
+					fmt.Sprintf("%s result cannot be a function", what), "")
+			}
 		}
 	default:
 		if isPrimitive(t.Name) || v.file.Shape(t.Name) != nil {
@@ -592,6 +600,48 @@ func reservedValueName(name string) bool {
 	return false
 }
 
+// callReturnType is the declared result of a setup function or a bridge/props
+// handler call, so a loop can walk a list it returns.
+func (v *validator) callReturnType(call *syntax.Call) (*syntax.Type, bool) {
+	if call.Callee == nil {
+		if sig, ok := v.setupFuncs[call.Name]; ok && sig.result != nil {
+			return sig.result, true
+		}
+		return nil, false
+	}
+	switch call.Callee.ID {
+	case "bridge", "data":
+		if dv := v.file.Var(call.Callee.Prop); dv != nil && dv.Type.Kind == syntax.TypeFunc && dv.Type.Result != nil {
+			return dv.Type.Result, true
+		}
+	case "props":
+		if pr := v.file.Prop(call.Callee.Prop); pr != nil && pr.Type.Kind == syntax.TypeFunc && pr.Type.Result != nil {
+			return pr.Type.Result, true
+		}
+	}
+	return nil, false
+}
+
+// rangeTypesOf is what a range over a declared type yields: an int key and a
+// value for a list, the key's type and a value for a map, or an int key for a
+// number.
+func (v *validator) rangeTypesOf(t *syntax.Type) (keyType, valType *syntax.Type, keyShape, valShape *syntax.DataShape, ok bool) {
+	if t == nil {
+		return nil, nil, nil, nil, false
+	}
+	switch t.Kind {
+	case syntax.TypeSlice:
+		return intType(), valueTypeOf(t, v.file), nil, shapeFor(t.Elem, v.file), true
+	case syntax.TypeMap:
+		return &syntax.Type{Kind: syntax.TypeScalar, Name: t.Name}, valueTypeOf(t, v.file), nil, shapeFor(t.Elem, v.file), true
+	case syntax.TypeScalar:
+		if isNumericType(t.Name) {
+			return intType(), nil, nil, nil, true
+		}
+	}
+	return nil, nil, nil, nil, false
+}
+
 // checkForRange resolves `range X` and returns what the loop variables hold: a
 // shape for a row, a type for a scalar, and an int key for a slice or the key's
 // type for a map, Go's rule. A number range gives an int key and no value.
@@ -630,6 +680,11 @@ func (v *validator) checkForRange(blk *syntax.Block) (keyShape, valShape *syntax
 		case *syntax.Call:
 			if x.Name == "len" || x.Name == "cap" {
 				return nil, nil, intType(), nil // `for i := range len(bridge.rows)`
+			}
+			if t, ok := v.callReturnType(x); ok {
+				if kt, vt, ks, vs, ok := v.rangeTypesOf(t); ok {
+					return ks, vs, kt, vt
+				}
 			}
 		}
 		v.add(at, end, "a for loop ranges over a list, a map or a number", "")
@@ -753,12 +808,20 @@ func edgeOf(val syntax.Value) string {
 // or a string is a value, not a condition, and would silently never be true.
 func (v *validator) checkCond(br syntax.Branch) {
 	switch x := br.Cond.(type) {
-	case *syntax.Bool, *syntax.Unary, *syntax.Binary, *syntax.Ternary, *syntax.Ref:
+	case *syntax.Bool, *syntax.Unary, *syntax.Binary, *syntax.Ternary, *syntax.Ref, *syntax.Call:
 	case *syntax.Ident:
 		// A setup variable is typed by the interpreter; a known non-bool is
 		// never true, so reject it here. An unknown initializer is left to Go.
 		if t, ok := v.setupValues[x.Val]; ok {
 			if t == nil || (t.Kind == syntax.TypeScalar && t.Name == "bool") {
+				return
+			}
+			v.add(br.Cond.Pos(), br.Cond.Pos()+1,
+				fmt.Sprintf("an if condition must be a bool: %s is %s", x.Val, t.String()), "")
+			return
+		}
+		if t := v.lookupLoopType(x.Val); t != nil {
+			if t.Kind == syntax.TypeScalar && t.Name == "bool" {
 				return
 			}
 			v.add(br.Cond.Pos(), br.Cond.Pos()+1,
@@ -802,10 +865,16 @@ func (v *validator) checkValue(e *syntax.Element, p *syntax.Property, pd *Prop) 
 // checkEntryValue checks one value inside a map or modifier entry, where a
 // nested modifier is legal.
 func (v *validator) checkEntryValue(e *syntax.Element, pd *Prop, val syntax.Value) {
-	// A setup variable is a value whose Go type is checked by the interpreter;
-	// accepting its name here keeps the schema from calling a number a string.
+	// A setup variable carries the type its Go declaration gives it, which is
+	// what decides whether it can feed this property.
 	if id, ok := val.(*syntax.Ident); ok {
-		if _, exists := v.setupValues[id.Val]; exists {
+		if t, exists := v.setupValues[id.Val]; exists {
+			v.checkSetupValue(e, pd, id, t)
+			return
+		}
+		if _, exists := v.setupFuncs[id.Val]; exists {
+			v.add(id.At, id.At+syntax.Pos(len(id.Val)),
+				fmt.Sprintf("%s.%s: %s is a setup function; call it, as %s(...)", e.Name, pd.Name, id.Val, id.Val), "")
 			return
 		}
 	}
@@ -1024,6 +1093,45 @@ func (v *validator) checkModifier(e *syntax.Element, pd *Prop, m *syntax.Modifie
 			v.checkEntryValue(e, pd, entry.Value)
 		}
 	}
+}
+
+// checkSetupValue checks a setup variable against the property it feeds. A
+// nil type is one the parser could not infer; the interpreter decides then.
+func (v *validator) checkSetupValue(e *syntax.Element, pd *Prop, id *syntax.Ident, t *syntax.Type) {
+	if t == nil || pd == nil || pd == anyProp {
+		return
+	}
+	if t.Kind == syntax.TypeScalar && t.Name == "any" {
+		return
+	}
+	at, end := id.At, id.At+syntax.Pos(len(id.Val))
+	if pd == lenProp {
+		switch t.Kind {
+		case syntax.TypeSlice, syntax.TypeMap:
+			return
+		}
+		if t.Kind == syntax.TypeScalar && t.Name == "string" {
+			return
+		}
+		v.add(at, end, fmt.Sprintf("%s takes a string, a list or a map, but %s is %s", pd.Name, id.Val, t.String()), "")
+		return
+	}
+	if pd.Type == TypeID {
+		v.add(at, end, fmt.Sprintf("%s.%s cannot come from a setup value: an id names a node once", e.Name, pd.Name), "")
+		return
+	}
+	if pd.Type == TypeList {
+		if t.Kind == syntax.TypeSlice && listSliceFits(*t, pd.Elem) {
+			return
+		}
+		v.add(at, end, fmt.Sprintf("%s.%s: %s is %s, not a list of %s", e.Name, pd.Name, id.Val, t.String(), pd.Elem), "")
+		return
+	}
+	ft, known := TypeOf(t)
+	if known && typesFit(ft, pd.Type) {
+		return
+	}
+	v.add(at, end, fmt.Sprintf("%s.%s: %s is %s, not %s", e.Name, pd.Name, id.Val, t.String(), typeName(pd.Type)), "")
 }
 
 // checkLiteral verifies one non-map value against the property type.
@@ -1300,21 +1408,10 @@ func (v *validator) checkNumeric(e *syntax.Element, pd *Prop, val syntax.Value) 
 		// which the checker does not resolve here; the runtime reads it.
 		return true
 	case *syntax.Call:
-		// A setup function is typed by its Go result; formatf and t build a
-		// string, so they are not numbers here. An unknown result is left to
-		// the interpreter rather than reported as the wrong kind.
-		if sig, ok := v.setupFuncs[x.Name]; ok {
-			if sig.result == nil {
-				return true
-			}
-			ft, known := TypeOf(sig.result)
-			return !known || typesFit(ft, TypeNumber)
-		}
-		switch x.Name {
-		case "len", "cap", "min", "max":
-			return true
-		}
-		return false
+		// Every call is resolved in walkRefs, where its result type is checked
+		// against the property; checking here too would report the same mistake
+		// twice.
+		return true
 	case *syntax.Binary, *syntax.Unary, *syntax.Ternary:
 		if valueHasPercent(val) && !percentAllowed(pd.Name) {
 			v.add(val.Pos(), val.Pos()+1,
@@ -1480,6 +1577,137 @@ func (v *validator) checkSetupArgs(call *syntax.Call, sig setupSig, at syntax.Po
 		fmt.Sprintf("%s takes %s argument(s), got %d", call.Name, want, n), "")
 }
 
+// checkValueCall validates a call in a value position: a setup function, a
+// bridge handler, a props handler or a builtin. The result type must fit the
+// property, and a boolean position only takes a bool result or a comparison.
+func (v *validator) checkValueCall(e *syntax.Element, pd *Prop, call *syntax.Call) {
+	if call.Name != "" {
+		if sig, ok := v.setupFuncs[call.Name]; ok {
+			v.checkSetupArgs(call, sig, call.At)
+			for _, a := range call.Args {
+				v.checkRefs(e, anyProp, a)
+			}
+			v.checkCallResult(e, pd, call, "setup function "+call.Name, sig.result)
+			return
+		}
+		v.checkBuiltin(e, call)
+		if t := builtinResultType(call); t != nil {
+			v.checkCallResult(e, pd, call, call.Name, t)
+		}
+		return
+	}
+	callee := call.Callee
+	if callee == nil {
+		return
+	}
+	switch callee.ID {
+	case "bridge", "data":
+		dv := v.file.Var(callee.Prop)
+		if dv == nil {
+			v.add(call.At, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)),
+				fmt.Sprintf("%s.%s: no handler %q", e.Name, pd.Name, callee.Prop),
+				syntax.Suggest(callee.Prop, handlerNames(v.file)))
+			return
+		}
+		if dv.Type.Kind != syntax.TypeFunc {
+			v.add(call.At, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)),
+				fmt.Sprintf("%s.%s: %s.%s is a value, not a handler; declare it as %s func(...)",
+					e.Name, pd.Name, callee.ID, callee.Prop, callee.Prop), "")
+			return
+		}
+		v.checkCallArgs(e, pd.Name, call, dv.Type.Args, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)), nil)
+		v.checkCallResult(e, pd, call, callee.ID+"."+callee.Prop, dv.Type.Result)
+	case "props":
+		if v.entry {
+			v.add(call.At, call.At+syntax.Pos(len("props.")+len(callee.Prop)),
+				fmt.Sprintf("%s.%s: props.%s has no value: only an imported fragment receives props", e.Name, pd.Name, callee.Prop), "")
+			return
+		}
+		pr := v.file.Prop(callee.Prop)
+		if pr == nil {
+			v.add(call.At, call.At+syntax.Pos(len("props.")+len(callee.Prop)),
+				fmt.Sprintf("%s.%s: no prop %q", e.Name, pd.Name, callee.Prop),
+				syntax.Suggest(callee.Prop, declaredPropNames(v.file)))
+			return
+		}
+		if pr.Type.Kind != syntax.TypeFunc {
+			v.add(call.At, call.At+syntax.Pos(len("props.")+len(callee.Prop)),
+				fmt.Sprintf("%s.%s: props.%s is a value, not a handler; declare it as %s func(...)",
+					e.Name, pd.Name, callee.Prop, callee.Prop), "")
+			return
+		}
+		v.checkCallArgs(e, pd.Name, call, pr.Type.Args, call.At+syntax.Pos(len("props.")+len(callee.Prop)), nil)
+		v.checkCallResult(e, pd, call, "props."+callee.Prop, pr.Type.Result)
+	default:
+		v.add(call.At, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)),
+			fmt.Sprintf("%s.%s: a call on %q is an event, not a value; use a bridge handler or a setup function", e.Name, pd.Name, callee.ID), "")
+	}
+}
+
+// builtinResultType is the type a builtin returns, or nil when it is unknown.
+func builtinResultType(call *syntax.Call) *syntax.Type {
+	if call.Callee != nil {
+		return nil
+	}
+	switch call.Name {
+	case "formatf", "t":
+		return &syntax.Type{Kind: syntax.TypeScalar, Name: "string", At: call.At}
+	case "len", "cap":
+		return &syntax.Type{Kind: syntax.TypeScalar, Name: "int", At: call.At}
+	case "min", "max":
+		return &syntax.Type{Kind: syntax.TypeScalar, Name: "any", At: call.At}
+	}
+	return nil
+}
+
+// checkCallResult reports a call whose declared result cannot feed the
+// property, including the boolean case where a comparison is the way out.
+func (v *validator) checkCallResult(e *syntax.Element, pd *Prop, call *syntax.Call, what string, result *syntax.Type) {
+	n := len(call.Name) + 2
+	if call.Callee != nil {
+		n = len(call.Callee.ID) + 1 + len(call.Callee.Prop) + 2
+	}
+	at, end := call.At, call.At+syntax.Pos(n)
+	if result == nil {
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: %s returns nothing; a value needs a result", e.Name, pd.Name, what), "")
+		return
+	}
+	if pd == nil || pd == anyProp || pd == lenProp {
+		return
+	}
+	if result.Kind == syntax.TypeScalar && result.Name == "any" {
+		return
+	}
+	if pd.Type == TypeID {
+		v.add(at, end, fmt.Sprintf("%s.%s cannot come from a call: an id names a node once", e.Name, pd.Name), "")
+		return
+	}
+	if pd.Type == TypeBool {
+		if ft, ok := TypeOf(result); ok && ft == TypeBool {
+			return
+		}
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: %s returns %s, not bool; compare it, as %s(...) == ...",
+				e.Name, pd.Name, what, result.String(), what), "")
+		return
+	}
+	if pd.Type == TypeList {
+		if result.Kind == syntax.TypeSlice && listSliceFits(*result, pd.Elem) {
+			return
+		}
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: %s returns %s, not a list of %s", e.Name, pd.Name, what, result.String(), pd.Elem), "")
+		return
+	}
+	ft, known := TypeOf(result)
+	if known && typesFit(ft, pd.Type) {
+		return
+	}
+	v.add(at, end,
+		fmt.Sprintf("%s.%s: %s returns %s, not %s", e.Name, pd.Name, what, result.String(), typeName(pd.Type)), "")
+}
+
 // checkBuiltin validates a call in a value position: the name is a builtin, the
 // argument count fits, and each argument can be a value. len and cap accept a
 // list, which no other value position does. A function a setup block declares is
@@ -1558,6 +1786,15 @@ func SetupDiagnostics(f *syntax.File) syntax.Diagnostics {
 			}
 			off := base + item.Pos.Column - 1
 			pos := st.Body + syntax.Pos(off)
+			out = append(out, syntax.Diagnostic{Src: st.Src, Pos: pos, End: pos + 1, Message: item.Msg})
+		}
+	}
+	// A lifecycle hook with the wrong signature, a generic declaration or a
+	// name that collides with the generated program is rejected before it can
+	// fall back to an interpreter that hides the mistake.
+	for _, st := range f.Setups {
+		for _, item := range gosetup.CheckSetup(st.Code, f.Shapes) {
+			pos := st.Body + syntax.Pos(item.Offset)
 			out = append(out, syntax.Diagnostic{Src: st.Src, Pos: pos, End: pos + 1, Message: item.Msg})
 		}
 	}
@@ -1788,7 +2025,7 @@ func (v *validator) checkRefs(e *syntax.Element, pd *Prop, val syntax.Value) {
 		v.checkRefs(e, pd, x.Then)
 		v.checkRefs(e, pd, x.Else)
 	case *syntax.Call:
-		v.checkBuiltin(e, x)
+		v.checkValueCall(e, pd, x)
 	case *syntax.Index:
 		v.checkRefs(e, anyProp, x.Base)
 		v.checkRefs(e, anyProp, x.Key)
@@ -1911,20 +2148,44 @@ func (v *validator) checkPropCall(e *syntax.Element, p *syntax.Property, call *s
 				e.Name, p.Name, call.Callee.Prop, call.Callee.Prop), "")
 		return
 	}
+	if pr.Type.Result != nil {
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: props.%s returns a value; an event needs a function that returns nothing",
+				e.Name, p.Name, call.Callee.Prop), "")
+	}
 	v.checkCallArgs(e, p.Name, call, pr.Type.Args, end, nil)
 }
 
 // checkCallArgs checks a handler call's argument count and each argument's type
 // against the declared parameters.
 func (v *validator) checkCallArgs(e *syntax.Element, pname string, call *syntax.Call, params []syntax.Field, end syntax.Pos, ev *EventDef) {
-	if len(call.Args) != len(params) {
+	fixed := len(params)
+	variadic := fixed > 0 && params[fixed-1].Type.Variadic
+	if variadic {
+		fixed--
+	}
+	if (!variadic && len(call.Args) != fixed) || (variadic && len(call.Args) < fixed) {
+		want := fmt.Sprintf("%d", fixed)
+		if variadic {
+			want = fmt.Sprintf("at least %d", fixed)
+		}
 		v.add(call.At, end,
-			fmt.Sprintf("%s.%s: %s takes %d argument(s), got %d",
-				e.Name, pname, call.Callee.Prop, len(params), len(call.Args)), "")
+			fmt.Sprintf("%s.%s: %s takes %s argument(s), got %d",
+				e.Name, pname, call.Callee.Prop, want, len(call.Args)), "")
 		return
 	}
 	for i, a := range call.Args {
-		ft, _ := TypeOf(&params[i].Type)
+		param := &params[len(params)-1]
+		if i < fixed {
+			param = &params[i]
+		}
+		ft, known := TypeOf(&param.Type)
+		if !known {
+			// A slice, map, shape or any parameter: the runtime converts the
+			// value, so only the reference is checked here.
+			v.checkRefs(e, anyProp, a)
+			continue
+		}
 		prop := &Prop{Name: pname, Type: ft}
 		if id, ok := a.(*syntax.Ident); ok && id.Val == "event" && ev != nil {
 			switch {
@@ -2005,6 +2266,10 @@ func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Pro
 			v.add(call.At, call.At+syntax.Pos(len(call.Name)+2),
 				fmt.Sprintf("%s.%s: %q is not a setup function; an event needs bridge., an element id or a setup function", e.Name, p.Name, call.Name), "")
 			return
+		}
+		if sig.result != nil {
+			v.add(call.At, call.At+syntax.Pos(len(call.Name)+2),
+				fmt.Sprintf("%s.%s: %s returns a value; an event needs a function that returns nothing", e.Name, p.Name, call.Name), "")
 		}
 		v.checkSetupArgs(call, sig, call.At)
 		for _, a := range call.Args {
@@ -2232,6 +2497,11 @@ func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Pro
 			fmt.Sprintf("%s.%s: %s.%s is a value, not a handler; declare it as %s func(...)",
 				e.Name, p.Name, call.Callee.ID, call.Callee.Prop, call.Callee.Prop), "")
 		return
+	}
+	if dv.Type.Result != nil {
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: %s.%s returns a value; an event needs a function that returns nothing",
+				e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
 	}
 	v.checkCallArgs(e, p.Name, call, dv.Type.Args, end, &ev)
 }

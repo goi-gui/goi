@@ -657,3 +657,17 @@ func TestFormatNilAndNegative(t *testing.T) {
 		t.Fatalf("not idempotent:\n%s\n--- second ---\n%s", got, again)
 	}
 }
+
+// TestFormatVariadicHandler keeps the `...T` spelling in a bridge handler.
+func TestFormatVariadicHandler(t *testing.T) {
+	src := `bridge { all(ids ...string) take(rows []Row) }
+type Row { Name string }
+Window { Text { text: "x" } }`
+	got := string(Source([]byte(src)))
+	if !strings.Contains(got, "...string") || !strings.Contains(got, "[]Row") {
+		t.Fatalf("format:\n%s", got)
+	}
+	if again := string(Source([]byte(got))); again != got {
+		t.Fatalf("not idempotent:\n%s\n--- second ---\n%s", got, again)
+	}
+}

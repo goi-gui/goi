@@ -328,7 +328,13 @@ func (w *Window) Bind(fn func(*Window) error) error {
 	if fn == nil {
 		return nil
 	}
-	return fn(w)
+	err := fn(w)
+	// A range can call a handler, and a handler only exists after Bind. Fill
+	// those loops once with what the calls now return.
+	if w.tree != nil {
+		w.tree.RefreshLoops()
+	}
+	return err
 }
 
 // ShowFPS draws the frame rate in the top-right corner. It is off by default and

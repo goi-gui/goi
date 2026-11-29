@@ -1,0 +1,95 @@
+package gosetup
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strings"
+
+	"github.com/goi-gui/goi/internal/syntax"
+)
+
+// setupReserved are names the generated setup program uses for its own
+// declarations. A setup name that shadows one makes the fast path impossible
+// and used to fall back silently, which is why this is a diagnostic now.
+var setupReserved = map[string]bool{
+	"value": true, "call": true, "bridge": true, "props": true,
+	"goiSetup": true, "goiNewSetup": true, "goiGet": true, "goiName": true,
+	"goiArgs": true, "goiArg": true, "goiRest": true, "goiMount": true,
+	"goiUnmount": true, "goiFlush": true, "goiSetProps": true, "goiSyncBridge": true,
+	"goiVarargs": true, "goiVar": true, "goiResult": true,
+}
+
+// CheckSetup reports declarations the design cannot express: a lifecycle hook
+// with a signature the framework cannot call, a generic function the Yaegi
+// release does not run, or a name the generated setup program or a declared
+// shape reserves.
+func CheckSetup(code string, shapes []syntax.DataShape) []Diagnostic {
+	const prefix = "package setup\n"
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "_.go", prefix+code, parser.SkipObjectResolution)
+	if err != nil || f == nil {
+		return nil // the syntax diagnostic covers this
+	}
+	offset := func(p token.Pos) int {
+		return fset.Position(p).Offset - len(prefix)
+	}
+	reserved := map[string]bool{}
+	for name := range setupReserved {
+		reserved[name] = true
+	}
+	for _, sh := range shapes {
+		reserved[sh.Name] = true
+	}
+	var out []Diagnostic
+	add := func(p token.Pos, format string, args ...any) {
+		out = append(out, Diagnostic{Offset: offset(p), Msg: fmt.Sprintf(format, args...)})
+	}
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv != nil {
+				continue
+			}
+			name := d.Name.Name
+			if reserved[name] || generatedPrefix(name) {
+				add(d.Name.Pos(), "setup name %s collides with the generated program", name)
+			}
+			if name == "onMount" || name == "onUnmount" {
+				if (d.Type.Params != nil && len(d.Type.Params.List) > 0) ||
+					(d.Type.Results != nil && len(d.Type.Results.List) > 0) {
+					add(d.Name.Pos(), "setup %s must take no parameters and return nothing", name)
+				}
+			}
+			if d.Type.TypeParams != nil && len(d.Type.TypeParams.List) > 0 {
+				add(d.Name.Pos(), "setup function %s is generic; the interpreter does not run generic setup functions", name)
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch s := spec.(type) {
+				case *ast.ValueSpec:
+					for _, n := range s.Names {
+						if reserved[n.Name] || generatedPrefix(n.Name) {
+							add(n.Pos(), "setup name %s collides with the generated program", n.Name)
+						}
+					}
+				case *ast.TypeSpec:
+					if reserved[s.Name.Name] || generatedPrefix(s.Name.Name) {
+						add(s.Name.Pos(), "setup name %s collides with the generated program", s.Name.Name)
+					}
+					if s.TypeParams != nil && len(s.TypeParams.List) > 0 {
+						add(s.Name.Pos(), "setup type %s is generic; the interpreter does not run generic setup code", s.Name.Name)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// generatedPrefix catches the numbered helpers the bridge generator writes for
+// shape conversions, which a setup declaration could otherwise shadow.
+func generatedPrefix(name string) bool {
+	return strings.HasPrefix(name, "goiConv") || strings.HasPrefix(name, "goiBack")
+}

@@ -244,7 +244,7 @@ func (p *programInstance) HasFunc(name string) bool {
 	return p != nil && p.p != nil && p.p.funcs[name]
 }
 
-func (p *programInstance) Call(name string, args []any) (any, bool, error) {
+func (p *programInstance) Call(name string, args []any) (result any, found bool, err error) {
 	if p == nil || !p.call.IsValid() || !p.p.funcs[name] {
 		return nil, false, nil
 	}
@@ -255,6 +255,13 @@ func (p *programInstance) Call(name string, args []any) (any, bool, error) {
 	if args == nil {
 		args = []any{}
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			result = nil
+			found = true
+			err = fmt.Errorf("setup %s: %v", name, r)
+		}
+	}()
 	out := p.call.Call([]reflect.Value{reflect.ValueOf(name), reflect.ValueOf(args)})
 	if len(out) != 2 {
 		return nil, true, fmt.Errorf("setup %s returned no result pair", name)

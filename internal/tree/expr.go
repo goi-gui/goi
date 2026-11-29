@@ -39,9 +39,9 @@ func isExpression(v syntax.Value) bool {
 		// `nil` clears an inherited property through the same write path.
 		return true
 	case *syntax.Call:
-		// A builtin call such as formatf is a value; a handler call is only
-		// legal as an event property and is bound there, not here.
-		return x.Name != ""
+		// A builtin, setup call, bridge handler or props handler returns a
+		// value; an event call is bound separately and never reaches here.
+		return true
 	case *syntax.List:
 		// A list is dynamic only when an item is: a literal item, and a
 		// `theme.` role, are what the list cell takes directly.
@@ -698,6 +698,28 @@ func (c *evalCtx) eval(v syntax.Value, percent float64) (any, bool) {
 	case *syntax.Index:
 		return c.evalIndex(x, percent)
 	case *syntax.Call:
+		if x.Callee != nil {
+			if x.Callee.ID == "bridge" || x.Callee.ID == "data" {
+				args := make([]any, len(x.Args))
+				for i, a := range x.Args {
+					v, ok := c.eval(a, percent)
+					if !ok {
+						return nil, false
+					}
+					args[i] = v
+				}
+				v, err := c.tree.CallBridge(x.Callee.Prop, args)
+				if err != nil {
+					c.tree.bridgeErr(err)
+					return nil, false
+				}
+				if n, ok := normalizeData(v); ok {
+					return n, true
+				}
+				return v, true
+			}
+			return nil, false
+		}
 		if v, ok := c.evalSetupCall(x, percent); ok {
 			return v, true
 		}

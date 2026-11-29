@@ -127,6 +127,8 @@ type Type struct {
 	// any. A bridge handler may return a value that setup code reads.
 	Args   []Field
 	Result *Type
+	// Variadic marks a func parameter written `...T`; the type itself is T.
+	Variadic bool
 	// At is the position of the type as written, for diagnostics.
 	At Pos
 }
@@ -142,10 +144,21 @@ func (t *Type) Scalar() string {
 	return t.Name
 }
 
+// variadicElem writes the element type without the variadic marker, so
+// `...[]string` keeps its slice form.
+func (t *Type) variadicElem() string {
+	c := *t
+	c.Variadic = false
+	return c.String()
+}
+
 // String writes the type back the way the file spells it.
 func (t *Type) String() string {
 	if t == nil {
 		return "?"
+	}
+	if t.Variadic {
+		return "..." + t.variadicElem()
 	}
 	switch t.Kind {
 	case TypeSlice:

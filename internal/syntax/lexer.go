@@ -22,6 +22,7 @@ const (
 	tokSemicolon
 	tokBool
 	tokDot
+	tokEllipsis
 	tokPlus
 	tokMinus
 	tokStar
@@ -129,6 +130,11 @@ func (l *lexer) run() ([]token, Diagnostics) {
 			l.emit(token{kind: tokSemicolon, pos: Pos(start), end: Pos(l.off)})
 		case c == '.':
 			l.off++
+			if l.off+1 < len(l.src) && l.src[l.off] == '.' && l.src[l.off+1] == '.' {
+				l.off += 2
+				l.emit(token{kind: tokEllipsis, pos: Pos(start), end: Pos(l.off)})
+				continue
+			}
 			l.emit(token{kind: tokDot, pos: Pos(start), end: Pos(l.off)})
 		case c == '=':
 			l.off++

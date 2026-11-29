@@ -378,18 +378,32 @@ func bridgeParts(vars []syntax.DataVar, shapes []syntax.DataShape, props []synta
 	var fields, sync, methods strings.Builder
 	for _, v := range vars {
 		if v.Type.Kind == syntax.TypeFunc {
-			params, args := methodParams(v.Type.Args, shapeMap)
+			params, fixed, rest, variadic := methodParams(v.Type.Args, shapeMap)
 			result := ""
 			if v.Type.Result != nil {
 				result = " " + goType(*v.Type.Result, shapeMap)
 			}
 			fmt.Fprintf(&methods, "func (b goiBridge) %s(%s)%s {\n", v.Name, params, result)
-			call := pkg + ".Call(" + strconv.Quote(v.Name) + args + ")"
+			call := pkg + ".Call(" + strconv.Quote(v.Name)
+			if variadic {
+				methods.WriteString("\tgoiVarargs := make([]any, 0, ")
+				fmt.Fprintf(&methods, "%d+len(%s))\n", len(fixed), rest)
+				for _, f := range fixed {
+					fmt.Fprintf(&methods, "\tgoiVarargs = append(goiVarargs, %s)\n", f)
+				}
+				fmt.Fprintf(&methods, "\tfor _, goiVar := range %s { goiVarargs = append(goiVarargs, goiVar) }\n", rest)
+				call += ", goiVarargs...)"
+			} else {
+				for _, f := range fixed {
+					call += ", " + f
+				}
+				call += ")"
+			}
 			if v.Type.Result == nil {
 				fmt.Fprintf(&methods, "\tif _, err := %s; err != nil { panic(err) }\n", call)
 			} else {
-				fmt.Fprintf(&methods, "\tv, err := %s\n\tif err != nil { panic(err) }\n\treturn %s\n",
-					call, conv.expr(*v.Type.Result, "v"))
+				fmt.Fprintf(&methods, "\tgoiResult, err := %s\n\tif err != nil { panic(err) }\n\treturn %s\n",
+					call, conv.expr(*v.Type.Result, "goiResult"))
 			}
 			methods.WriteString("}\n")
 			continue
@@ -560,13 +574,22 @@ func (c *convGen) expr(t syntax.Type, v string) string {
 	return c.conv(t) + "(" + v + ")"
 }
 
-func methodParams(fields []syntax.Field, shapes map[string]*syntax.DataShape) (params, args string) {
-	var ps, as []string
+// methodParams writes a bridge handler's Go signature and the arguments its
+// generated method passes on. A variadic parameter is written `...T` and its
+// name is returned so the method can append each value.
+func methodParams(fields []syntax.Field, shapes map[string]*syntax.DataShape) (params string, fixed []string, rest string, variadic bool) {
+	var ps []string
 	for _, f := range fields {
+		if f.Type.Variadic {
+			variadic = true
+			rest = f.Name
+			ps = append(ps, f.Name+" ..."+goType(f.Type, shapes))
+			continue
+		}
 		ps = append(ps, f.Name+" "+goType(f.Type, shapes))
-		as = append(as, ", "+f.Name)
+		fixed = append(fixed, f.Name)
 	}
-	return strings.Join(ps, ", "), strings.Join(as, "")
+	return strings.Join(ps, ", "), fixed, rest, variadic
 }
 
 func goType(t syntax.Type, shapes map[string]*syntax.DataShape) string {

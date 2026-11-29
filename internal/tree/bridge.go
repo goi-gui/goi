@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/goi-gui/goi/internal/schema"
@@ -78,18 +79,43 @@ func (b *Bridge) CallValue(name string, args []any) (any, error) {
 		return nil, fmt.Errorf("goi: no handler registered for %q: call Window.SetHandler in Bind", name)
 	}
 	ft := fn.Type()
-	if ft.NumIn() != len(args) {
-		return nil, fmt.Errorf("goi: handler %q takes %d argument(s), the design passes %d", name, ft.NumIn(), len(args))
-	}
-	in := make([]reflect.Value, len(args))
-	for i, a := range args {
-		v, err := bridgeArg(a, ft.In(i))
-		if err != nil {
-			return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
+	var out []reflect.Value
+	if ft.IsVariadic() {
+		fixed := ft.NumIn() - 1
+		if len(args) < fixed {
+			return nil, fmt.Errorf("goi: handler %q takes at least %d argument(s), the design passes %d", name, fixed, len(args))
 		}
-		in[i] = v
+		in := make([]reflect.Value, fixed, fixed+1)
+		for i := 0; i < fixed; i++ {
+			v, err := bridgeArg(args[i], ft.In(i))
+			if err != nil {
+				return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
+			}
+			in[i] = v
+		}
+		rest := reflect.MakeSlice(ft.In(fixed), 0, len(args)-fixed)
+		for i := fixed; i < len(args); i++ {
+			v, err := bridgeArg(args[i], ft.In(fixed).Elem())
+			if err != nil {
+				return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
+			}
+			rest = reflect.Append(rest, v)
+		}
+		out = fn.CallSlice(append(in, rest))
+	} else {
+		if ft.NumIn() != len(args) {
+			return nil, fmt.Errorf("goi: handler %q takes %d argument(s), the design passes %d", name, ft.NumIn(), len(args))
+		}
+		in := make([]reflect.Value, len(args))
+		for i, a := range args {
+			v, err := bridgeArg(a, ft.In(i))
+			if err != nil {
+				return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
+			}
+			in[i] = v
+		}
+		out = fn.Call(in)
 	}
-	out := fn.Call(in)
 	if n := len(out); n > 0 {
 		last := out[n-1]
 		if last.Type().Implements(errorType) {
@@ -137,6 +163,35 @@ func bridgeArg(v any, want reflect.Type) (reflect.Value, error) {
 			return reflect.ValueOf(strconv.FormatBool(x)).Convert(want), nil
 		}
 	}
+	switch want.Kind() {
+	case reflect.Slice:
+		if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
+			out := reflect.MakeSlice(want, 0, rv.Len())
+			for i := 0; i < rv.Len(); i++ {
+				v, err := bridgeArg(rv.Index(i).Interface(), want.Elem())
+				if err != nil {
+					return reflect.Value{}, err
+				}
+				out = reflect.Append(out, v)
+			}
+			return out, nil
+		}
+	case reflect.Map:
+		if want.Key().Kind() == reflect.String && rv.Kind() == reflect.Map && rv.Type().Key().Kind() == reflect.String {
+			out := reflect.MakeMapWithSize(want, rv.Len())
+			iter := rv.MapRange()
+			for iter.Next() {
+				v, err := bridgeArg(iter.Value().Interface(), want.Elem())
+				if err != nil {
+					return reflect.Value{}, err
+				}
+				out.SetMapIndex(iter.Key().Convert(want.Key()), v)
+			}
+			return out, nil
+		}
+	case reflect.Struct:
+		return bridgeStructArg(v, rv, want)
+	}
 	if rv.Type().ConvertibleTo(want) {
 		switch want.Kind() {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -149,6 +204,80 @@ func bridgeArg(v any, want reflect.Type) (reflect.Value, error) {
 			}
 		}
 		return rv.Convert(want), nil
+	}
+	return reflect.Value{}, fmt.Errorf("%T cannot feed %s", v, want)
+}
+
+// bridgeStructArg fills a Go struct from a design row, which is a map keyed by
+// the design's field names, or from another struct. A `goi` tag wins over the
+// Go name; matching is case-insensitive otherwise.
+func bridgeStructArg(v any, rv reflect.Value, want reflect.Type) (reflect.Value, error) {
+	out := reflect.New(want).Elem()
+	if m, ok := v.(map[string]any); ok {
+		for i := 0; i < want.NumField(); i++ {
+			f := want.Field(i)
+			if f.PkgPath != "" {
+				continue
+			}
+			name := strings.Split(f.Tag.Get("goi"), ",")[0]
+			if name == "" {
+				name = f.Name
+			}
+			raw, ok := m[name]
+			if !ok {
+				for k, got := range m {
+					if strings.EqualFold(k, name) {
+						raw, ok = got, true
+						break
+					}
+				}
+			}
+			if !ok {
+				continue
+			}
+			val, err := bridgeArg(raw, f.Type)
+			if err != nil {
+				return reflect.Value{}, fmt.Errorf("%s: %w", f.Name, err)
+			}
+			out.Field(i).Set(val)
+		}
+		return out, nil
+	}
+	if rv.Kind() == reflect.Struct {
+		for i := 0; i < want.NumField(); i++ {
+			f := want.Field(i)
+			if f.PkgPath != "" {
+				continue
+			}
+			name := strings.Split(f.Tag.Get("goi"), ",")[0]
+			if name == "" {
+				name = f.Name
+			}
+			src := -1
+			for j := 0; j < rv.NumField(); j++ {
+				sf := rv.Type().Field(j)
+				if sf.PkgPath != "" {
+					continue
+				}
+				sname := strings.Split(sf.Tag.Get("goi"), ",")[0]
+				if sname == "" {
+					sname = sf.Name
+				}
+				if sname == name || strings.EqualFold(sname, name) {
+					src = j
+					break
+				}
+			}
+			if src < 0 {
+				continue
+			}
+			val, err := bridgeArg(rv.Field(src).Interface(), f.Type)
+			if err != nil {
+				return reflect.Value{}, fmt.Errorf("%s: %w", f.Name, err)
+			}
+			out.Field(i).Set(val)
+		}
+		return out, nil
 	}
 	return reflect.Value{}, fmt.Errorf("%T cannot feed %s", v, want)
 }

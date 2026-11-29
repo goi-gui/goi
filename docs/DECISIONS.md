@@ -3236,3 +3236,23 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   child already has a viewport: it keeps the box, scrolls its overflow, and is
   not grown to its content. Without both halves the gallery's page column grew
   past the stack and clipped its last rows with no way to scroll.
+- **A call is a value, an event is not a value.** A setup function and a bridge
+  or props handler can stand wherever a value does, and their declared result is
+  checked against the property. A boolean position needs a bool result or a
+  comparison, so `if count() == 1` is the way to read a number. An event
+  property is the one place a call may not return a value: a result is ignored
+  there and is now a diagnostic. A range accepts a call whose result is a list,
+  a map or a number. A handler parameter may be a primitive, a slice, a map, a
+  shape or a variadic primitive; the runtime converts a design row or list the
+  same way it converts bridge data. Variadic handlers are generated as Go
+  variadic methods, and the setup interpreter path supports variadic calls too.
+- **Handlers registered in Bind fill handler-backed ranges once.** A loop over
+  `bridge.rows()` cannot be built with the tree, because Bind runs afterwards.
+  `Window.Bind` refreshes the range blocks after the callback, so the first frame
+  sees the handler result. A later change in a handler's result does not rebuild
+  the loop; it is a structural value, like a setup value in a range.
+- **Setup limits are diagnostics, not a silent fallback.** A generic declaration,
+  a lifecycle hook with parameters or a result, and a name the generated setup
+  program reserves are reported by `goicheck`, `goipls` and the loader. The
+  fallback interpreter used to hide the hook and name mistakes, and generic code
+  ran as a no-op.

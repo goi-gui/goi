@@ -997,3 +997,56 @@ func TestWalkValueKeepsASetupName(t *testing.T) {
 		t.Fatalf("walked value = %#v", got)
 	}
 }
+
+// TestPropHandlerIsAValue: a fragment can call a handler prop in a property,
+// a condition and a range, not only in an event. The instance supplies a bridge
+// handler, which the expansion points the calls at.
+func TestPropHandlerIsAValue(t *testing.T) {
+	dir := design(t, map[string]string{
+		"Main.goi": `import Part "./Part.goi"
+bridge { getTitle() string getRows() []string ready() bool }
+Window { Part { title: bridge.getTitle rows: bridge.getRows ready: bridge.ready } }`,
+		"Part.goi": `props { title() string rows() []string ready() bool }
+Column {
+	Text { id: title text: props.title() }
+	if props.ready() {
+		Text { id: shown text: "shown" }
+	}
+	for _, v := range props.rows() {
+		Text { text: v }
+	}
+}`,
+	})
+	tr, err := load(t, dir, "Main.goi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.SetHandler("getTitle", func() string { return "T" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.SetHandler("getRows", func() []string { return []string{"a"} }); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.SetHandler("ready", func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	tr.RefreshLoops()
+	tr.ApplyExpressions()
+	if n, ok := tr.ByID("title"); !ok {
+		t.Fatal("no title")
+	} else if v, _ := n.Base().PropValue("text"); v != "T" {
+		t.Fatalf("title = %#v", v)
+	}
+	if n, ok := tr.ByID("shown"); !ok || !n.Base().Visible() {
+		t.Fatal("the bool prop handler did not show the arm")
+	}
+	texts := 0
+	for _, n := range tr.All() {
+		if n.Kind() == "Text" {
+			texts++
+		}
+	}
+	if texts != 3 {
+		t.Fatalf("texts = %d, want title, shown and the one row", texts)
+	}
+}

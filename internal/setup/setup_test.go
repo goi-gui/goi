@@ -542,7 +542,7 @@ func TestSetupLifecycleFallsBackWithTheInterpreter(t *testing.T) {
 	}
 
 	func onMount() { mounted = true }
-	func value() int { return T{n: 7}.Plus() }
+	func answer() int { return T{n: 7}.Plus() }
 }
 
 Window {}`)
@@ -561,7 +561,7 @@ Window {}`)
 		posts = posts[1:]
 		fn()
 	}
-	if v, _, _ := sc.Call("value", nil); fmt.Sprint(v) != "7" {
+	if v, _, _ := sc.Call("answer", nil); fmt.Sprint(v) != "7" {
 		t.Fatalf("value = %v", v)
 	}
 	r.Unmount()

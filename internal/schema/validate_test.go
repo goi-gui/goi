@@ -737,7 +737,7 @@ Column { Text { text: props.onOpen } }`, "is a handler; call it"},
 Column { }`, "has no default"},
 		{"shape field default", `type t { a string = "x" }
 Column { }`, "has no default"},
-		{"formatf on a number", `Column { Rectangle { width: formatf("%d", 1) } }`, "expects a number"},
+		{"formatf on a number", `Column { Rectangle { width: formatf("%d", 1) } }`, "returns string, not number"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1023,5 +1023,104 @@ Window { Column { height: conditional { name: 10 } } }`
 	}
 	if got := diag.Format("<src>", []byte(bad)); !strings.Contains(got, "a condition must be a bool") {
 		t.Fatalf("diagnostic = %s", got)
+	}
+}
+
+// TestCallPositions checks where a setup, bridge or props call can stand and
+// what its result may feed. A boolean position needs a bool result; any other
+// type has to be compared into one.
+func TestCallPositions(t *testing.T) {
+	good := []string{
+		`setup { func s() string { return "x" } }
+Window { Text { text: s() } }`,
+		`setup { func n() int { return 1 } }
+Window { Text { text: n() } }`,
+		`setup { func ok() bool { return true } }
+Window { Column { if ok() { Text { text: "x" } } } }`,
+		`setup { func n() int { return 1 } }
+Window { Column { if n() == 1 { Text { text: "x" } } } }`,
+		`setup { func rows() []string { return []string{"a"} } }
+Window { Column { for _, v := range rows() { Text { text: v } } } }`,
+		`setup { func count() int { return 2 } }
+Window { Column { for i := range count() { Text { text: formatf("%d", i) } } } }`,
+		`setup { func fire() {} }
+Window { Button { onClick: fire() } }`,
+		`bridge { s() string }
+Window { Text { text: bridge.s() } }`,
+		`bridge { ok() bool }
+Window { Column { if bridge.ok() { Text { text: "x" } } } }`,
+		`bridge { ok() bool }
+Window { Column { height: conditional { bridge.ok(): 10 default: 20 } } }`,
+		`bridge { rows() []string }
+Window { Column { for _, v := range bridge.rows() { Text { text: v } } } }`,
+		`bridge { fire() }
+Window { Button { onClick: bridge.fire() } }`,
+		`bridge { status() string }
+Window { Column { scroll: bridge.status() == "active" } }`,
+		`bridge { list []string take(xs []string) }
+Window { Button { onClick: bridge.take(bridge.list) } }`,
+		`type Row { Name string }
+bridge { rows []Row take(row Row) }
+Window { Column { for _, row := range bridge.rows { Button { onClick: bridge.take(row) } } } }`,
+		`bridge { all(ids ...string) }
+Window { Button { onClick: bridge.all("a", "b") } }`,
+		`props { s() string }
+Window { Text { text: props.s() } }`,
+		`props { ok() bool }
+Window { Column { if props.ok() { Text { text: "x" } } } }`,
+		`props { rows() []string }
+Window { Column { for _, v := range props.rows() { Text { text: v } } } }`,
+	}
+	for _, src := range good {
+		if _, diag := validate(t, src); !diag.Empty() {
+			t.Errorf("rejected:\n%s\n%v", src, diag.Format("<src>", []byte(src)))
+		}
+	}
+
+	bad := []struct{ src, want string }{
+		{`setup { func ok() bool { return true } }
+Window { Text { text: ok() } }`, "returns bool, not string"},
+		{`setup { func n() int { return 1 } }
+Window { Column { if n() { Text { text: "x" } } } }`, "not bool; compare it"},
+		{`setup { func s() string { return "x" } }
+Window { Column { height: conditional { s(): 10 } } }`, "not bool"},
+		{`setup { func n() int { return 1 } }
+Window { Button { onClick: n() } }`, "event needs a function that returns nothing"},
+		{`setup { func s() string { return "x" } }
+Window { Column { for _, v := range s() { Text { text: v } } } }`, "ranges over"},
+		{`bridge { ok() bool }
+Window { Text { text: bridge.ok() } }`, "returns bool, not string"},
+		{`bridge { s() string }
+Window { Column { if bridge.s() { Text { text: "x" } } } }`, "not bool; compare it"},
+		{`bridge { s() string }
+Window { Column { height: conditional { bridge.s(): 10 } } }`, "not bool"},
+		{`bridge { s() string }
+Window { Button { onClick: bridge.s() } }`, "event needs a function that returns nothing"},
+		{`bridge { name string }
+Window { Button { onClick: bridge.name() } }`, "is a value, not a handler"},
+		{`bridge { s() string }
+Window { Column { for _, v := range bridge.s() { Text { text: v } } } }`, "ranges over"},
+		{`props { ok() bool }
+Window { Text { text: props.ok() } }`, "returns bool, not string"},
+		{`props { s() string }
+Window { Column { if props.s() { Text { text: "x" } } } }`, "not bool; compare it"},
+		{`props { s() string }
+Window { Button { onClick: props.s() } }`, "event needs a function that returns nothing"},
+		{`props { name string }
+Window { Button { onClick: props.name() } }`, "is not a handler"},
+		{`setup { var name = "x" }
+Window { Column { gap: name } }`, "is string, not number"},
+		{`setup { func s() string { return "x" } }
+Window { Text { text: s } }`, "is a setup function; call it"},
+	}
+	for _, tc := range bad {
+		_, diag := validate(t, tc.src)
+		if diag.Empty() {
+			t.Errorf("accepted:\n%s", tc.src)
+			continue
+		}
+		if got := diag.Format("<src>", []byte(tc.src)); !strings.Contains(got, tc.want) {
+			t.Errorf("%s:\n%s", tc.want, got)
+		}
 	}
 }
