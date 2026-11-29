@@ -478,10 +478,3 @@ func MustParent[T Node](n Node) T {
 	}
 	return p
 }
-
-// Num returns a pointer to a layout number, for a setter whose nil means
-// "inherit" while the pointer writes a real value, including a negative one:
-//
-//	node.SetMarginTop(ui.Num(-10))
-//	node.SetMarginTop(nil) // follow margin again
-func Num(v float64) *float64 { return &v }

@@ -719,7 +719,8 @@ func (b *NodeBase) SetPaddingBottom(v *float64) { setEdge(&b.paddingBottom, v) }
 func (b *NodeBase) SetPaddingLeft(v *float64)   { setEdge(&b.paddingLeft, v) }
 
 // setEdge writes an inherited side: nil clears it, a pointer writes its value,
-// so a negative margin reaches layout as a real negative number.
+// so a negative margin reaches layout as a real negative number. A caller
+// writes one with new(-10.0), whose untyped constant makes a *float64.
 func setEdge(p *Prop[float64], v *float64) {
 	if v == nil {
 		p.Clear()
