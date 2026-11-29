@@ -3211,7 +3211,7 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   could not write a real negative margin. Each cell already recorded whether it
   was written, which separates the two: an unwritten side follows its parent
   value, a written one is used as it stands. `nil` writes nothing and clears
-  that flag, and the Go setters take `*float64` (`ui.Ptr(-10)` writes, `nil`
+  that flag, and the Go setters take `*float64` (`ui.Num(-10)` writes, `nil`
   clears). Reading an unwritten side through `parent.` yields `nil`, so copying
   it copies the inheritance rather than the -1 sentinel. Width, height, size and
   the min/max limits keep -1 as auto: a negative box has no meaning, and layout
