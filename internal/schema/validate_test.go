@@ -998,3 +998,30 @@ Window { Text { text: "x" onScrollToEnd: bridge.onEnd() } }`); !diag.Empty() {
 		t.Fatalf("Text scroll event: %v", diag)
 	}
 }
+
+// TestConditionalBareBool: a conditional key can be a setup bool by its bare
+// name, which is how a toggle reads, but a non-bool name is still an error.
+func TestConditionalBareBool(t *testing.T) {
+	good := `setup {
+	var open = false
+	func toggle() { open = !open }
+}
+
+Window { Column { height: conditional { open: 120 !open: 0 } } }`
+	if _, diag := validate(t, good); !diag.Empty() {
+		t.Fatalf("a setup bool condition was rejected: %v", diag.Format("<src>", []byte(good)))
+	}
+
+	bad := `setup {
+	var name = "x"
+}
+
+Window { Column { height: conditional { name: 10 } } }`
+	_, diag := validate(t, bad)
+	if diag.Empty() {
+		t.Fatal("a string setup value was accepted as a condition")
+	}
+	if got := diag.Format("<src>", []byte(bad)); !strings.Contains(got, "a condition must be a bool") {
+		t.Fatalf("diagnostic = %s", got)
+	}
+}

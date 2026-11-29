@@ -773,6 +773,19 @@ func (v *validator) checkCond(br syntax.Branch) {
 	}
 }
 
+// boolIdent reports whether a bare name holds a bool: a setup variable or a
+// loop variable whose Go type is known to be bool. An unknown setup type is
+// left to the interpreter.
+func (v *validator) boolIdent(name string) bool {
+	if t, ok := v.setupValues[name]; ok {
+		return t == nil || (t.Kind == syntax.TypeScalar && t.Name == "bool")
+	}
+	if t := v.lookupLoopType(name); t != nil {
+		return t.Kind == syntax.TypeScalar && t.Name == "bool"
+	}
+	return false
+}
+
 func propNames(def *Element) []string {
 	out := make([]string, len(def.Attrs), len(def.Attrs)+len(def.Events))
 	for i, a := range def.Attrs {
@@ -994,7 +1007,16 @@ func (v *validator) checkModifier(e *syntax.Element, pd *Prop, m *syntax.Modifie
 				continue
 			}
 			if !isExprValue(entry.Cond) {
-				if b, ok := entry.Cond.(*syntax.Bool); !ok || !b.Val {
+				ok := false
+				switch c := entry.Cond.(type) {
+				case *syntax.Bool:
+					ok = c.Val
+				case *syntax.Ident:
+					// A bare setup variable or loop variable can hold a bool,
+					// which is how a toggle reads: `isFavourite: red`.
+					ok = v.boolIdent(c.Val)
+				}
+				if !ok {
 					v.add(entry.Cond.Pos(), entry.Cond.Pos()+1,
 						fmt.Sprintf("%s.%s: a condition must be a bool, got %s", e.Name, pd.Name, kindName(entry.Cond)), "")
 				}
