@@ -991,6 +991,36 @@ func TestIconButtonIconColor(t *testing.T) {
 	}
 }
 
+// TestIconButtonGlyphFollowsSize: an IconButton keeps Material's 24dp glyph in
+// its 40dp default, and a design that gives it another size gets the same ratio
+// instead of a glyph that stays 24 while the container grows.
+func TestIconButtonGlyphFollowsSize(t *testing.T) {
+	glyph := func(l *List) *Op {
+		for i := range l.Ops {
+			if l.Ops[i].Kind == Text && l.Ops[i].Icon {
+				return &l.Ops[i]
+			}
+		}
+		return nil
+	}
+	for _, tc := range []struct {
+		src  string
+		want float32
+	}{
+		{`Window { Column { IconButton { icon: close } } }`, 24},
+		{`Window { Column { IconButton { icon: close size: 60 } } }`, 36},
+	} {
+		l := list(t, tc.src, 120, 120)
+		op := glyph(l)
+		if op == nil {
+			t.Fatalf("no glyph for %s:\n%s", tc.src, l.Dump())
+		}
+		if op.FontSize != tc.want || op.Rect[2] != tc.want {
+			t.Fatalf("glyph for %s = %v in %v, want %vdp", tc.src, op.FontSize, op.Rect, tc.want)
+		}
+	}
+}
+
 // TestMissingBitmapAsksForOneFrame: an Image that lost its bitmap should make
 // the list ask for another frame, where the loader retries. A Go-owned or
 // given-up image must not keep the frame loop spinning.

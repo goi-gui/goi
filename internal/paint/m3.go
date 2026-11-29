@@ -712,7 +712,9 @@ func (l *List) paintIconButton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		}
 	}
 	l.stateLayer(c, r, radius, icon, clip)
-	l.iconIn(c.Icon.Get(), 24, icon, r.X+r.W/2, r.Y+r.H/2, clip)
+	// Material puts a 24dp glyph in a 40dp button; keeping that ratio lets a
+	// design that sizes the button scale its icon with it.
+	l.iconIn(c.Icon.Get(), minf(r.W, r.H)*0.6, icon, r.X+r.W/2, r.Y+r.H/2, clip)
 }
 
 func (l *List) paintFAB(c *tree.Component, r tree.Rect, clip tree.Rect) {
