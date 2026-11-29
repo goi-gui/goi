@@ -88,11 +88,12 @@ type lazyScope struct {
 }
 
 type template struct {
-	setup  syntax.Setup
-	vars   []syntax.DataVar
-	shapes []syntax.DataShape
-	values map[string]bool
-	funcs  map[string]bool
+	setup      syntax.Setup
+	vars       []syntax.DataVar
+	shapes     []syntax.DataShape
+	values     map[string]bool
+	funcs      map[string]bool
+	funcValues map[string]bool
 }
 
 func scopeKey(src, scope string) string { return src + "\x00" + scope }
@@ -161,7 +162,8 @@ func New(setups []syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape
 		}
 		values, _ := valueNames(st.Code)
 		funcs, _ := functionNames(st.Code)
-		r.templates[st.Src] = &template{setup: st, vars: vars, shapes: shapes, values: values, funcs: funcs}
+		funcValues, _ := functionValues(st.Code)
+		r.templates[st.Src] = &template{setup: st, vars: vars, shapes: shapes, values: values, funcs: funcs, funcValues: funcValues}
 	}
 	return r, nil
 }
@@ -177,7 +179,7 @@ func (r *Registry) Has(src, name string) (value, function bool) {
 		return p.values[name], p.funcs[name]
 	}
 	if t := r.templates[src]; t != nil {
-		return t.values[name], t.funcs[name]
+		return t.values[name], t.funcs[name] || t.funcValues[name]
 	}
 	return false, false
 }

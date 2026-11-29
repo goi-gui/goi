@@ -347,6 +347,9 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, vars 
 		taken = append(taken, fn.Name.Name)
 		isFunc[fn.Name.Name] = true
 	}
+	if name := funcVarName(varNodes, funcs); name != "" {
+		return "", fmt.Errorf("setup variable %s holds a function", name)
+	}
 	for _, m := range methods {
 		taken = append(taken, m.Name.Name)
 	}
@@ -528,6 +531,110 @@ func writeLine(b *strings.Builder, st syntax.Setup, parseLine int) {
 		line = 1
 	}
 	fmt.Fprintf(b, "//line %s:%d\n", st.Src, line)
+}
+
+// funcVarName reports a setup variable that holds a function. The generated
+// call switch only carries declared functions, so such a file uses the
+// interpreter, where `f(args)` calls the variable like Go does.
+func funcVarName(decls []*ast.GenDecl, funcs []*ast.FuncDecl) string {
+	known := map[string]bool{}
+	for _, fn := range funcs {
+		known[fn.Name.Name] = true
+	}
+	first := ""
+	for pass := 0; pass < 2; pass++ {
+		for _, d := range decls {
+			for _, spec := range d.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				funcValue := false
+				if _, ok := vs.Type.(*ast.FuncType); ok {
+					funcValue = true
+				}
+				for _, v := range vs.Values {
+					switch x := v.(type) {
+					case *ast.FuncLit:
+						funcValue = true
+					case *ast.Ident:
+						if known[x.Name] {
+							funcValue = true
+						}
+					}
+				}
+				if !funcValue {
+					continue
+				}
+				for _, n := range vs.Names {
+					if first == "" {
+						first = n.Name
+					}
+					known[n.Name] = true
+				}
+			}
+		}
+	}
+	return first
+}
+
+// functionValues lists setup variables that hold a function, so the
+// interpreter path reports a call to one as a function call.
+func functionValues(code string) (map[string]bool, error) {
+	f, err := parser.ParseFile(token.NewFileSet(), "_.go", "package setup\n"+code, 0)
+	if err != nil {
+		return nil, err
+	}
+	var decls []*ast.GenDecl
+	var funcs []*ast.FuncDecl
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil && !isLifecycle(d.Name.Name) {
+				funcs = append(funcs, d)
+			}
+		case *ast.GenDecl:
+			if d.Tok == token.VAR {
+				decls = append(decls, d)
+			}
+		}
+	}
+	out := map[string]bool{}
+	known := map[string]bool{}
+	for _, fn := range funcs {
+		known[fn.Name.Name] = true
+	}
+	for pass := 0; pass < 2; pass++ {
+		for _, d := range decls {
+			for _, spec := range d.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				funcValue := false
+				if _, ok := vs.Type.(*ast.FuncType); ok {
+					funcValue = true
+				}
+				for _, v := range vs.Values {
+					switch x := v.(type) {
+					case *ast.FuncLit:
+						funcValue = true
+					case *ast.Ident:
+						if known[x.Name] {
+							funcValue = true
+						}
+					}
+				}
+				if funcValue {
+					for _, n := range vs.Names {
+						out[n.Name] = true
+						known[n.Name] = true
+					}
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // bridgeWrites reports whether the body assigns a bridge field, directly or

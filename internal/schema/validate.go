@@ -1857,50 +1857,130 @@ func setupDecls(f *syntax.File) (funcs map[string]setupSig, values map[string]*s
 		if err != nil {
 			continue
 		}
+		funcTypes := map[string]*syntax.Type{}
+		// Functions first, so `var f = picked` can take picked's type.
 		for _, d := range pf.Decls {
-			switch d := d.(type) {
-			case *ast.FuncDecl:
-				if d.Recv == nil {
-					var result *syntax.Type
-					if d.Type.Results != nil && len(d.Type.Results.List) == 1 {
-						result = goSetupType(d.Type.Results.List[0].Type)
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil {
+				continue
+			}
+			var result *syntax.Type
+			if fn.Type.Results != nil && len(fn.Type.Results.List) == 1 {
+				result = goSetupType(fn.Type.Results.List[0].Type)
+			}
+			fixed, variadic := 0, false
+			if fn.Type.Params != nil {
+				for _, field := range fn.Type.Params.List {
+					if _, ok := field.Type.(*ast.Ellipsis); ok {
+						variadic = true
+						continue
 					}
-					fixed, variadic := 0, false
-					if d.Type.Params != nil {
-						for _, field := range d.Type.Params.List {
-							if _, ok := field.Type.(*ast.Ellipsis); ok {
-								variadic = true
-								continue
-							}
-							n := len(field.Names)
-							if n == 0 {
-								n = 1
-							}
-							fixed += n
-						}
+					n := len(field.Names)
+					if n == 0 {
+						n = 1
 					}
-					sig := setupSig{result: result, min: fixed, max: fixed}
-					if variadic {
-						sig.max = -1
-					}
-					funcs[d.Name.Name] = sig
+					fixed += n
 				}
-			case *ast.GenDecl:
-				for _, spec := range d.Specs {
-					if vs, ok := spec.(*ast.ValueSpec); ok {
-						typ := goSetupType(vs.Type)
+			}
+			sig := setupSig{result: result, min: fixed, max: fixed}
+			if variadic {
+				sig.max = -1
+			}
+			funcs[fn.Name.Name] = sig
+			funcTypes[fn.Name.Name] = goSetupFuncType(fn.Type)
+		}
+		for _, d := range pf.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok || gd.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				typ := goSetupType(vs.Type)
+				if typ == nil && len(vs.Values) == 1 {
+					switch v := vs.Values[0].(type) {
+					case *ast.FuncLit:
+						typ = goSetupFuncType(v.Type)
+					case *ast.Ident:
+						typ = funcTypes[v.Name]
 						if typ == nil {
-							typ = goSetupValueType(vs.Values)
+							if prev := values[v.Name]; prev != nil && prev.Kind == syntax.TypeFunc {
+								typ = prev
+							}
 						}
-						for _, name := range vs.Names {
-							values[name.Name] = typ
-						}
+					default:
+						typ = goSetupValueType(vs.Values)
+					}
+				}
+				for _, name := range vs.Names {
+					values[name.Name] = typ
+					if typ != nil && typ.Kind == syntax.TypeFunc {
+						funcs[name.Name] = sigOfType(typ)
 					}
 				}
 			}
 		}
 	}
 	return funcs, values
+}
+
+// sigOfType turns a function type into the call signature setupDecls records.
+func sigOfType(t *syntax.Type) setupSig {
+	fixed := 0
+	variadic := false
+	for _, a := range t.Args {
+		if a.Type.Variadic {
+			variadic = true
+			continue
+		}
+		fixed++
+	}
+	sig := setupSig{result: t.Result, min: fixed, max: fixed}
+	if variadic {
+		sig.max = -1
+	}
+	return sig
+}
+
+// goSetupFuncType converts a Go func type to the design's type form, which is
+// what makes a function-valued setup variable callable from a design.
+func goSetupFuncType(t *ast.FuncType) *syntax.Type {
+	if t == nil {
+		return nil
+	}
+	out := &syntax.Type{Kind: syntax.TypeFunc}
+	if t.Params != nil {
+		for _, field := range t.Params.List {
+			typ := goSetupType(field.Type)
+			if ell, ok := field.Type.(*ast.Ellipsis); ok {
+				typ = goSetupType(ell.Elt)
+				if typ != nil {
+					typ.Variadic = true
+				}
+			}
+			if typ == nil {
+				return nil
+			}
+			n := len(field.Names)
+			if n == 0 {
+				n = 1
+			}
+			for i := 0; i < n; i++ {
+				name := ""
+				if i < len(field.Names) {
+					name = field.Names[i].Name
+				}
+				out.Args = append(out.Args, syntax.Field{Name: name, Type: *typ})
+			}
+		}
+	}
+	if t.Results != nil && len(t.Results.List) == 1 {
+		out.Result = goSetupType(t.Results.List[0].Type)
+	}
+	return out
 }
 
 // condName names the property a call was found in, for a diagnostic.
@@ -2849,6 +2929,8 @@ func goSetupType(e ast.Expr) *syntax.Type {
 			return nil
 		}
 		return &syntax.Type{Kind: syntax.TypeMap, Name: key.Name, Elem: elem}
+	case *ast.FuncType:
+		return goSetupFuncType(x)
 	}
 	return nil
 }

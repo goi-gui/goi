@@ -3264,3 +3264,10 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   `setup.name(…)` with the caller's source and scope, so an event fires it in
   the same place a property value would. This keeps the prop callable from both
   the fragment's `setup` and its design while the caller's setup stays private.
+- **A setup variable that holds a function is callable too.** A function-valued
+  setup variable (`var f = func(…)`, `var f func(…) = picked`, `var f = picked`)
+  gets the function's declared signature in the checker and a callable form in
+  the interpreter. A file with one takes the interpreter path, because the
+  generated call switch only carries declared functions. This also lets such a
+  variable be passed as a fragment's handler prop, from either a design value or
+  setup.

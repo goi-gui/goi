@@ -1045,6 +1045,8 @@ Window { Column { for _, v := range rows() { Text { text: v } } } }`,
 Window { Column { for i := range count() { Text { text: formatf("%d", i) } } } }`,
 		`setup { func fire() {} }
 Window { Button { onClick: fire() } }`,
+		`setup { var f = func(n int) int { return n } }
+Window { Text { text: f(1) } }`,
 		`bridge { s() string }
 Window { Text { text: bridge.s() } }`,
 		`bridge { ok() bool }
