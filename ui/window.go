@@ -479,9 +479,9 @@ func MustParent[T Node](n Node) T {
 	return p
 }
 
-// Ptr returns a pointer to v, for a setter whose nil means "inherit" while the
-// pointer writes a real value, including a negative one:
+// Num returns a pointer to a layout number, for a setter whose nil means
+// "inherit" while the pointer writes a real value, including a negative one:
 //
-//	node.SetMarginTop(ui.Ptr(-10))
+//	node.SetMarginTop(ui.Num(-10))
 //	node.SetMarginTop(nil) // follow margin again
-func Ptr[T any](v T) *T { return &v }
+func Num(v float64) *float64 { return &v }
