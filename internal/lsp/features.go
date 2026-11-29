@@ -3036,7 +3036,9 @@ func setupDefinitionAt(file *syntax.File, st syntax.Setup, off int) (int, int, b
 		return 0, 0, false
 	}
 	fset := token.NewFileSet()
-	pf, err := parser.ParseFile(fset, "_.go", prefix+st.Code, parser.SkipObjectResolution)
+	// Object resolution is what links a local name to the `:=`, parameter or
+	// declaration that introduced it inside the setup body.
+	pf, err := parser.ParseFile(fset, "_.go", prefix+st.Code, 0)
 	if err != nil {
 		return 0, 0, false
 	}
@@ -3079,6 +3081,14 @@ func setupDefinitionAt(file *syntax.File, st syntax.Setup, off int) (int, int, b
 				return int(field.NameAt), len(field.Name), true
 			}
 			return 0, 0, false
+		}
+	}
+	// A local variable, parameter or type declared in the body resolves to the
+	// identifier that introduced it.
+	if ident.Obj != nil && ident.Obj.Pos().IsValid() {
+		at := fset.Position(ident.Obj.Pos()).Offset - len(prefix)
+		if at >= 0 && at <= len(st.Code) {
+			return int(st.Body) + at, len(ident.Name), true
 		}
 	}
 	if at, ok := setupFuncAt(file, ident.Name); ok {

@@ -2068,6 +2068,14 @@ type Connection {
 setup {
 	func helper() string { return "" }
 
+	func format(b uint) string {
+		s := helper()
+		for i := 0; i < 1; i++ {
+			_ = i
+		}
+		return s + fmt.Sprint(b)
+	}
+
 	func onMount() {
 		bridge.fetchDevice(bridge.selectedDevice.Serial)
 		_ = helper()
@@ -2089,6 +2097,9 @@ Window {
 		{"bridge.fetchDevice", len("bridge.") + 2, strings.Index(src, "fetchDevice    func")},
 		{"bridge.selectedDevice", len("bridge.") + 2, strings.Index(src, "selectedDevice Device")},
 		{"helper()", 2, strings.Index(src, "func helper") + len("func ")},
+		{"return s +", len("return ") + 1, strings.Index(src, "s := helper()")},
+		{"fmt.Sprint(b)", len("fmt.Sprint(") + 1, strings.Index(src, "func format(b") + len("func format(")},
+		{"_ = i", len("_ = ") + 1, strings.Index(src, "i := 0")},
 	} {
 		res := c.request("textDocument/definition", map[string]any{
 			"textDocument": map[string]any{"uri": uri},
