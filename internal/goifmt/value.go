@@ -249,6 +249,8 @@ func printInner(v syntax.Value) string {
 		return fmt.Sprintf("#%08x", x.RGBA)
 	case *syntax.Ident:
 		return x.Val
+	case *syntax.Nil:
+		return "nil"
 	case *syntax.Percent:
 		return numberText(x.Val) + "%"
 	case *syntax.Index:

@@ -451,6 +451,7 @@ const (
 	BoolKind
 	ColorKind
 	IdentKind
+	NilKind
 	MapKind
 	PercentKind
 	RefKind
@@ -570,6 +571,18 @@ func (*Duration) Kind() ValueKind { return DurationKind }
 
 // Pos implements Value.
 func (d *Duration) Pos() Pos { return d.At }
+
+// Nil is the `nil` literal, which clears a property whose default means
+// "inherit" (a margin side, a border side, a Positioned offset).
+type Nil struct {
+	At Pos
+}
+
+// Kind implements Value.
+func (*Nil) Kind() ValueKind { return NilKind }
+
+// Pos implements Value.
+func (n *Nil) Pos() Pos { return n.At }
 
 // Ident is a bare identifier, used for enums and for the string-like `id`.
 type Ident struct {

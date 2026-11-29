@@ -2,6 +2,10 @@ package tree
 
 import "testing"
 
+// nums is the pointer form the inherited setters take: a value writes it, nil
+// clears the override.
+func nums(v float64) *float64 { return &v }
+
 // TestCommonBoxSetters checks that the declarations a design writes are also
 // reachable from Go, which is what an app needs when a size or a colour is
 // decided at run time.
@@ -112,37 +116,37 @@ func TestPerSideSetters(t *testing.T) {
 	n, _ := tr.ByID("page")
 	b := n.Base()
 
-	b.SetMarginTop(12)
-	b.SetMarginRight(14)
-	b.SetMarginBottom(16)
-	b.SetMarginLeft(18)
+	b.SetMarginTop(nums(12))
+	b.SetMarginRight(nums(14))
+	b.SetMarginBottom(nums(16))
+	b.SetMarginLeft(nums(18))
 	if got := b.MarginEdges(); got != (Edges{Top: 12, Right: 14, Bottom: 16, Left: 18}) {
 		t.Fatalf("margin edges = %+v", got)
 	}
 
-	b.SetPaddingX(20)
-	b.SetPaddingY(22)
-	b.SetPaddingLeft(24)
-	b.SetPaddingTop(26)
+	b.SetPaddingX(nums(20))
+	b.SetPaddingY(nums(22))
+	b.SetPaddingLeft(nums(24))
+	b.SetPaddingTop(nums(26))
 	if got := b.PaddingEdges(); got != (Edges{Top: 26, Right: 20, Bottom: 22, Left: 24}) {
 		t.Fatalf("padding edges = %+v", got)
 	}
 
 	// Removing an override falls back to the axis and then the aggregate.
-	b.SetPaddingLeft(-1)
-	b.SetPaddingY(-1)
-	b.SetPaddingX(-1)
+	b.SetPaddingLeft(nil)
+	b.SetPaddingY(nil)
+	b.SetPaddingX(nil)
 	if got := b.PaddingEdges(); got != (Edges{Top: 26, Right: 8, Bottom: 8, Left: 8}) {
 		t.Fatalf("cleared padding edges = %+v", got)
 	}
 
-	b.SetRadiusTopLeft(3)
-	b.SetRadiusBottomRight(7)
+	b.SetRadiusTopLeft(nums(3))
+	b.SetRadiusBottomRight(nums(7))
 	if got := b.Radii(); got != [4]float64{3, 5, 7, 5} {
 		t.Fatalf("radii = %v", got)
 	}
 
-	b.SetBorderLeftThickness(3)
+	b.SetBorderLeftThickness(nums(3))
 	if got := b.BorderEdges(); got != (Edges{Top: 1, Right: 1, Bottom: 1, Left: 3}) {
 		t.Fatalf("border edges = %+v", got)
 	}
@@ -191,13 +195,13 @@ func TestMarginAndBorderAxes(t *testing.T) {
 	}
 
 	// Go setters, and the fallback when an override is cleared.
-	b.SetMarginX(12)
-	b.SetMarginY(14)
+	b.SetMarginX(nums(12))
+	b.SetMarginY(nums(14))
 	if got := b.MarginEdges(); got != (Edges{Top: 10, Right: 12, Bottom: 14, Left: 12}) {
 		t.Fatalf("after SetMarginX/Y = %+v", got)
 	}
-	b.SetMarginTop(-1)
-	b.SetMarginX(-1)
+	b.SetMarginTop(nil)
+	b.SetMarginX(nil)
 	if got := b.MarginEdges(); got != (Edges{Top: 14, Right: 4, Bottom: 14, Left: 4}) {
 		t.Fatalf("cleared margins = %+v", got)
 	}
@@ -206,8 +210,8 @@ func TestMarginAndBorderAxes(t *testing.T) {
 	if got := b.BorderColors(); got[0] != 0x444444FF || got[2] != 0x444444FF {
 		t.Fatalf("SetBorderYColor = %08x", got)
 	}
-	b.SetBorderXThickness(0)
-	b.SetBorderYThickness(-1)
+	b.SetBorderXThickness(nums(0))
+	b.SetBorderYThickness(nil)
 	if got := b.BorderEdges(); got != (Edges{Top: 4, Right: 0, Bottom: 1, Left: 0}) {
 		t.Fatalf("after axis thickness setters = %+v", got)
 	}
@@ -226,5 +230,58 @@ func TestMarginAndBorderAxes(t *testing.T) {
 	}
 	if !n.Base().BorderSet() {
 		t.Fatal("an explicit zero axis does not count as a border declaration")
+	}
+}
+
+// TestNullableSides: a negative margin is a real margin, `nil` is what clears
+// the override, and Go's pointer setters follow the same rule.
+func TestNullableSides(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window { Column {
+		id: page margin: 4
+		marginTop: -10
+		marginLeft: nil
+	} }`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	n, _ := tr.ByID("page")
+	b := n.Base()
+	tr.ApplyExpressions()
+	if got := b.MarginEdges(); got.Top != -10 || got.Left != 4 {
+		t.Fatalf("design margins = %+v, want top -10 left 4", got)
+	}
+
+	b.SetMarginTop(nums(-3))
+	b.SetMarginLeft(nil)
+	if got := b.MarginEdges(); got.Top != -3 || got.Left != 4 {
+		t.Fatalf("Go margins = %+v, want top -3 left 4", got)
+	}
+	if b.PropWritten("marginLeft") {
+		t.Fatal("nil left the override written")
+	}
+}
+
+// TestParentInheritedSide: reading an unset inherited property yields nil, so
+// a child can follow its parent instead of copying a sentinel.
+func TestParentInheritedSide(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window {
+		Column {
+			id: page margin: 4
+			marginRight: -6
+			Rectangle { id: a marginRight: parent.marginRight }
+			Rectangle { id: b marginRight: parent.marginLeft }
+		}
+	}`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	tr.ApplyExpressions()
+	if got := tr.ids["a"].Base().MarginEdges().Right; got != -6 {
+		t.Fatalf("a right = %v, want -6", got)
+	}
+	// marginLeft was never written, so the parent reads nil and the child
+	// follows its own margin.
+	if got := tr.ids["b"].Base().MarginEdges().Right; got != 0 {
+		t.Fatalf("b right = %v, want the child's own margin", got)
 	}
 }

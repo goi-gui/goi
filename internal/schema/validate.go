@@ -1267,6 +1267,12 @@ func (v *validator) checkNumeric(e *syntax.Element, pd *Prop, val syntax.Value) 
 		return true
 	case *syntax.Ref:
 		return true // the target is checked in walkRefs, after every id exists
+	case *syntax.Nil:
+		if !NullableProp(pd.Name) {
+			v.add(x.At, x.At+4,
+				fmt.Sprintf("%s.%s cannot be nil: only an inherited side can (margin, padding, radius, border and a Positioned edge)", e.Name, pd.Name), "")
+		}
+		return true
 	case *syntax.Index:
 		// A map or a list entry is a value of its container's element type,
 		// which the checker does not resolve here; the runtime reads it.

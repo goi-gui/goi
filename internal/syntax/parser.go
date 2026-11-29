@@ -2124,6 +2124,11 @@ func (p *parser) parseTerm() (Value, bool) {
 		return v, true
 	case tokIdent:
 		id := p.next()
+		if id.text == "nil" {
+			// `nil` clears a property whose default means "inherit". The
+			// schema decides where it is legal.
+			return &Nil{At: id.pos}, true
+		}
 		if p.peek().kind == tokLParen {
 			// A bare call is a builtin: formatf, today the only one.
 			return p.parseBuiltin(id.text, id.pos)

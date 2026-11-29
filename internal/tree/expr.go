@@ -10,6 +10,7 @@ import (
 
 	"github.com/goi-gui/goi/internal/csscolor"
 	"github.com/goi-gui/goi/internal/i18n"
+	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/syntax"
 )
 
@@ -33,6 +34,9 @@ type exprSpec struct {
 func isExpression(v syntax.Value) bool {
 	switch x := v.(type) {
 	case *syntax.Percent, *syntax.Ref, *syntax.Index, *syntax.Binary, *syntax.Unary, *syntax.Ternary:
+		return true
+	case *syntax.Nil:
+		// `nil` clears an inherited property through the same write path.
 		return true
 	case *syntax.Call:
 		// A builtin call such as formatf is a value; a handler call is only
@@ -172,10 +176,18 @@ type colorRef struct {
 	role string
 }
 
+// nilValue is what `nil` evaluates to: it does not write a property, it clears
+// the override so the property follows what it started at.
+type nilValue struct{}
+
 // writeExpr stores a resolved value without going through Go's Prop.Set, then
 // marks the node for the work the property needs. A value that did not change
 // costs nothing, which is what keeps a per-frame re-evaluation cheap.
 func (b *NodeBase) writeExpr(name string, v any) {
+	if _, ok := v.(nilValue); ok {
+		b.clearProp(name)
+		return
+	}
 	if r, ok := v.(colorRef); ok {
 		b.writeRole(name, r.ns+":"+r.role)
 		return
@@ -504,6 +516,8 @@ func (b *NodeBase) ResolveSize(availW, availH float64) {
 			if v, ok := c.evalSpec(b, spec, 0); ok {
 				if f, ok := v.(float64); ok {
 					b.writeNumber(spec.name, f)
+				} else {
+					b.writeExpr(spec.name, v)
 				}
 			}
 			continue
@@ -648,6 +662,8 @@ func (c *evalCtx) eval(v syntax.Value, percent float64) (any, bool) {
 			return nil, false
 		}
 		return x.Val / 100 * percent, true
+	case *syntax.Nil:
+		return nilValue{}, true
 	case *syntax.Unary:
 		val, ok := c.eval(x.X, percent)
 		if !ok {
@@ -1274,6 +1290,11 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 	b, prop, ok := c.nodeRef(r)
 	if !ok {
 		return nil, false
+	}
+	// An inherited property that nobody wrote has no value: reading it yields
+	// nil, so `marginRight: parent.marginRight` clears the child's side too.
+	if schema.NullableProp(prop) && !b.PropWritten(prop) {
+		return nilValue{}, true
 	}
 	if spec, ok := b.exprSpecFor(prop); ok {
 		if hasPercent(spec.value) {

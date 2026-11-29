@@ -752,6 +752,30 @@ func ElementNames() []string {
 // RootNames returns the elements allowed as a file root.
 func RootNames() []string { return []string{"Window"} }
 
+// ValidID reports whether name can be an element id, which is what rename and
+// the checker both accept.
+func ValidID(name string) bool { return idPattern.MatchString(name) }
+
+// NullableProp reports whether a property starts at "inherit" and accepts
+// `nil` to return to it. A negative number is a real value here, so `nil` is
+// what clears the override: margin and padding sides and axes, radius sides and
+// corners, border thicknesses, and the four Positioned edges.
+func NullableProp(name string) bool {
+	switch name {
+	case "marginX", "marginY",
+		"marginTop", "marginRight", "marginBottom", "marginLeft",
+		"paddingX", "paddingY",
+		"paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+		"radiusTop", "radiusRight", "radiusBottom", "radiusLeft",
+		"radiusTopLeft", "radiusTopRight", "radiusBottomRight", "radiusBottomLeft",
+		"borderThickness", "borderXThickness", "borderYThickness",
+		"borderTopThickness", "borderRightThickness", "borderBottomThickness", "borderLeftThickness",
+		"left", "top", "right", "bottom":
+		return true
+	}
+	return false
+}
+
 // listElemType maps a componentdef list element to the schema type it checks
 // against.
 func listElemType(t componentdef.PropType) ValueType {

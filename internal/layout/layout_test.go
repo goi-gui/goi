@@ -1266,3 +1266,20 @@ func TestTextRelayoutsWhenExpressionChanges(t *testing.T) {
 		t.Fatalf("text width = %v, was %v", after, before)
 	}
 }
+
+// TestNegativeEdges: a negative margin pulls a box back, and a negative
+// Positioned edge places it outside the stack, because nil is what means auto.
+func TestNegativeEdges(t *testing.T) {
+	tr := build(t, `Window {
+		Stack {
+			Positioned { id: p left: -10 top: -4 width: 20 height: 20 }
+		}
+		Column {
+			Rectangle { id: a width: 10 height: 10 marginBottom: -5 }
+			Rectangle { id: b width: 10 height: 10 }
+		}
+	}`)
+	New(nil).Layout(tr.Root, 200, 200)
+	want(t, bounds(t, tr, "p"), -10, -4, 20, 20)
+	want(t, bounds(t, tr, "b"), 0, 5, 10, 10)
+}

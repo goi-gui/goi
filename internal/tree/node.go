@@ -357,12 +357,12 @@ func (b *NodeBase) Padding() float64 { return b.padding.Get() }
 // unset side follows margin.
 func (b *NodeBase) MarginEdges() Edges {
 	v := b.margin.Get()
-	x, y := edgeOr(b.marginX.Get(), v), edgeOr(b.marginY.Get(), v)
+	x, y := edgeOr(b.marginX, v), edgeOr(b.marginY, v)
 	return Edges{
-		Top:    edgeOr(b.marginTop.Get(), y),
-		Right:  edgeOr(b.marginRight.Get(), x),
-		Bottom: edgeOr(b.marginBottom.Get(), y),
-		Left:   edgeOr(b.marginLeft.Get(), x),
+		Top:    edgeOr(b.marginTop, y),
+		Right:  edgeOr(b.marginRight, x),
+		Bottom: edgeOr(b.marginBottom, y),
+		Left:   edgeOr(b.marginLeft, x),
 	}
 }
 
@@ -371,12 +371,12 @@ func (b *NodeBase) MarginEdges() Edges {
 // vertical rhythm once and still override one edge.
 func (b *NodeBase) PaddingEdges() Edges {
 	v := b.padding.Get()
-	x, y := edgeOr(b.paddingX.Get(), v), edgeOr(b.paddingY.Get(), v)
+	x, y := edgeOr(b.paddingX, v), edgeOr(b.paddingY, v)
 	return Edges{
-		Top:    edgeOr(b.paddingTop.Get(), y),
-		Right:  edgeOr(b.paddingRight.Get(), x),
-		Bottom: edgeOr(b.paddingBottom.Get(), y),
-		Left:   edgeOr(b.paddingLeft.Get(), x),
+		Top:    edgeOr(b.paddingTop, y),
+		Right:  edgeOr(b.paddingRight, x),
+		Bottom: edgeOr(b.paddingBottom, y),
+		Left:   edgeOr(b.paddingLeft, x),
 	}
 }
 
@@ -423,32 +423,40 @@ func (b *NodeBase) ScrollViewport(r Rect) Rect {
 	return Rect{X: r.X + be.Left, Y: r.Y + be.Top, W: w, H: h}
 }
 
-func edgeOr(v, fallback float64) float64 {
-	if v < 0 {
+// edgeOr resolves a per-side/axis property: a written value wins, even a
+// negative one, and an unwritten property follows fallback.
+func edgeOr(p Prop[float64], fallback float64) float64 {
+	if !p.Written() {
 		return fallback
 	}
-	return v
+	return p.Get()
 }
 
 // BorderThickness returns the border thickness in logical pixels, the value a
 // single-width border reads. An uneven border asks BorderEdges per side.
-func (b *NodeBase) BorderThickness() float64 { return b.borderT.Get() }
+func (b *NodeBase) BorderThickness() float64 {
+	if !b.borderT.Written() {
+		return 0
+	}
+	return b.borderT.Get()
+}
 
 // BorderEdges returns the border thickness per side: a side override wins, and
 // an unset side follows borderThickness.
 func (b *NodeBase) BorderEdges() Edges {
-	v := b.borderT.Get()
-	if v < 0 {
-		// -1 is "no border of its own": only the sides that name a thickness
-		// draw, and a component keeps its own outline.
-		v = 0
+	// An unwritten borderThickness is "no border of its own": only the sides
+	// that name a thickness draw, and a component keeps its own outline. A
+	// negative thickness draws nothing.
+	v := 0.0
+	if b.borderT.Written() && b.borderT.Get() > 0 {
+		v = b.borderT.Get()
 	}
-	x, y := edgeOr(b.borderXT.Get(), v), edgeOr(b.borderYT.Get(), v)
+	x, y := edgeOr(b.borderXT, v), edgeOr(b.borderYT, v)
 	return Edges{
-		Top:    edgeOr(b.borderTopT.Get(), y),
-		Right:  edgeOr(b.borderRightT.Get(), x),
-		Bottom: edgeOr(b.borderBottomT.Get(), y),
-		Left:   edgeOr(b.borderLeftT.Get(), x),
+		Top:    maxf(edgeOr(b.borderTopT, y), 0),
+		Right:  maxf(edgeOr(b.borderRightT, x), 0),
+		Bottom: maxf(edgeOr(b.borderBottomT, y), 0),
+		Left:   maxf(edgeOr(b.borderLeftT, x), 0),
 	}
 }
 
@@ -480,11 +488,11 @@ func (b *NodeBase) BorderColors() [4]uint32 {
 // it is what removes a component's own outline. A component whose box the
 // design styled draws that border in place of its own.
 func (b *NodeBase) BorderSet() bool {
-	if b.borderT.Get() >= 0 || b.borderXT.Get() >= 0 || b.borderYT.Get() >= 0 {
+	if b.borderT.Written() || b.borderXT.Written() || b.borderYT.Written() {
 		return true
 	}
-	return b.borderTopT.Get() >= 0 || b.borderRightT.Get() >= 0 ||
-		b.borderBottomT.Get() >= 0 || b.borderLeftT.Get() >= 0
+	return b.borderTopT.Written() || b.borderRightT.Written() ||
+		b.borderBottomT.Written() || b.borderLeftT.Written()
 }
 
 // BorderTypeValues lists the styles a border can draw in.
@@ -534,13 +542,23 @@ func (b *NodeBase) UniformBorder() bool {
 // horizontal one (left or right) wins over the vertical one.
 func (b *NodeBase) Radii() [4]float64 {
 	base := b.radius.Get()
-	top, right := b.radiusTop.Get(), b.radiusRight.Get()
-	bottom, left := b.radiusBottom.Get(), b.radiusLeft.Get()
+	// A side wins over base; of the two sides meeting a corner, the horizontal
+	// one wins, as before.
+	side := func(x, y Prop[float64]) float64 {
+		if x.Written() {
+			return x.Get()
+		}
+		if y.Written() {
+			return y.Get()
+		}
+		return base
+	}
+	clamp := func(v float64) float64 { return maxf(v, 0) }
 	return [4]float64{
-		edgeOr(b.radiusTopLeft.Get(), edgeOr(left, edgeOr(top, base))),
-		edgeOr(b.radiusTopRight.Get(), edgeOr(right, edgeOr(top, base))),
-		edgeOr(b.radiusBottomRight.Get(), edgeOr(right, edgeOr(bottom, base))),
-		edgeOr(b.radiusBottomLeft.Get(), edgeOr(left, edgeOr(bottom, base))),
+		clamp(edgeOr(b.radiusTopLeft, side(b.radiusLeft, b.radiusTop))),
+		clamp(edgeOr(b.radiusTopRight, side(b.radiusRight, b.radiusTop))),
+		clamp(edgeOr(b.radiusBottomRight, side(b.radiusRight, b.radiusBottom))),
+		clamp(edgeOr(b.radiusBottomLeft, side(b.radiusLeft, b.radiusBottom))),
 	}
 }
 
@@ -675,31 +693,40 @@ func (b *NodeBase) SetMargin(v float64) { b.margin.Set(v) }
 // as they are and still win.
 func (b *NodeBase) SetPadding(v float64) { b.padding.Set(v) }
 
-// SetPaddingX sets the left and right padding; a negative value removes the
-// override, so both follow padding again.
-func (b *NodeBase) SetPaddingX(v float64) { b.paddingX.Set(v) }
+// SetPaddingX sets the left and right padding; nil removes the override, so
+// both follow padding again.
+func (b *NodeBase) SetPaddingX(v *float64) { setEdge(&b.paddingX, v) }
 
-// SetPaddingY sets the top and bottom padding; a negative value removes the
-// override.
-func (b *NodeBase) SetPaddingY(v float64) { b.paddingY.Set(v) }
+// SetPaddingY sets the top and bottom padding; nil removes the override.
+func (b *NodeBase) SetPaddingY(v *float64) { setEdge(&b.paddingY, v) }
 
 // SetMarginTop, SetMarginRight, SetMarginBottom and SetMarginLeft override one
-// side of the margin; a negative value removes the override, so that side
-// follows margin again.
-func (b *NodeBase) SetMarginX(v float64)      { b.marginX.Set(v) }
-func (b *NodeBase) SetMarginY(v float64)      { b.marginY.Set(v) }
-func (b *NodeBase) SetMarginTop(v float64)    { b.marginTop.Set(v) }
-func (b *NodeBase) SetMarginRight(v float64)  { b.marginRight.Set(v) }
-func (b *NodeBase) SetMarginBottom(v float64) { b.marginBottom.Set(v) }
-func (b *NodeBase) SetMarginLeft(v float64)   { b.marginLeft.Set(v) }
+// side of the margin. nil removes the override, so that side follows margin
+// again, and a negative value is a real margin.
+func (b *NodeBase) SetMarginX(v *float64)      { setEdge(&b.marginX, v) }
+func (b *NodeBase) SetMarginY(v *float64)      { setEdge(&b.marginY, v) }
+func (b *NodeBase) SetMarginTop(v *float64)    { setEdge(&b.marginTop, v) }
+func (b *NodeBase) SetMarginRight(v *float64)  { setEdge(&b.marginRight, v) }
+func (b *NodeBase) SetMarginBottom(v *float64) { setEdge(&b.marginBottom, v) }
+func (b *NodeBase) SetMarginLeft(v *float64)   { setEdge(&b.marginLeft, v) }
 
 // SetPaddingTop, SetPaddingRight, SetPaddingBottom and SetPaddingLeft override
-// one side; a negative value removes the override, so the side follows its axis
-// and then padding again.
-func (b *NodeBase) SetPaddingTop(v float64)    { b.paddingTop.Set(v) }
-func (b *NodeBase) SetPaddingRight(v float64)  { b.paddingRight.Set(v) }
-func (b *NodeBase) SetPaddingBottom(v float64) { b.paddingBottom.Set(v) }
-func (b *NodeBase) SetPaddingLeft(v float64)   { b.paddingLeft.Set(v) }
+// one side; nil removes the override, so the side follows its axis and then
+// padding again.
+func (b *NodeBase) SetPaddingTop(v *float64)    { setEdge(&b.paddingTop, v) }
+func (b *NodeBase) SetPaddingRight(v *float64)  { setEdge(&b.paddingRight, v) }
+func (b *NodeBase) SetPaddingBottom(v *float64) { setEdge(&b.paddingBottom, v) }
+func (b *NodeBase) SetPaddingLeft(v *float64)   { setEdge(&b.paddingLeft, v) }
+
+// setEdge writes an inherited side: nil clears it, a pointer writes its value,
+// so a negative margin reaches layout as a real negative number.
+func setEdge(p *Prop[float64], v *float64) {
+	if v == nil {
+		p.Clear()
+		return
+	}
+	p.Set(*v)
+}
 
 // SetFlex changes the node's share of its parent's leftover main-axis space.
 func (b *NodeBase) SetFlex(v float64) { b.flex.Set(v) }
@@ -719,36 +746,35 @@ func (b *NodeBase) ScrollSet() bool { return b.scroll.Written() }
 func (b *NodeBase) SetRadius(v float64) { b.radius.Set(v) }
 
 // SetRadiusTop, SetRadiusRight, SetRadiusBottom and SetRadiusLeft round both
-// corners on one side; a negative value removes the override.
-func (b *NodeBase) SetRadiusTop(v float64)    { b.radiusTop.Set(v) }
-func (b *NodeBase) SetRadiusRight(v float64)  { b.radiusRight.Set(v) }
-func (b *NodeBase) SetRadiusBottom(v float64) { b.radiusBottom.Set(v) }
-func (b *NodeBase) SetRadiusLeft(v float64)   { b.radiusLeft.Set(v) }
+// corners on one side; nil follows radius again.
+func (b *NodeBase) SetRadiusTop(v *float64)    { setEdge(&b.radiusTop, v) }
+func (b *NodeBase) SetRadiusRight(v *float64)  { setEdge(&b.radiusRight, v) }
+func (b *NodeBase) SetRadiusBottom(v *float64) { setEdge(&b.radiusBottom, v) }
+func (b *NodeBase) SetRadiusLeft(v *float64)   { setEdge(&b.radiusLeft, v) }
 
 // SetRadiusTopLeft, SetRadiusTopRight, SetRadiusBottomRight and
-// SetRadiusBottomLeft round one corner; a negative value removes the override.
-func (b *NodeBase) SetRadiusTopLeft(v float64)     { b.radiusTopLeft.Set(v) }
-func (b *NodeBase) SetRadiusTopRight(v float64)    { b.radiusTopRight.Set(v) }
-func (b *NodeBase) SetRadiusBottomRight(v float64) { b.radiusBottomRight.Set(v) }
-func (b *NodeBase) SetRadiusBottomLeft(v float64)  { b.radiusBottomLeft.Set(v) }
+// SetRadiusBottomLeft round one corner; nil removes the override.
+func (b *NodeBase) SetRadiusTopLeft(v *float64)     { setEdge(&b.radiusTopLeft, v) }
+func (b *NodeBase) SetRadiusTopRight(v *float64)    { setEdge(&b.radiusTopRight, v) }
+func (b *NodeBase) SetRadiusBottomRight(v *float64) { setEdge(&b.radiusBottomRight, v) }
+func (b *NodeBase) SetRadiusBottomLeft(v *float64)  { setEdge(&b.radiusBottomLeft, v) }
 
 // SetBorderTopThickness, SetBorderRightThickness, SetBorderBottomThickness and
-// SetBorderLeftThickness draw one side thicker; a negative value removes the
-// override, so the side follows borderThickness again.
-func (b *NodeBase) SetBorderTopThickness(v float64)    { b.borderTopT.Set(v) }
-func (b *NodeBase) SetBorderRightThickness(v float64)  { b.borderRightT.Set(v) }
-func (b *NodeBase) SetBorderBottomThickness(v float64) { b.borderBottomT.Set(v) }
-func (b *NodeBase) SetBorderLeftThickness(v float64)   { b.borderLeftT.Set(v) }
+// SetBorderLeftThickness draw one side thicker; nil removes the override, so
+// the side follows borderThickness again.
+func (b *NodeBase) SetBorderTopThickness(v *float64)    { setEdge(&b.borderTopT, v) }
+func (b *NodeBase) SetBorderRightThickness(v *float64)  { setEdge(&b.borderRightT, v) }
+func (b *NodeBase) SetBorderBottomThickness(v *float64) { setEdge(&b.borderBottomT, v) }
+func (b *NodeBase) SetBorderLeftThickness(v *float64)   { setEdge(&b.borderLeftT, v) }
 
-// SetBorderThickness draws an outline around the box; 0 removes it, and -1
+// SetBorderThickness draws an outline around the box; 0 removes it, and nil
 // keeps a component's own outline.
-func (b *NodeBase) SetBorderThickness(v float64) { b.borderT.Set(v) }
+func (b *NodeBase) SetBorderThickness(v *float64) { setEdge(&b.borderT, v) }
 
 // SetBorderXThickness and SetBorderYThickness set the left and right, or the
-// top and bottom, thickness at once; a negative value follows borderThickness
-// again.
-func (b *NodeBase) SetBorderXThickness(v float64) { b.borderXT.Set(v) }
-func (b *NodeBase) SetBorderYThickness(v float64) { b.borderYT.Set(v) }
+// top and bottom, thickness at once; nil follows borderThickness again.
+func (b *NodeBase) SetBorderXThickness(v *float64) { setEdge(&b.borderXT, v) }
+func (b *NodeBase) SetBorderYThickness(v *float64) { setEdge(&b.borderYT, v) }
 
 // SetBorderType picks the stroke: solid, dashed or dotted.
 func (b *NodeBase) SetBorderType(v string) { b.borderType.Set(v) }
@@ -1262,7 +1288,38 @@ func (b *NodeBase) SetPropLiteral(name string, v syntax.Value) bool {
 	if !ok {
 		return false
 	}
+	if _, ok := v.(*syntax.Nil); ok {
+		b.clearProp(name)
+		return true
+	}
 	return b.props[i].SetLiteral(v)
+}
+
+// PropWritten reports whether the design or Go set a property by .goi name.
+func (b *NodeBase) PropWritten(name string) bool {
+	b.properties()
+	i, ok := b.byName[name]
+	if !ok {
+		return false
+	}
+	return b.props[i].written()
+}
+
+// clearProp returns a property to its default by .goi name, which is what a
+// design's `nil` and a nil pointer from Go both write.
+func (b *NodeBase) clearProp(name string) {
+	b.properties()
+	i, ok := b.byName[name]
+	if !ok {
+		return
+	}
+	// An inherited property that clears must not keep a transition running: it
+	// would write the old target back on the next frame.
+	if st, ok := b.transitionStateFor(name); ok {
+		st.active = false
+		st.initialized = false
+	}
+	b.props[i].clear()
 }
 
 // SetPropDefault applies a schema default without counting as a write, so a

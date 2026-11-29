@@ -644,3 +644,16 @@ Window { Text { text: greet(name) } }`
 		}
 	}
 }
+
+// TestFormatNilAndNegative keeps the two forms a nullable side accepts: `nil`
+// stays a word, and a negative number keeps its sign.
+func TestFormatNilAndNegative(t *testing.T) {
+	src := `Window { Column { marginTop: nil marginLeft: -10 marginRight: parent.marginRight } }`
+	got := string(Source([]byte(src)))
+	if !strings.Contains(got, "nil") || !strings.Contains(got, "-10") || !strings.Contains(got, "parent.marginRight") {
+		t.Fatalf("format:\n%s", got)
+	}
+	if again := string(Source([]byte(got))); again != got {
+		t.Fatalf("not idempotent:\n%s\n--- second ---\n%s", got, again)
+	}
+}

@@ -560,7 +560,9 @@ func shadowEqual(a, b []ShadowLayer) bool {
 func (b *NodeBase) writeRawNumber(name string, v float64) {
 	b.properties()
 	if i, ok := b.byName[name]; ok {
-		b.props[i].SetDefault(&syntax.Number{Val: v})
+		// A transition is still the design speaking, so the value counts as
+		// written: an inherited side reads it like a literal.
+		b.props[i].SetLiteral(&syntax.Number{Val: v})
 	}
 }
 

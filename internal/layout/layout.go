@@ -1231,15 +1231,17 @@ func (e *Engine) positionedFrame(k *tree.NodeBase, availW, availH, offsetX, offs
 		h = v
 	}
 	left, top, right, bottom := p.Left.Get(), p.Top.Get(), p.Right.Get(), p.Bottom.Get()
+	hasLeft, hasTop := p.Left.Written(), p.Top.Written()
+	hasRight, hasBottom := p.Right.Written(), p.Bottom.Written()
 
 	x := 0.0
 	switch {
-	case left >= 0 && right >= 0 && k.Width() < 0:
+	case hasLeft && hasRight && k.Width() < 0:
 		w = maxf(availW-left-right, 0)
 		x = left
-	case left >= 0:
+	case hasLeft:
 		x = left
-	case right >= 0:
+	case hasRight:
 		x = availW - right - w
 	default:
 		if cross == "stretch" && k.Width() < 0 {
@@ -1251,12 +1253,12 @@ func (e *Engine) positionedFrame(k *tree.NodeBase, availW, availH, offsetX, offs
 
 	y := 0.0
 	switch {
-	case top >= 0 && bottom >= 0 && k.Height() < 0:
+	case hasTop && hasBottom && k.Height() < 0:
 		h = maxf(availH-top-bottom, 0)
 		y = top
-	case top >= 0:
+	case hasTop:
 		y = top
-	case bottom >= 0:
+	case hasBottom:
 		y = availH - bottom - h
 	default:
 		if main == "stretch" && k.Height() < 0 {
@@ -1300,19 +1302,19 @@ func (e *Engine) positionedExtent(k *tree.NodeBase, availW, availH float64) (flo
 	}
 	left, top, right, bottom := p.Left.Get(), p.Top.Get(), p.Right.Get(), p.Bottom.Get()
 	switch {
-	case left >= 0 && right >= 0 && k.Width() < 0:
+	case p.Left.Written() && p.Right.Written() && k.Width() < 0:
 		w = left + right
-	case left >= 0:
+	case p.Left.Written():
 		w += left
-	case right >= 0:
+	case p.Right.Written():
 		w += right
 	}
 	switch {
-	case top >= 0 && bottom >= 0 && k.Height() < 0:
+	case p.Top.Written() && p.Bottom.Written() && k.Height() < 0:
 		h = top + bottom
-	case top >= 0:
+	case p.Top.Written():
 		h += top
-	case bottom >= 0:
+	case p.Bottom.Written():
 		h += bottom
 	}
 	me := k.MarginEdges()

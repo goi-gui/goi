@@ -30,6 +30,8 @@ type Prop[T comparable] struct {
 	name  string
 	dirty DirtyKind
 	val   T
+	// def is the value the property starts at, so `nil` can return it.
+	def T
 	// goSet marks a value written by Go code, so hot reload knows it should not
 	// be reverted to the .goi literal.
 	goSet bool
@@ -44,11 +46,25 @@ type Prop[T comparable] struct {
 func (p *Prop[T]) Written() bool { return p.written }
 
 func newProp[T comparable](owner *NodeBase, name string, dirty DirtyKind, def T) Prop[T] {
-	return Prop[T]{base: owner, name: name, dirty: dirty, val: def}
+	return Prop[T]{base: owner, name: name, dirty: dirty, val: def, def: def}
 }
 
 // Get returns the current value.
 func (p *Prop[T]) Get() T { return p.val }
+
+// Clear returns the property to the value it started at, without counting as a
+// write: what `nil` in a design and a nil pointer from Go both mean.
+func (p *Prop[T]) Clear() {
+	if p.val == p.def && !p.written && !p.goSet {
+		return
+	}
+	p.val = p.def
+	p.written = false
+	p.goSet = false
+	if p.base != nil {
+		p.base.mark(p.dirty)
+	}
+}
 
 // Set stores v and marks the owner dirty if it changed.
 func (p *Prop[T]) Set(v T) {
@@ -277,6 +293,37 @@ func (p *NamedProp) SetLiteral(v syntax.Value) bool {
 // is the value a design has not spoken about yet.
 func (p *NamedProp) SetDefault(v syntax.Value) bool {
 	return p.setLiteral(v)
+}
+
+// clear returns the property to its default, for a design's `nil`.
+func (p *NamedProp) clear() {
+	switch c := p.cell.(type) {
+	case *Prop[float64]:
+		c.Clear()
+	}
+}
+
+// written reports whether the design or Go set the property.
+func (p *NamedProp) written() bool {
+	switch c := p.cell.(type) {
+	case *Prop[float64]:
+		return c.Written()
+	case *Prop[time.Duration]:
+		return c.Written()
+	case *Prop[ThemeTransition]:
+		return c.Written()
+	case *Prop[string]:
+		return c.Written()
+	case *Prop[bool]:
+		return c.Written()
+	case *Prop[uint32]:
+		return c.Written()
+	case *Prop[Rotation]:
+		return c.Written()
+	case *Prop[Scale]:
+		return c.Written()
+	}
+	return false
 }
 
 // markWritten flags the cell behind the property as explicitly set.

@@ -3205,3 +3205,18 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   still has the same parent it would have without one. The step reads the
   parent's property through the normal expression path, so a parent whose own
   width is an expression keeps following it.
+- **`nil`, not a negative number, is what clears an inherited side.** The
+  per-side/axis margins and paddings, radius sides and corners, border
+  thicknesses and the four `Positioned` edges used -1 as "unset", so a design
+  could not write a real negative margin. Each cell already recorded whether it
+  was written, which separates the two: an unwritten side follows its parent
+  value, a written one is used as it stands. `nil` writes nothing and clears
+  that flag, and the Go setters take `*float64` (`ui.Ptr(-10)` writes, `nil`
+  clears). Reading an unwritten side through `parent.` yields `nil`, so copying
+  it copies the inheritance rather than the -1 sentinel. Width, height, size and
+  the min/max limits keep -1 as auto: a negative box has no meaning, and layout
+  uses that sentinel throughout.
+- **A transition write counts as written.** `writeRawNumber` used the default
+  path, which left the cell's written flag false; once the inherited sides read
+  that flag, a transitioned border or margin looked unset. The raw write now
+  marks the cell, because a transition is still the design asking for the value.
