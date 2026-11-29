@@ -280,8 +280,11 @@ func (a *App) frame() {
 			a.reportError(err)
 			return
 		}
-		a.win.width = d.pendingW
-		a.win.height = d.pendingH
+		// Window.Size is logical, the surface is in pixels; the scale is what
+		// keeps a high-DPI resize from reporting twice the real size.
+		scale := maxScale(d.pendingScale)
+		a.win.width = int(float64(d.pendingW) / float64(scale))
+		a.win.height = int(float64(d.pendingH) / float64(scale))
 	}
 
 	// Advance animations before the frame check so they can ask for a frame.

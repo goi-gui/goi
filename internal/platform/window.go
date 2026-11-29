@@ -84,11 +84,15 @@ func (p *Window) SetTextInput(active bool, x, y, w, h float64) {
 	sdlSetTextInputArea(p.win, int(x), int(y), int(w), int(h))
 }
 
-// autoWindowSize is the fallback a zero width or height asks for: half the
-// primary display's usable area, or 1024x768 when the display reports none.
-// A Wayland compositor still owns the final size and may pick its own.
+// autoWindowSize is the fallback a zero width or height asks for. On Wayland a
+// compositor lays new windows out itself: niri's default is a half-width column
+// with the full height, so asking for that lets it keep its own rule. Other
+// backends get half the usable area, or 1024x768 when the display reports none.
 func autoWindowSize() (int, int) {
 	if w, h, ok := sdlUsableSize(); ok {
+		if sdlVideoDriver() == "wayland" {
+			return w / 2, h
+		}
 		return w / 2, h / 2
 	}
 	return 1024, 768
@@ -115,6 +119,9 @@ func New(title string, width, height int, decorated bool) (*Window, error) {
 	if s := sdlWindowScale(win); s > 0 {
 		p.scale = s
 	}
+	// The compositor may send a second configure right after the one Sync
+	// waited for; drain it before the starting size is read.
+	p.PollEvents()
 	// Adopt the real pixel size, so the first expose does not look like a resize.
 	p.resizeToFramebuffer()
 	return p, nil
