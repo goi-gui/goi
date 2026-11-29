@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"math"
 	"os"
 	"path/filepath"
@@ -2230,7 +2233,8 @@ func (s *Server) definition(raw json.RawMessage) any {
 	if !diag.Empty() || file == nil {
 		return nil
 	}
-	off := newLineIndex(d.text).offset(pos)
+	idx := newLineIndex(d.text)
+	off := idx.offset(pos)
 	for _, imp := range file.Imports {
 		// The alias names the element that instantiates the fragment.
 		if off >= int(imp.AliasAt) && off <= int(imp.AliasAt)+len(imp.Alias) {
@@ -2247,11 +2251,48 @@ func (s *Server) definition(raw json.RawMessage) any {
 			return nil
 		}
 	}
-	// A reference jumps to the element that declares the id.
-	if r := refAt(file, off); r != nil && off < int(r.At)+len(r.ID) {
-		for _, id := range fileIDElements(file) {
-			if id.name == r.ID {
-				return []location{{URI: d.uri, Range: newLineIndex(d.text).at(id.at, id.at+len(id.name))}}
+	// A setup function call jumps to its declaration in the setup block.
+	if call := setupCallAt(file, off); call != nil {
+		if at, ok := setupFuncAt(file, call.Name); ok {
+			return []location{{URI: d.uri, Range: idx.at(at, at+len(call.Name))}}
+		}
+	}
+	// A bridge reference jumps to the variable or the shape field it names.
+	if r := refAt(file, off); r != nil {
+		seg := refSegment(r, off)
+		if r.ID == "bridge" || r.ID == "data" {
+			switch {
+			case seg == 0:
+				// The keyword may be the first byte of the file, so 0 is a
+				// valid position; the text tells bridge from data.
+				at := int(file.BridgeAt)
+				if at+len("bridge") <= len(d.text) {
+					n := len("bridge")
+					if at+len("data") <= len(d.text) && string(d.text[at:at+4]) == "data" {
+						n = len("data")
+					}
+					if string(d.text[at:at+n]) == "bridge" || string(d.text[at:at+n]) == "data" {
+						return []location{{URI: d.uri, Range: idx.at(at, at+n)}}
+					}
+				}
+			case seg == 1:
+				if dv := file.Var(r.Prop); dv != nil {
+					return []location{{URI: d.uri, Range: idx.at(int(dv.NameAt), int(dv.NameAt)+len(dv.Name))}}
+				}
+			default:
+				if dv := file.Var(r.Prop); dv != nil {
+					if field := typeFieldAt(file, &dv.Type, r.Path, seg-2); field != nil {
+						return []location{{URI: d.uri, Range: idx.at(int(field.NameAt), int(field.NameAt)+len(field.Name))}}
+					}
+				}
+			}
+		}
+		// A reference namespace jumps to the element that declares the id.
+		if seg == 0 && off < int(r.At)+len(r.ID) {
+			for _, id := range fileIDElements(file) {
+				if id.name == r.ID {
+					return []location{{URI: d.uri, Range: idx.at(id.at, id.at+len(id.name))}}
+				}
 			}
 		}
 	}
@@ -2762,36 +2803,34 @@ func idElementAt(file *syntax.File, ref string) (idElement, bool) {
 	return idElement{}, false
 }
 
-// refAt finds the reference under off, for hover and go-to-definition.
-func refAt(file *syntax.File, off int) *syntax.Ref {
-	var found *syntax.Ref
+// walkFileValues visits every value in the file, however deeply nested: the
+// properties of every element, a loop range, a switch subject and its cases,
+// and the entries of a modifier.
+func walkFileValues(file *syntax.File, fn func(syntax.Value)) {
 	var val func(syntax.Value)
 	val = func(v syntax.Value) {
+		if v == nil {
+			return
+		}
+		fn(v)
 		switch x := v.(type) {
-		case *syntax.Ref:
-			start := int(x.At)
-			end := start + len(x.ID) + 1 + len(x.Prop)
-			if off >= start && off <= end && found == nil {
-				found = x
-			}
 		case *syntax.Index:
 			val(x.Base)
 			val(x.Key)
 		case *syntax.Call:
-			// The callee is a ref too: `spin.pause` is what hover explains.
-			if x.Callee != nil {
-				start := int(x.Callee.At)
-				end := start + len(x.Callee.ID) + 1 + len(x.Callee.Prop)
-				if off >= start && off <= end && found == nil {
-					found = x.Callee
-				}
-			}
 			for _, a := range x.Args {
 				val(a)
 			}
 		case *syntax.Map:
 			for i := range x.Entries {
 				val(x.Entries[i].Value)
+			}
+		case *syntax.Modifier:
+			for i := range x.Entries {
+				val(x.Entries[i].Value)
+				if x.Entries[i].Cond != nil {
+					val(x.Entries[i].Cond)
+				}
 			}
 		case *syntax.Binary:
 			val(x.Left)
@@ -2802,6 +2841,10 @@ func refAt(file *syntax.File, off int) *syntax.Ref {
 			val(x.Cond)
 			val(x.Then)
 			val(x.Else)
+		case *syntax.List:
+			for _, it := range x.Items {
+				val(it)
+			}
 		}
 	}
 	var members func([]syntax.Member)
@@ -2813,9 +2856,14 @@ func refAt(file *syntax.File, off int) *syntax.Ref {
 			case *syntax.Element:
 				members(x.Members)
 			case *syntax.Block:
+				val(x.Range)
+				val(x.Subject)
 				for i := range x.Branches {
 					if x.Branches[i].Cond != nil {
 						val(x.Branches[i].Cond)
+					}
+					for _, v := range x.Branches[i].Vals {
+						val(v)
 					}
 					members(x.Branches[i].Members)
 				}
@@ -2825,7 +2873,118 @@ func refAt(file *syntax.File, off int) *syntax.Ref {
 	if file != nil && file.Root != nil {
 		members(file.Root.Members)
 	}
+}
+
+// refAt finds the reference under off, for hover and go-to-definition.
+func refAt(file *syntax.File, off int) *syntax.Ref {
+	var found *syntax.Ref
+	walkFileValues(file, func(v syntax.Value) {
+		if found != nil {
+			return
+		}
+		switch x := v.(type) {
+		case *syntax.Ref:
+			if off >= int(x.At) && off <= int(x.End()) {
+				found = x
+			}
+		case *syntax.Call:
+			if x.Callee != nil {
+				start := int(x.Callee.At)
+				if off >= start && off <= int(x.Callee.End()) {
+					found = x.Callee
+				}
+			}
+		}
+	})
 	return found
+}
+
+// setupCallAt returns the call whose bare function name contains off, which is
+// a call into a setup block rather than a bridge handler or an element method.
+func setupCallAt(file *syntax.File, off int) *syntax.Call {
+	var found *syntax.Call
+	walkFileValues(file, func(v syntax.Value) {
+		if found != nil {
+			return
+		}
+		if x, ok := v.(*syntax.Call); ok && x.Name != "" {
+			start := int(x.At)
+			if off >= start && off <= start+len(x.Name) {
+				found = x
+			}
+		}
+	})
+	return found
+}
+
+// refSegment reports which part of r is under off: 0 for the namespace, 1 for
+// the first field and 2 or more for the fields after it.
+func refSegment(r *syntax.Ref, off int) int {
+	pos := int(r.At)
+	if off >= pos && off <= pos+len(r.ID) {
+		return 0
+	}
+	pos += len(r.ID) + 1
+	if off >= pos && off <= pos+len(r.Prop) {
+		return 1
+	}
+	pos += len(r.Prop) + 1
+	for i, f := range r.Path {
+		if off >= pos && off <= pos+len(f) {
+			return i + 2
+		}
+		pos += len(f) + 1
+	}
+	return -1
+}
+
+// typeFieldAt walks the fields a reference names after its first one and
+// returns the field the index-th path segment names.
+func typeFieldAt(file *syntax.File, t *syntax.Type, path []string, want int) *syntax.DataField {
+	for i := 0; i < len(path) && i <= want; i++ {
+		sh := shapeOfType(file, t)
+		if sh == nil {
+			return nil
+		}
+		var field *syntax.DataField
+		for j := range sh.Fields {
+			if fieldMatchesName(sh.Fields[j].Name, path[i]) {
+				field = &sh.Fields[j]
+				break
+			}
+		}
+		if field == nil {
+			return nil
+		}
+		if i == want {
+			return field
+		}
+		t = &field.Type
+	}
+	return nil
+}
+
+// setupFuncAt returns the file offset of a setup function's declaration name.
+func setupFuncAt(file *syntax.File, name string) (int, bool) {
+	const prefix = "package setup\n"
+	for _, st := range file.Setups {
+		fset := token.NewFileSet()
+		pf, err := parser.ParseFile(fset, "_.go", prefix+st.Code, parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		for _, d := range pf.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name.Name != name {
+				continue
+			}
+			off := fset.Position(fn.Name.Pos()).Offset - len(prefix)
+			if off >= 0 && off <= len(st.Code) {
+				return int(st.Body) + off, true
+			}
+		}
+	}
+	return 0, false
 }
 
 // loopRefDoc explains `row` or `row.title` when row is a loop variable.

@@ -1928,6 +1928,64 @@ Column { }
 	}
 }
 
+// TestDefinitionOfSetupFunctionAndBridgeParts jumps from a call to the setup
+// function it names, and from each part of `bridge.device.Field` to the
+// declaration that part means.
+func TestDefinitionOfSetupFunctionAndBridgeParts(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := `bridge {
+	selectedDevice Device
+}
+
+type Device {
+	CPUUsage map[string]float64
+}
+
+setup {
+	func getTempAverage(v map[string]float64) float64 {
+		return 0
+	}
+}
+
+Window {
+	Column {
+		Text { text: getTempAverage(bridge.selectedDevice.CPUUsage) }
+		for k := range bridge.selectedDevice.CPUUsage {
+			Text { text: k }
+		}
+	}
+}`
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	for _, tc := range []struct {
+		marker  string
+		at      int
+		wantIdx int
+	}{
+		{"getTempAverage(bridge", 2, strings.Index(src, "func getTempAverage") + len("func ")},
+		{"bridge.selectedDevice", 1, strings.Index(src, "bridge\n\tselectedDevice")},
+		{"bridge.selectedDevice", len("bridge.") + 2, strings.Index(src, "selectedDevice Device")},
+		{"selectedDevice.CPUUsage", len("selectedDevice.") + 2, strings.Index(src, "CPUUsage map")},
+	} {
+		res := c.request("textDocument/definition", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, tc.marker, tc.at),
+		})
+		var locs []location
+		if err := json.Unmarshal(res, &locs); err != nil {
+			t.Fatal(err)
+		}
+		if len(locs) != 1 {
+			t.Fatalf("%q+%d: locations = %+v, want one", tc.marker, tc.at, locs)
+		}
+		if want := pos(src, tc.wantIdx); locs[0].Range.Start != want {
+			t.Fatalf("%q+%d: definition = %+v, want %+v", tc.marker, tc.at, locs[0].Range.Start, want)
+		}
+	}
+}
+
 // TestFormattingAnswersWithOneEdit covers save-on-format: the server formats the
 // whole document, and answers with no edits when the file is already clean.
 func TestFormattingAnswersWithOneEdit(t *testing.T) {
