@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"fmt"
+	"github.com/goi-gui/goi/internal/tree"
 	"reflect"
 	"strings"
 )
@@ -92,4 +94,21 @@ func bridgeFieldName(f reflect.StructField) string {
 		return ""
 	}
 	return strings.ToLower(f.Name[:1]) + f.Name[1:]
+}
+
+// isHandler reports whether a prop value is the callable handler reference a
+// fragment instance passed, which the generated props wrapper turns into its
+// declared func type.
+func isHandler(v any) bool {
+	_, ok := v.(tree.HandlerRef)
+	return ok
+}
+
+// callPropHandler invokes the handler reference with the arguments setup passes.
+func callPropHandler(v any, args []any) (any, error) {
+	h, ok := v.(tree.HandlerRef)
+	if !ok {
+		return nil, fmt.Errorf("goi: the prop handler is not set")
+	}
+	return h.CallHandler(args)
 }

@@ -92,14 +92,16 @@ func (p *program) compile() error {
 	}
 	if err := m.i.Use(interp.Exports{
 		p.bridgePkg + "/" + p.bridgePkg: {
-			"Data":     reflect.ValueOf(p.bridgeData),
-			"Call":     reflect.ValueOf(p.bridgeCall),
-			"AsString": reflect.ValueOf(asString),
-			"AsBool":   reflect.ValueOf(asBool),
-			"AsInt":    reflect.ValueOf(asInt),
-			"AsFloat":  reflect.ValueOf(asFloat),
-			"AsUint32": reflect.ValueOf(asUint32),
-			"Field":    reflect.ValueOf(rowField),
+			"Data":        reflect.ValueOf(p.bridgeData),
+			"Call":        reflect.ValueOf(p.bridgeCall),
+			"AsString":    reflect.ValueOf(asString),
+			"AsBool":      reflect.ValueOf(asBool),
+			"AsInt":       reflect.ValueOf(asInt),
+			"AsFloat":     reflect.ValueOf(asFloat),
+			"AsUint32":    reflect.ValueOf(asUint32),
+			"Field":       reflect.ValueOf(rowField),
+			"IsHandler":   reflect.ValueOf(isHandler),
+			"CallHandler": reflect.ValueOf(callPropHandler),
 		},
 	}); err != nil {
 		p.compileErr = err

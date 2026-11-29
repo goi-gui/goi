@@ -273,6 +273,10 @@ func (r *Registry) propGetter(scope string) func() map[string]any {
 		}
 		out := make(map[string]any, len(m))
 		for name, v := range m {
+			if _, ok := v.(tree.HandlerRef); ok {
+				out[name] = v // a handler keeps its call, not a map of fields
+				continue
+			}
 			out[name] = bridgeDataValue(v)
 		}
 		return out

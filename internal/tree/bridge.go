@@ -62,6 +62,31 @@ func (b *Bridge) copyFrom(old *Bridge) {
 	}
 }
 
+// HandlerRef is a handler an instance passed as a props value. The setup
+// program turns it into the typed function its props block declared, so setup
+// can call the same bridge handler the fragment's events call.
+type HandlerRef struct {
+	Call func([]any) (any, error)
+}
+
+// CallHandler runs the referenced handler with the arguments setup passes.
+func (h HandlerRef) CallHandler(args []any) (any, error) {
+	if h.Call == nil {
+		return nil, fmt.Errorf("goi: the prop handler is not set")
+	}
+	return h.Call(args)
+}
+
+// Has reports whether a handler is registered under name, so an instance prop
+// that names it can be handed to setup as a HandlerRef.
+func (b *Bridge) Has(name string) bool {
+	if b == nil {
+		return false
+	}
+	_, ok := b.handlers[name]
+	return ok
+}
+
 // Call invokes the handler registered for name with the event's arguments.
 func (b *Bridge) Call(name string, args []any) error {
 	_, err := b.CallValue(name, args)

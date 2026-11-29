@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/goi-gui/goi/internal/schema"
+	"github.com/goi-gui/goi/internal/setup"
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -1048,5 +1049,44 @@ Column {
 	}
 	if texts != 3 {
 		t.Fatalf("texts = %d, want title, shown and the one row", texts)
+	}
+}
+
+// TestSetupCallsAPropHandler: a fragment's setup calls a handler prop, and the
+// instance's bridge handler runs with the arguments setup passes.
+func TestSetupCallsAPropHandler(t *testing.T) {
+	dir := design(t, map[string]string{
+		"Main.goi": `import Part "./Part.goi"
+bridge { onPick(id string) string }
+Window { Part { onPick: bridge.onPick } }`,
+		"Part.goi": `props { onPick func(id string) string }
+setup {
+	func label() string { return props.onPick("x") }
+}
+Column { Text { id: label text: label() } }`,
+	})
+	b, diag := Load(os.DirFS(dir), "Main.goi")
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: scopes.For})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	if err := tr.SetHandler("onPick", func(id string) string { return "P:" + id }); err != nil {
+		t.Fatal(err)
+	}
+	tr.ApplyExpressions()
+	n, ok := tr.ByID("label")
+	if !ok {
+		t.Fatal("no label")
+	}
+	if v, _ := n.Base().PropValue("text"); v != "P:x" {
+		t.Fatalf("text = %#v", v)
 	}
 }

@@ -365,11 +365,40 @@ func bridgeParts(vars []syntax.DataVar, shapes []syntax.DataShape, props []synta
 	if len(props) > 0 {
 		propDecl.WriteString("type goiProps struct {\n")
 		for _, pr := range props {
+			if pr.Type.Kind == syntax.TypeFunc {
+				sig, _ := funcSig(pr.Type, shapeMap)
+				fmt.Fprintf(&propDecl, "\t%s %s\n", pr.Name, sig)
+				continue
+			}
 			fmt.Fprintf(&propDecl, "\t%s %s\n", pr.Name, goType(pr.Type, shapeMap))
 		}
 		propDecl.WriteString("}\n\nvar props goiProps\n\n")
 		propDecl.WriteString("func goiSetProps(m map[string]any) {\n")
 		for _, pr := range props {
+			if pr.Type.Kind == syntax.TypeFunc {
+				sig, names := funcSig(pr.Type, shapeMap)
+				propDecl.WriteString("{\n")
+				fmt.Fprintf(&propDecl, "goiH := %s.Field(m, %q)\nif %s.IsHandler(goiH) {\n", pkg, pr.Name, pkg)
+				fmt.Fprintf(&propDecl, "props.%s = %s {\n", pr.Name, sig)
+				propDecl.WriteString("goiArgs := []any{}\n")
+				for i, f := range pr.Type.Args {
+					if f.Type.Variadic {
+						fmt.Fprintf(&propDecl, "for _, goiR := range %s { goiArgs = append(goiArgs, goiR) }\n", names[i])
+					} else {
+						fmt.Fprintf(&propDecl, "goiArgs = append(goiArgs, %s)\n", names[i])
+					}
+				}
+				if pr.Type.Result == nil {
+					propDecl.WriteString("if _, err := " + pkg + ".CallHandler(goiH, goiArgs); err != nil { panic(err) }\n")
+				} else {
+					fmt.Fprintf(&propDecl, "goiV, err := "+pkg+".CallHandler(goiH, goiArgs)\nif err != nil { panic(err) }\nreturn %s\n",
+						conv.expr(*pr.Type.Result, "goiV"))
+				}
+				propDecl.WriteString("}\n} else {\n")
+				fmt.Fprintf(&propDecl, "props.%s = %s { panic(%q) }\n", pr.Name, sig, "goi: prop "+pr.Name+" has no handler")
+				propDecl.WriteString("}\n}\n")
+				continue
+			}
 			fmt.Fprintf(&propDecl, "props.%s = %s\n", pr.Name,
 				conv.expr(pr.Type, fmt.Sprintf("%s.Field(m, %q)", pkg, pr.Name)))
 		}
@@ -574,6 +603,28 @@ func (c *convGen) expr(t syntax.Type, v string) string {
 	return c.conv(t) + "(" + v + ")"
 }
 
+// funcSig writes a handler type and the parameter names its generated wrapper
+// uses. The names stay inside the generated function, so they never collide with
+// a design name.
+func funcSig(t syntax.Type, shapes map[string]*syntax.DataShape) (sig string, names []string) {
+	ps := make([]string, 0, len(t.Args))
+	for i, f := range t.Args {
+		name := fmt.Sprintf("goiA%d", i)
+		names = append(names, name)
+		typ := goType(f.Type, shapes)
+		if f.Type.Variadic {
+			ps = append(ps, name+" ..."+typ)
+		} else {
+			ps = append(ps, name+" "+typ)
+		}
+	}
+	sig = "func(" + strings.Join(ps, ", ") + ")"
+	if t.Result != nil {
+		sig += " " + goType(*t.Result, shapes)
+	}
+	return sig, names
+}
+
 // methodParams writes a bridge handler's Go signature and the arguments its
 // generated method passes on. A variadic parameter is written `...T` and its
 // name is returned so the method can append each value.
@@ -690,6 +741,9 @@ func bridgePackage() *types.Package {
 	obj("AsInt", []*types.Var{anyParam("")}, []*types.Var{types.NewVar(0, pkg, "", types.Typ[types.Int])}, false)
 	obj("AsFloat", []*types.Var{anyParam("")}, []*types.Var{types.NewVar(0, pkg, "", types.Typ[types.Float64])}, false)
 	obj("AsUint32", []*types.Var{anyParam("")}, []*types.Var{types.NewVar(0, pkg, "", types.Typ[types.Uint32])}, false)
+	obj("IsHandler", []*types.Var{anyParam("")}, []*types.Var{types.NewVar(0, pkg, "", types.Typ[types.Bool])}, false)
+	obj("CallHandler", []*types.Var{anyParam(""), types.NewVar(0, pkg, "args", types.NewSlice(anyT))},
+		[]*types.Var{anyParam(""), types.NewVar(0, pkg, "", errT)}, false)
 	pkg.MarkComplete()
 	fakeBridge = pkg
 	return pkg

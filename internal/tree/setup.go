@@ -1,6 +1,10 @@
 package tree
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/goi-gui/goi/internal/syntax"
+)
 
 // SetupScope is the evaluated setup block of one design file.
 // The interface lives here so the tree stays independent of the interpreter.
@@ -109,6 +113,15 @@ func (t *Tree) InstanceProps(scope string) map[string]any {
 	}
 	out := make(map[string]any, len(b.instanceProps))
 	for name, ip := range b.instanceProps {
+		// A handler prop is a bridge handler reference, not a value; hand setup
+		// a callable so `props.onOpen(…)` works there too.
+		if r, ok := ip.Value.(*syntax.Ref); ok && (r.ID == "bridge" || r.ID == "data") && t.bridge.Has(r.Prop) {
+			handler := r.Prop
+			out[name] = HandlerRef{Call: func(args []any) (any, error) {
+				return t.CallBridge(handler, args)
+			}}
+			continue
+		}
 		c := evalCtx{tree: t, sc: b.scope, src: ip.Src, scopeID: scope}
 		// A bridge list is read raw, so setup can turn its struct rows into the
 		// shape types the way it does for a bridge variable.

@@ -225,14 +225,16 @@ func newScope(st syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape)
 	s := &Scope{i: i, hasBridge: len(vars) > 0, synced: ^uint64(0)}
 	i.Use(interp.Exports{
 		"goisetup/goisetup": {
-			"Data":     reflect.ValueOf(s.bridgeData),
-			"Call":     reflect.ValueOf(s.bridgeCall),
-			"AsString": reflect.ValueOf(asString),
-			"AsBool":   reflect.ValueOf(asBool),
-			"AsInt":    reflect.ValueOf(asInt),
-			"AsFloat":  reflect.ValueOf(asFloat),
-			"AsUint32": reflect.ValueOf(asUint32),
-			"Field":    reflect.ValueOf(rowField),
+			"Data":        reflect.ValueOf(s.bridgeData),
+			"Call":        reflect.ValueOf(s.bridgeCall),
+			"AsString":    reflect.ValueOf(asString),
+			"AsBool":      reflect.ValueOf(asBool),
+			"AsInt":       reflect.ValueOf(asInt),
+			"AsFloat":     reflect.ValueOf(asFloat),
+			"AsUint32":    reflect.ValueOf(asUint32),
+			"Field":       reflect.ValueOf(rowField),
+			"IsHandler":   reflect.ValueOf(isHandler),
+			"CallHandler": reflect.ValueOf(callPropHandler),
 		},
 	})
 	// The generated bridge and shape types come first: Yaegi rejects a setup

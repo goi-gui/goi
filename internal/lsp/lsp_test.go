@@ -3827,3 +3827,54 @@ func TestDocumentLinkOpensTheImport(t *testing.T) {
 		t.Fatalf("links = %+v, want %s", links, fragURI)
 	}
 }
+
+// TestDiagnosticsUnderlineCalls: a call in the wrong place is reported on the
+// call itself, including the result-type and event-result rules.
+func TestDiagnosticsUnderlineCalls(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name, src, at string
+	}{
+		{"property result", "bridge { ok() bool }\nWindow { Text { text: bridge.ok() } }\n", "bridge.ok()"},
+		{"event result", "bridge { name() string }\nWindow { Text { text: \"x\" onClick: bridge.name() } }\n", "bridge.name()"},
+		{"setup result in if", "setup {\n\tfunc count() int { return 1 }\n}\nWindow { Column { if count() { Text { text: \"x\" } } } }\n", "count() { Text"},
+	} {
+		uri := writeDesign(t, dir, strings.ReplaceAll(tc.name, " ", "_")+".goi", tc.src)
+		c.openDoc(uri, tc.src)
+		diags := c.diagnostics(uri)
+		if len(diags) == 0 {
+			t.Errorf("%s: no diagnostic", tc.name)
+			continue
+		}
+		want := at(t, tc.src, tc.at, 0)
+		if diags[0].Range.Start != want {
+			t.Errorf("%s: range starts at %+v, want %+v", tc.name, diags[0].Range.Start, want)
+		}
+	}
+}
+
+// TestDiagnosticsUnderlineSetupLimits: the generic, hook and reserved-name
+// limits point at the declaration in the setup block.
+func TestDiagnosticsUnderlineSetupLimits(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "setup {\n\tfunc onMount(x int) {}\n\tfunc id[T any](v T) T { return v }\n\tvar value = 1\n}\nWindow { }\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+	diags := c.diagnostics(uri)
+	if len(diags) < 3 {
+		t.Fatalf("diagnostics = %+v, want the three setup limits", diags)
+	}
+	for _, want := range []string{"onMount", "generic", "collides"} {
+		found := false
+		for _, d := range diags {
+			if strings.Contains(d.Message, want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no diagnostic mentions %q: %+v", want, diags)
+		}
+	}
+}
