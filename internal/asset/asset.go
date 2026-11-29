@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/goi-gui/goi/internal/componentdef"
+	"github.com/goi-gui/goi/internal/gosetup"
 	"github.com/goi-gui/goi/internal/syntax"
 )
 
@@ -370,6 +371,122 @@ func Preview(f *syntax.File) (*syntax.File, syntax.Diagnostics) {
 	return &out, nil
 }
 
+// checkHandlerProps compares a handler prop with the function the instance
+// passes. A bridge handler or a setup function must have the exact signature the
+// fragment declared; the checker after expansion only sees the calls, so a
+// mismatched return type could otherwise slip through.
+func checkHandlerProps(f *syntax.File, passed map[string]syntax.Value, caller *syntax.File, call *syntax.Element) syntax.Diagnostics {
+	if caller == nil || len(f.Props) == 0 {
+		return nil
+	}
+	funcs := map[string]*syntax.Type{}
+	for _, st := range caller.Setups {
+		for name, t := range gosetup.SetupFuncTypes(st.Code) {
+			funcs[name] = t
+		}
+	}
+	var diag syntax.Diagnostics
+	for _, pr := range f.Props {
+		if pr.Type.Kind != syntax.TypeFunc {
+			continue
+		}
+		val, ok := passed[pr.Name]
+		if !ok || val == nil {
+			continue
+		}
+		var actual *syntax.Type
+		var label string
+		switch v := val.(type) {
+		case *syntax.Ref:
+			if v.ID != "bridge" && v.ID != "data" {
+				diag = append(diag, propDiagnostic(f, call, val, pr,
+					fmt.Sprintf("props.%s needs a handler with %s, got %s", pr.Name, pr.Type.String(), v.Text())))
+				continue
+			}
+			dv := caller.Var(v.Prop)
+			if dv == nil {
+				diag = append(diag, propDiagnostic(f, call, val, pr,
+					fmt.Sprintf("props.%s needs a handler with %s, but bridge has no %q", pr.Name, pr.Type.String(), v.Prop)))
+				continue
+			}
+			label = v.Prop
+			if dv.Type.Kind == syntax.TypeFunc {
+				actual = &dv.Type
+			}
+		case *syntax.Ident:
+			label = v.Val
+			actual = funcs[v.Val]
+		default:
+			diag = append(diag, propDiagnostic(f, call, val, pr,
+				fmt.Sprintf("props.%s needs a handler with %s, got a value", pr.Name, pr.Type.String())))
+			continue
+		}
+		if actual == nil {
+			diag = append(diag, propDiagnostic(f, call, val, pr,
+				fmt.Sprintf("props.%s needs a handler with %s, but %q is not a handler", pr.Name, pr.Type.String(), label)))
+			continue
+		}
+		if !sameFuncType(&pr.Type, actual) {
+			diag = append(diag, propDiagnostic(f, call, val, pr,
+				fmt.Sprintf("props.%s takes %s, but %s is %s", pr.Name, pr.Type.String(), label, actual.String())))
+		}
+	}
+	return diag
+}
+
+func propDiagnostic(f *syntax.File, call *syntax.Element, val syntax.Value, pr syntax.Field, msg string) syntax.Diagnostic {
+	at := val.Pos()
+	end := at + 1
+	switch x := val.(type) {
+	case *syntax.Ref:
+		end = x.End()
+	case *syntax.Ident:
+		end = at + syntax.Pos(len(x.Val))
+	}
+	return syntax.Diagnostic{Pos: at, End: end, Src: call.Src, Message: msg}
+}
+
+// sameFuncType compares two handler declarations: parameter names are free, but
+// their types, the variadic marker and the single result must match.
+func sameFuncType(a, b *syntax.Type) bool {
+	if a == nil || b == nil || a.Kind != syntax.TypeFunc || b.Kind != syntax.TypeFunc {
+		return false
+	}
+	if len(a.Args) != len(b.Args) {
+		return false
+	}
+	for i := range a.Args {
+		if a.Args[i].Type.Variadic != b.Args[i].Type.Variadic || !sameType(&a.Args[i].Type, &b.Args[i].Type) {
+			return false
+		}
+	}
+	return sameType(a.Result, b.Result)
+}
+
+func sameType(a, b *syntax.Type) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	if a.Kind != b.Kind || a.Name != b.Name || a.Variadic != b.Variadic {
+		return false
+	}
+	if (a.Elem == nil) != (b.Elem == nil) {
+		return false
+	}
+	if a.Elem != nil && !sameType(a.Elem, b.Elem) {
+		return false
+	}
+	if len(a.Args) != len(b.Args) {
+		return false
+	}
+	for i := range a.Args {
+		if !sameType(&a.Args[i].Type, &b.Args[i].Type) {
+			return false
+		}
+	}
+	return sameType(a.Result, b.Result)
+}
+
 // propValues is what each declared prop holds: the instance's value when it
 // passed one, else the type's zero value.
 func propValues(f *syntax.File, passed map[string]syntax.Value) map[string]syntax.Value {
@@ -544,6 +661,11 @@ func (l *loader) instance(target string, call *syntax.Element, callerAliases map
 			continue
 		}
 		overrides = append(overrides, p)
+	}
+	caller := l.files[call.Src]
+	diag := checkHandlerProps(f, passed, caller, call)
+	if !diag.Empty() {
+		return nil, diag
 	}
 	props := propValues(f, passed)
 

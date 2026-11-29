@@ -1189,3 +1189,33 @@ Column {
 		t.Fatalf("event call = %#v", v)
 	}
 }
+
+// TestHandlerPropSignature: a handler prop must match the passed setup
+// function or bridge handler exactly, even when the fragment's calls would
+// otherwise let a mismatched return type through.
+func TestHandlerPropSignature(t *testing.T) {
+	part := `props { onPick func(id string) string }
+Column { Text { text: props.onPick("x") } }`
+	bad := map[string]string{
+		"Part.goi": part,
+		"Main.goi": `import Part "./Part.goi"
+setup { func wrong(n int) int { return n } }
+Window { Part { onPick: wrong } }`,
+	}
+	dir := design(t, bad)
+	b, diag := Load(os.DirFS(dir), "Main.goi")
+	if diag.Empty() || !strings.Contains(diag.FormatFiles("Main.goi", b.Sources["Main.goi"], b.Sources), "takes func(id string) string") {
+		t.Fatalf("diagnostics = %v", diag)
+	}
+
+	good := map[string]string{
+		"Part.goi": part,
+		"Main.goi": `import Part "./Part.goi"
+setup { func picked(id string) string { return id } }
+Window { Part { onPick: picked } }`,
+	}
+	dir = design(t, good)
+	if _, diag := Load(os.DirFS(dir), "Main.goi"); !diag.Empty() {
+		t.Fatalf("a matching handler was rejected: %v", diag)
+	}
+}
