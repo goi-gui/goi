@@ -357,3 +357,51 @@ func TestModuloLoopCondition(t *testing.T) {
 		t.Fatalf("rows = %v, want even odd even odd", shown)
 	}
 }
+
+// TestParentExpressions: `parent` reads the box an element lives in, the step
+// chains, an id can start the walk, and a parent's percentage is read after it
+// resolves.
+func TestParentExpressions(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window {
+		Column {
+			size: 70
+			Icon { id: icon width: parent.width / 2 height: parent.height / 2 }
+			Row {
+				width:  60
+				height: 20
+				Text { id: fromIcon width: icon.parent.width / 4 }
+				Text { id: fromGrand width: parent.parent.width / 7 }
+			}
+		}
+		Column {
+			id:    pct
+			width: 50%
+			Rectangle { id: half width: parent.width / 2 }
+		}
+	}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	tr.SetViewport(400, 300)
+	tr.ApplyExpressions()
+	want := map[string]float64{"icon": 35, "fromIcon": 17.5, "fromGrand": 10}
+	for id, w := range want {
+		got, _ := tr.ids[id].Base().PropValue("width")
+		if got != w {
+			t.Errorf("%s width = %v, want %v", id, got, w)
+		}
+	}
+	if h, _ := tr.ids["icon"].Base().PropValue("height"); h != 35.0 {
+		t.Errorf("icon height = %v, want 35", h)
+	}
+	// A percentage is resolved when its parent is placed; layout must then
+	// re-read the child in the same pass.
+	tr.ids["pct"].Base().ResolveSize(400, 300)
+	tr.ids["half"].Base().ResolveSize(400, 300)
+	if w, _ := tr.ids["pct"].Base().PropValue("width"); w != 200.0 {
+		t.Fatalf("pct width = %v, want 200", w)
+	}
+	if w, _ := tr.ids["half"].Base().PropValue("width"); w != 100.0 {
+		t.Fatalf("half width = %v, want 100", w)
+	}
+}

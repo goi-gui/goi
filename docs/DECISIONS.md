@@ -3196,3 +3196,12 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   Bridge handlers now publish the pending fields first, then run; the post-call
   sync refreshes what the handler changed. The snapshot is kept per program (or
   per interpreter scope in the fallback) rather than per fragment instance.
+- **A design may read its enclosing element's properties.** `parent.width`
+  reads the box an element lives in; the step chains (`parent.parent.width`) and
+  an id can start it (`card.parent.width`). The last name is always the property
+  and every earlier one must be a parent step, so a node is never a value. The
+  validator tracks the enclosing element the same way the tree does, which
+  means a control block or a slot is not a step: an element inside an `if`
+  still has the same parent it would have without one. The step reads the
+  parent's property through the normal expression path, so a parent whose own
+  width is an expression keeps following it.

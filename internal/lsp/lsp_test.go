@@ -256,6 +256,48 @@ func TestCompletionOffersImportedFragments(t *testing.T) {
 	t.Fatalf("the imported fragment is missing from completion: %v", list.Items)
 }
 
+// TestCompletionOffersParentMembers: `parent.` lists the enclosing element's
+// properties, and a chain walks that many elements up.
+func TestCompletionOffersParentMembers(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	labels := func(name, ref string) map[string]bool {
+		src := "Window {\n\tColumn {\n\t\tRow {\n\t\t\tIcon { icon: add width: " + ref + " }\n\t\t}\n\t}\n}\n"
+		uri := writeDesign(t, dir, name, src)
+		c.openDoc(uri, src)
+		pos := at(t, src, ref, len(ref))
+		res := c.request("textDocument/completion", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     pos,
+		})
+		var list completionList
+		if err := json.Unmarshal(res, &list); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, it := range list.Items {
+			out[it.Label] = true
+		}
+		return out
+	}
+
+	// The icon sits in a Row, so `parent.` offers the row's own properties and
+	// not the window's.
+	got := labels("one.goi", "parent.")
+	if !got["spacing"] || !got["mainAxisAlign"] {
+		t.Fatalf("parent members missing: %v", got)
+	}
+	if got["title"] {
+		t.Fatal("window members leaked into parent")
+	}
+
+	// Three steps up from the icon is the window.
+	got = labels("chain.goi", "parent.parent.parent.")
+	if !got["title"] {
+		t.Fatalf("chained parent members missing: %v", got)
+	}
+}
+
 func TestCompletionOffersPropertiesAndChildren(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()

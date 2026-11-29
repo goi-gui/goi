@@ -23,6 +23,9 @@ type exprSpec struct {
 	// override may name the caller's setup, not the fragment's.
 	src   string
 	scope string
+	// parentRead marks an expression that reads `parent`, so layout re-runs it
+	// after the parent's own size is known.
+	parentRead bool
 }
 
 // isExpression reports whether a value needs resolving rather than a plain
@@ -115,10 +118,11 @@ func (b *NodeBase) setExprFrom(name string, v syntax.Value, src, scope string) b
 			b.exprs[j].value = v
 			b.exprs[j].src = src
 			b.exprs[j].scope = scope
+			b.exprs[j].parentRead = usesParent(v)
 			return true
 		}
 	}
-	b.exprs = append(b.exprs, exprSpec{name: name, value: v, src: src, scope: scope})
+	b.exprs = append(b.exprs, exprSpec{name: name, value: v, src: src, scope: scope, parentRead: usesParent(v)})
 	if b.tree != nil && !b.exprListed {
 		b.exprListed = true
 		b.tree.exprNodes = append(b.tree.exprNodes, b)
@@ -490,6 +494,18 @@ func (b *NodeBase) ResolveSize(availW, availH float64) {
 	for i := range b.exprs {
 		spec := &b.exprs[i]
 		if !hasPercent(spec.value) {
+			if !spec.parentRead {
+				continue
+			}
+			// The parent resolved its own size before placing this node, so
+			// re-reading it here keeps a resize in the same pass instead of
+			// leaving the child one frame behind.
+			c := evalCtx{tree: b.tree, sc: b.scope, src: nodeSource(b), scopeID: nodeScope(b)}
+			if v, ok := c.evalSpec(b, spec, 0); ok {
+				if f, ok := v.(float64); ok {
+					b.writeNumber(spec.name, f)
+				}
+			}
 			continue
 		}
 		var scale float64
@@ -536,6 +552,30 @@ func hasPercent(v syntax.Value) bool {
 	return false
 }
 
+// usesParent reports whether a value reads `parent`, so its result is only
+// final once the parent has its own size.
+func usesParent(v syntax.Value) bool {
+	switch x := v.(type) {
+	case *syntax.Ref:
+		return x.ID == "parent"
+	case *syntax.Binary:
+		return usesParent(x.Left) || usesParent(x.Right)
+	case *syntax.Unary:
+		return usesParent(x.X)
+	case *syntax.Ternary:
+		return usesParent(x.Cond) || usesParent(x.Then) || usesParent(x.Else)
+	case *syntax.Index:
+		return usesParent(x.Base) || usesParent(x.Key)
+	case *syntax.Call:
+		for _, a := range x.Args {
+			if usesParent(a) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // refKey identifies one expression being evaluated, so a reference cycle stops
 // instead of recursing forever.
 type refKey struct {
@@ -545,6 +585,9 @@ type refKey struct {
 
 type evalCtx struct {
 	tree *Tree
+	// node is the element whose expression is being evaluated, which is where
+	// `parent` starts; evalSpec sets it for the duration of one property.
+	node *NodeBase
 	// sc is the loop scope of the node being evaluated, so `row.title` reads
 	// the {#each} item. src and scopeID locate the setup block of the file and
 	// fragment instance the expression was written in.
@@ -569,7 +612,10 @@ func (c *evalCtx) evalSpec(b *NodeBase, spec *exprSpec, percent float64) (any, b
 		}
 	}
 	*seen = append(*seen, key)
+	prev := c.node
+	c.node = b
 	v, ok := c.eval(spec.value, percent)
+	c.node = prev
 	*seen = (*seen)[:len(*seen)-1]
 	return v, ok
 }
@@ -1223,22 +1269,83 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 			return dataPath(v, r.Path)
 		}
 	}
-	if len(r.Path) > 0 {
-		// Only a shape value has fields; an element id does not.
-		return nil, false
-	}
-	n, ok := c.tree.ByID(r.ID)
+	// A node reference reads one property after any `parent` steps:
+	// `card.width`, `parent.width`, `parent.parent.width`, `card.parent.width`.
+	b, prop, ok := c.nodeRef(r)
 	if !ok {
 		return nil, false
 	}
-	b := n.Base()
-	if spec, ok := b.exprSpecFor(r.Prop); ok {
-		// A referenced percentage would depend on another parent, which the
-		// validator rejects; be defensive if a stale tree slips through.
+	if spec, ok := b.exprSpecFor(prop); ok {
 		if hasPercent(spec.value) {
-			return nil, false
+			if r.ID != "parent" {
+				// A percentage of another parent is not resolved yet, which the
+				// validator rejects; be defensive if a stale tree slips through.
+				return nil, false
+			}
+			// The parent resolved its percentage when it was laid out, so its
+			// written value is what a child reads.
+			return b.PropValue(prop)
 		}
 		return c.evalSpec(b, &spec, 0)
 	}
-	return b.PropValue(r.Prop)
+	return b.PropValue(prop)
+}
+
+// nodeRef resolves a reference that reads a node property and follows the
+// `parent` steps written before it. An id starts at the element it names; the
+// reserved `parent` starts at the element whose expression this is, so a child
+// can read the box it lives in.
+func (c *evalCtx) nodeRef(r *syntax.Ref) (*NodeBase, string, bool) {
+	if c.tree == nil {
+		return nil, "", false
+	}
+	if r.ID == "parent" {
+		if c.node == nil || c.node.parent == nil {
+			return nil, "", false
+		}
+		b := c.node.parent
+		if len(r.Path) == 0 {
+			return b, r.Prop, true
+		}
+		// The property is the last name; everything before it is a step up.
+		if r.Prop != "parent" {
+			return nil, "", false
+		}
+		b = b.parent
+		if b == nil {
+			return nil, "", false
+		}
+		for _, step := range r.Path[:len(r.Path)-1] {
+			if step != "parent" {
+				return nil, "", false
+			}
+			b = b.parent
+			if b == nil {
+				return nil, "", false
+			}
+		}
+		return b, r.Path[len(r.Path)-1], true
+	}
+	n, ok := c.tree.ByID(r.ID)
+	if !ok {
+		return nil, "", false
+	}
+	b := n.Base()
+	if len(r.Path) == 0 {
+		return b, r.Prop, true
+	}
+	for i := range r.Path {
+		step := r.Prop
+		if i > 0 {
+			step = r.Path[i-1]
+		}
+		if step != "parent" {
+			return nil, "", false
+		}
+		b = b.parent
+		if b == nil {
+			return nil, "", false
+		}
+	}
+	return b, r.Path[len(r.Path)-1], true
 }

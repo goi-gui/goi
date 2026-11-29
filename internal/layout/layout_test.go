@@ -115,6 +115,28 @@ func TestPercentAndReferenceWidth(t *testing.T) {
 	want(t, bounds(t, tr, "e"), 10, 60, 80, 10)
 }
 
+// TestParentWidthInLayout: a child reads the box it lives in, including a
+// parent whose own width is a percentage, in the pass that places it.
+func TestParentWidthInLayout(t *testing.T) {
+	tr := build(t, `Window {
+		Column {
+			id:    col
+			width: 50%
+			Row {
+				id:     row
+				width:  200
+				height: 20
+				Rectangle { id: half width: parent.parent.width / 2 height: 10 }
+				Rectangle { id: quarter width: parent.width / 2 height: 10 }
+			}
+		}
+	}`)
+	New(nil).Layout(tr.Root, 400, 300)
+	// col is 200 wide and the row is 200 too, so each half is 100.
+	want(t, bounds(t, tr, "half"), 0, 0, 100, 10)
+	want(t, bounds(t, tr, "quarter"), 100, 0, 100, 10)
+}
+
 func TestPercentHeight(t *testing.T) {
 	tr := build(t, `Window {
 		Rectangle { id: r width: 10 height: 25% }

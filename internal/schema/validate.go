@@ -43,11 +43,12 @@ func validateFile(f *syntax.File, entry bool) (*Result, syntax.Diagnostics) {
 		return nil, syntax.Diagnostics{{Message: "the file has no root element"}}
 	}
 	v := &validator{
-		file:  f,
-		ids:   map[*syntax.Element]string{},
-		elems: map[string]*syntax.Element{},
-		seen:  map[string]syntax.Pos{},
-		entry: entry,
+		file:     f,
+		ids:      map[*syntax.Element]string{},
+		elems:    map[string]*syntax.Element{},
+		parentOf: map[*syntax.Element]*syntax.Element{},
+		seen:     map[string]syntax.Pos{},
+		entry:    entry,
 	}
 	if _, ok := Lookup(f.Root.Name); !ok {
 		v.elementUnknown(f.Root)
@@ -87,8 +88,13 @@ func ValidateEntry(f *syntax.File) (*Result, syntax.Diagnostics) {
 type validator struct {
 	ids   map[*syntax.Element]string
 	elems map[string]*syntax.Element
-	seen  map[string]syntax.Pos
-	diag  syntax.Diagnostics
+	// parentOf is the element that encloses each one, which is what a
+	// `parent` reference in an expression reads. A block or a slot is not an
+	// element, so it does not sit between the two.
+	parentOf map[*syntax.Element]*syntax.Element
+	cur      *syntax.Element
+	seen     map[string]syntax.Pos
+	diag     syntax.Diagnostics
 	// src is the file the element being validated came from, so a diagnostic
 	// lands in the right file after imports are expanded.
 	src string
@@ -320,6 +326,9 @@ func (v *validator) walk(e *syntax.Element, parent string) {
 		v.add(e.NameAt, e.NameAt+syntax.Pos(len(e.Name)), msg, "")
 		return
 	}
+	v.parentOf[e] = v.cur
+	v.cur = e
+	defer func() { v.cur = v.parentOf[e] }()
 	def, ok := Lookup(e.Name)
 	if !ok {
 		v.elementUnknown(e)
@@ -577,7 +586,7 @@ func valueTypeOf(t *syntax.Type, f *syntax.File) *syntax.Type {
 // variable cannot take it.
 func reservedValueName(name string) bool {
 	switch name {
-	case "app", "window", "theme", "customColor", "bridge", "data", "props":
+	case "app", "window", "theme", "customColor", "bridge", "data", "props", "parent":
 		return true
 	}
 	return false
@@ -1786,32 +1795,76 @@ func (v *validator) checkRefs(e *syntax.Element, pd *Prop, val syntax.Value) {
 			}
 			return
 		}
-		target, ok := v.elems[x.ID]
+		target, prop, ok := v.refTarget(e, pd, x, at, end)
 		if !ok {
-			v.add(at, end, fmt.Sprintf("%s.%s references unknown id %q", e.Name, pd.Name, x.ID), "")
 			return
 		}
 		tdef, ok := Lookup(target.Name)
 		if !ok {
 			return
 		}
-		tp := tdef.Prop(x.Prop)
+		tp := tdef.Prop(prop)
 		switch {
 		case tp == nil:
 			v.add(at, end,
-				fmt.Sprintf("%s.%s: %s has no property %q", e.Name, pd.Name, target.Name, x.Prop),
-				syntax.Suggest(x.Prop, propNames(tdef)))
+				fmt.Sprintf("%s.%s: %s has no property %q", e.Name, pd.Name, target.Name, prop),
+				syntax.Suggest(prop, propNames(tdef)))
 		case free:
 			// The comparison decides the type.
 		case tp.Type != pd.Type && !(tp.Type == TypeString && pd.Type == TypeEnum) && !(tp.Type == TypeEnum && pd.Type == TypeString):
 			v.add(at, end,
-				fmt.Sprintf("%s.%s: %s.%s is %s, not %s", e.Name, pd.Name, target.Name, x.Prop,
+				fmt.Sprintf("%s.%s: %s.%s is %s, not %s", e.Name, pd.Name, target.Name, prop,
 					typeName(tp.Type), typeName(pd.Type)), "")
-		case targetValueHasPercent(target, x.Prop):
-			v.add(at, end,
-				fmt.Sprintf("%s.%s: %s.%s is a percentage, which cannot be referenced", e.Name, pd.Name, target.Name, x.Prop), "")
+		case targetValueHasPercent(target, prop):
+			// A parent's percentage is resolved by the time its children are
+			// placed; any other target has no parent known here.
+			if x.ID != "parent" {
+				v.add(at, end,
+					fmt.Sprintf("%s.%s: %s.%s is a percentage, which cannot be referenced", e.Name, pd.Name, target.Name, prop), "")
+			}
 		}
 	}
+}
+
+// refTarget resolves the element and the property a node reference reads,
+// following the `parent` steps it names: `card.width` reads the element's own
+// width, `parent.width` its enclosing element's, and `parent.parent.width` the
+// one above that. The last name is always the property.
+func (v *validator) refTarget(e *syntax.Element, pd *Prop, x *syntax.Ref, at, end syntax.Pos) (*syntax.Element, string, bool) {
+	var target *syntax.Element
+	steps := make([]string, 0, len(x.Path)+2)
+	if x.ID == "parent" {
+		target = e
+		steps = append(steps, "parent")
+	} else {
+		t, ok := v.elems[x.ID]
+		if !ok {
+			v.add(at, end, fmt.Sprintf("%s.%s references unknown id %q", e.Name, pd.Name, x.ID), "")
+			return nil, "", false
+		}
+		target = t
+	}
+	steps = append(steps, x.Prop)
+	steps = append(steps, x.Path...)
+	prop := steps[len(steps)-1]
+	for _, step := range steps[:len(steps)-1] {
+		if step != "parent" {
+			v.add(at, end,
+				fmt.Sprintf("%s.%s: only `parent` can stand before a property, got %q", e.Name, pd.Name, step), "")
+			return nil, "", false
+		}
+		target = v.parentOf[target]
+		if target == nil {
+			v.add(at, end, fmt.Sprintf("%s.%s: %s has no parent element", e.Name, pd.Name, x.ID), "")
+			return nil, "", false
+		}
+	}
+	if prop == "parent" {
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: `parent` is a step, not a value; read a property after it, such as parent.width", e.Name, pd.Name), "")
+		return nil, "", false
+	}
+	return target, prop, true
 }
 
 // checkPropCall validates an event value inside a fragment: the call names a

@@ -781,6 +781,16 @@ func enclosingRefPath(before []byte) ([]string, string) {
 // nestedRefItems completes a field of a shape value: `bridge.device.` offers the
 // fields Device declares, and a second dot walks one field further.
 func nestedRefItems(file *syntax.File, src []byte, off int, path []string) []completionResult {
+	if path[0] == "parent" {
+		// `parent.parent.` walks that many elements up from the one at the
+		// cursor; only a parent step can stand before the property.
+		for _, step := range path[1:] {
+			if step != "parent" {
+				return nil
+			}
+		}
+		return parentItems(file, off, len(path))
+	}
 	sh := shapeAtPath(file, src, off, path)
 	if sh == nil {
 		return nil
@@ -865,6 +875,8 @@ func refItems(file *syntax.File, src []byte, off int, ref string) []completionRe
 		}}
 	case "app", "window":
 		return globalItems(ref)
+	case "parent":
+		return parentItems(file, off, 1)
 	case "props":
 		return fieldItems(file.Props, "props", "An instance sets it as a property on the call.")
 	case "data", "bridge":
@@ -943,7 +955,22 @@ func idMemberItems(file *syntax.File, ref string) []completionResult {
 	if !ok {
 		return nil
 	}
-	kind := id.kind
+	return elementMemberItems(id.kind, ref, idCanScroll(id))
+}
+
+// parentItems completes `parent.` and `parent.parent.`: the properties of the
+// element that many steps above the one holding the cursor.
+func parentItems(file *syntax.File, off, steps int) []completionResult {
+	chain := elementChain(file, off)
+	i := len(chain) - 1 - steps
+	if i < 0 {
+		return nil
+	}
+	return elementMemberItems(chain[i].Name, "parent", scrollsKind(chain[i].Name))
+}
+
+// elementMemberItems lists what `prefix.` offers for an element of this kind.
+func elementMemberItems(kind, ref string, canScroll bool) []completionResult {
 	el, ok := schema.Lookup(kind)
 	if !ok {
 		return nil
@@ -957,7 +984,6 @@ func idMemberItems(file *syntax.File, ref string) []completionResult {
 			Documentation: &doc{Kind: "markdown", Value: propDoc(el.Name, p)},
 		})
 	}
-	canScroll := idCanScroll(id)
 	if animatedKind(el.Name) || canScroll {
 		for _, m := range schema.NodeMethods {
 			if !kindHasNodeMethod(el.Name, m) && !(canScroll && schema.ScrollMethod(m)) {
@@ -2390,26 +2416,37 @@ func importPathRange(src []byte, kw int) (start, end int, ok bool) {
 
 // elementAt finds the innermost element containing off.
 func elementAt(file *syntax.File, off int) *syntax.Element {
+	chain := elementChain(file, off)
+	if len(chain) == 0 {
+		return nil
+	}
+	return chain[len(chain)-1]
+}
+
+// elementChain returns the elements containing off, outermost first, so a
+// `parent` completion can walk up from the one the cursor sits in.
+func elementChain(file *syntax.File, off int) []*syntax.Element {
 	if file == nil || file.Root == nil {
 		return nil
 	}
-	var best *syntax.Element
+	var chain []*syntax.Element
 	var walk func(e *syntax.Element)
 	walk = func(e *syntax.Element) {
-		if off >= int(e.NameAt) && off <= int(e.Close) {
-			best = e
-			for _, kid := range e.Children() {
-				walk(kid)
-			}
-			for _, m := range e.Members {
-				if blk, ok := m.(*syntax.Block); ok {
-					walkBlockElements(blk, walk)
-				}
+		if off < int(e.NameAt) || off > int(e.Close) {
+			return
+		}
+		chain = append(chain, e)
+		for _, kid := range e.Children() {
+			walk(kid)
+		}
+		for _, m := range e.Members {
+			if blk, ok := m.(*syntax.Block); ok {
+				walkBlockElements(blk, walk)
 			}
 		}
 	}
 	walk(file.Root)
-	return best
+	return chain
 }
 
 // sourceSpan reads a short expression from src up to the end of its line or the

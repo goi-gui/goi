@@ -125,6 +125,9 @@ func TestDiagnosticCases(t *testing.T) {
 		{"unknown ref prop", `Window { Text { id: a width: a.nope } }`, "has no property", ""},
 		{"ref not a number", `Window { Text { id: a text: "x" } Text { width: a.text } }`, "not number", ""},
 		{"ref to percent", `Window { Text { id: a width: 50% } Text { width: a.width } }`, "cannot be referenced", ""},
+		{"parent on root", `Window { width: parent.width }`, "has no parent", ""},
+		{"parent unknown prop", `Window { Column { Text { width: parent.nope } } }`, "has no property", ""},
+		{"parent before property", `Window { Column { Text { width: parent.text.width } } }`, "only `parent` can stand", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -183,6 +186,13 @@ func TestExpressionValues(t *testing.T) {
 			Rectangle { id: c width: (a.width + b.width) * 0.5 - 4 }
 			Rectangle { id: d width: { base: 50%, md: a.width - 8 } }
 			Rectangle { id: e width: a.width-8 }
+			Rectangle { id: f width: parent.width / 2 }
+			Column {
+				width: 50%
+				Rectangle { id: pct width: parent.width / 2 }
+				Rectangle { id: g width: parent.parent.width / 3 }
+				Rectangle { id: h width: f.parent.width / 4 }
+			}
 		}
 	}`)
 	if !diag.Empty() {
