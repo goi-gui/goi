@@ -310,6 +310,7 @@ func TestNilSizes(t *testing.T) {
 			maxHeight: 200
 		}
 		Rectangle { id: sentinel width: -1 height: -1 maxWidth: -1 }
+		Rectangle { id: cleared width: 120 height: 80 size: nil }
 	}`), nil)
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
@@ -329,5 +330,9 @@ func TestNilSizes(t *testing.T) {
 	}
 	if tr.ids["sentinel"].Base().Width() != -1 {
 		t.Fatal("-1 stopped meaning auto")
+	}
+	// `size: nil` clears both axes, even a width written earlier.
+	if cleared := tr.ids["cleared"].Base(); cleared.Width() != -1 || cleared.Height() != -1 {
+		t.Fatalf("size nil left %v x %v", cleared.Width(), cleared.Height())
 	}
 }
