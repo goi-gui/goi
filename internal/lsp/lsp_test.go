@@ -2028,6 +2028,163 @@ Window {
 	}
 }
 
+// TestDefinitionOfSetupValues jumps from a setup value used as a property
+// value, a condition or a modifier entry to the declaration that names it.
+func TestDefinitionOfSetupValues(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := `setup {
+	var isFavourite = false
+
+	var expanded = true
+
+	var scale = 2
+
+	func toggleFavourite() {
+		isFavourite = !isFavourite
+	}
+}
+
+Window {
+	Column {
+		IconButton {
+			iconColor: conditional {
+				isFavourite: red
+			}
+			filledIcon: isFavourite
+			onClick:    toggleFavourite()
+		}
+		Column {
+			gap: conditional {
+				!expanded: 0
+				expanded:  6
+			}
+			width: expanded ? 1 : scale
+			visible: responsive {
+				base: expanded
+			}
+			if expanded {
+				Text { text: "shown" }
+			}
+		}
+	}
+}`
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	for _, tc := range []struct {
+		name   string
+		marker string
+		at     int
+		decl   string
+		ident  string
+	}{
+		{"conditional condition", "isFavourite: red", 0, "var isFavourite", "isFavourite"},
+		{"property value", "filledIcon: isFavourite", len("filledIcon: "), "var isFavourite", "isFavourite"},
+		{"negated condition", "!expanded: 0", 1, "var expanded", "expanded"},
+		{"ternary condition", "expanded ? 1", 0, "var expanded", "expanded"},
+		{"ternary value", ": scale", len(": "), "var scale", "scale"},
+		{"responsive value", "base: expanded", len("base: "), "var expanded", "expanded"},
+		{"if condition", "if expanded {", len("if "), "var expanded", "expanded"},
+		{"setup call", "toggleFavourite()", 0, "func toggleFavourite", "toggleFavourite"},
+	} {
+		res := c.request("textDocument/definition", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, tc.marker, tc.at),
+		})
+		var locs []location
+		if err := json.Unmarshal(res, &locs); err != nil {
+			t.Fatal(err)
+		}
+		if len(locs) != 1 {
+			t.Fatalf("%s: locations = %+v, want one", tc.name, locs)
+		}
+		wantIdx := strings.Index(src, tc.decl) + len(tc.decl) - len(tc.ident)
+		if want := pos(src, wantIdx); locs[0].Range.Start != want {
+			t.Fatalf("%s: definition = %+v, want %+v", tc.name, locs[0].Range.Start, want)
+		}
+	}
+
+	// The declaration, the design uses and the Go uses are one name for the
+	// editor's hover, references, rename and highlight.
+	use := at(t, src, "filledIcon: isFavourite", len("filledIcon: "))
+	res := c.request("textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     use,
+	})
+	var hover struct {
+		Contents doc `json:"contents"`
+	}
+	if err := json.Unmarshal(res, &hover); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(hover.Contents.Value, "setup variable") ||
+		!strings.Contains(hover.Contents.Value, "bool") {
+		t.Fatalf("setup hover = %q", hover.Contents.Value)
+	}
+
+	res = c.request("textDocument/references", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     use,
+	})
+	var locs []location
+	if err := json.Unmarshal(res, &locs); err != nil {
+		t.Fatal(err)
+	}
+	if len(locs) != 5 {
+		t.Fatalf("setup references = %+v, want the declaration, two design uses and two Go uses", locs)
+	}
+
+	res = c.request("textDocument/documentHighlight", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     use,
+	})
+	var highlights []struct {
+		Range rng `json:"range"`
+	}
+	if err := json.Unmarshal(res, &highlights); err != nil {
+		t.Fatal(err)
+	}
+	if len(highlights) != 5 {
+		t.Fatalf("setup highlights = %+v", highlights)
+	}
+
+	res = c.request("textDocument/prepareRename", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     use,
+	})
+	var prep struct {
+		Placeholder string `json:"placeholder"`
+	}
+	if err := json.Unmarshal(res, &prep); err != nil {
+		t.Fatal(err)
+	}
+	if prep.Placeholder != "isFavourite" {
+		t.Fatalf("setup prepareRename = %+v", prep)
+	}
+
+	res = c.request("textDocument/rename", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     use,
+		"newName":      "faved",
+	})
+	var edit struct {
+		Changes map[string][]textEdit `json:"changes"`
+	}
+	if err := json.Unmarshal(res, &edit); err != nil {
+		t.Fatal(err)
+	}
+	if edits := edit.Changes[uri]; len(edits) != 5 {
+		t.Fatalf("setup rename edits = %+v", edits)
+	} else {
+		for _, e := range edits {
+			if e.NewText != "faved" {
+				t.Fatalf("setup rename text = %q", e.NewText)
+			}
+		}
+	}
+}
+
 // TestDefinitionOfPropsAndLoopFields jumps from a prop and a loop variable,
 // and from the shape fields they read, to the declarations.
 func TestDefinitionOfPropsAndLoopFields(t *testing.T) {
@@ -3876,5 +4033,155 @@ func TestDiagnosticsUnderlineSetupLimits(t *testing.T) {
 		if !found {
 			t.Errorf("no diagnostic mentions %q: %+v", want, diags)
 		}
+	}
+}
+
+// TestStateRefHover: `parent.state.hover` explains its two words, and the
+// state part has no declaration to jump to.
+func TestStateRefHover(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "Window {\n\tColumn {\n\t\tText { id: label visible: parent.state.hover }\n\t}\n}\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	hover := func(needle string, off int) string {
+		res := c.request("textDocument/hover", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, needle, off),
+		})
+		var h struct {
+			Contents doc `json:"contents"`
+		}
+		if err := json.Unmarshal(res, &h); err != nil {
+			t.Fatal(err)
+		}
+		return h.Contents.Value
+	}
+	if got := hover("parent.state.hover", len("parent.")); !strings.Contains(got, "interaction state") {
+		t.Fatalf("state hover = %q", got)
+	}
+	if got := hover("parent.state.hover", len("parent.state.")); !strings.Contains(got, "pointer") {
+		t.Fatalf("state key hover = %q", got)
+	}
+
+	for _, off := range []int{len("parent."), len("parent.state.")} {
+		res := c.request("textDocument/definition", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, "parent.state.hover", off),
+		})
+		var locs []location
+		if err := json.Unmarshal(res, &locs); err != nil {
+			t.Fatal(err)
+		}
+		if len(locs) != 0 {
+			t.Fatalf("state definition = %+v, want none", locs)
+		}
+	}
+
+	// The state keys complete after `parent.` and `parent.state.`.
+	comp := "Window {\n\tColumn {\n\t\tText { visible: parent.state. }\n\t}\n}\n"
+	compURI := writeDesign(t, dir, "comp.goi", comp)
+	c.openDoc(compURI, comp)
+	labels := map[string]bool{}
+	for _, it := range completionAt(t, c, compURI, comp, "parent.").Items {
+		labels[it.Label] = true
+	}
+	if !labels["state"] {
+		t.Fatalf("parent. does not offer state: %v", labels)
+	}
+	labels = map[string]bool{}
+	for _, it := range completionAt(t, c, compURI, comp, "parent.state.").Items {
+		labels[it.Label] = true
+	}
+	if !labels["hover"] || !labels["focus"] || labels["default"] {
+		t.Fatalf("parent.state. completion = %v", labels)
+	}
+}
+
+// TestDefinitionOfBareStringNames jumps from a bare name in a string property
+// to the setup variable or loop binding it reads.
+func TestDefinitionOfBareStringNames(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := `setup {
+	var greeting = "hi"
+}
+
+bridge {
+	names []string
+}
+
+Window {
+	Column {
+		Text { text: greeting }
+		for _, name := range bridge.names {
+			Text { text: name }
+		}
+	}
+}
+`
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	for _, tc := range []struct {
+		marker  string
+		at      int
+		wantIdx int
+	}{
+		{"text: greeting", len("text: "), strings.Index(src, "var greeting") + len("var ")},
+		{"text: name", len("text: "), strings.Index(src, "_, name := range") + len("_, ")},
+	} {
+		res := c.request("textDocument/definition", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, tc.marker, tc.at),
+		})
+		var locs []location
+		if err := json.Unmarshal(res, &locs); err != nil {
+			t.Fatal(err)
+		}
+		if len(locs) != 1 {
+			t.Fatalf("%q: locations = %+v, want one", tc.marker, locs)
+		}
+		if want := pos(src, tc.wantIdx); locs[0].Range.Start != want {
+			t.Fatalf("%q: definition = %+v, want %+v", tc.marker, locs[0].Range.Start, want)
+		}
+	}
+
+	hover := func(marker string) string {
+		res := c.request("textDocument/hover", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, marker, len(marker)),
+		})
+		var h struct {
+			Contents doc `json:"contents"`
+		}
+		if err := json.Unmarshal(res, &h); err != nil {
+			t.Fatal(err)
+		}
+		return h.Contents.Value
+	}
+	if got := hover("greeting"); !strings.Contains(got, "setup variable") {
+		t.Fatalf("setup hover = %q", got)
+	}
+	if got := hover("text: name"); !strings.Contains(got, "loop variable") {
+		t.Fatalf("loop hover = %q", got)
+	}
+
+	bad := "Window { Text { text: Kaan } }\n"
+	badURI := writeDesign(t, dir, "bad.goi", bad)
+	c.openDoc(badURI, bad)
+	res := c.request("textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": badURI},
+		"position":     at(t, bad, "Kaan", 0),
+	})
+	var h struct {
+		Contents doc `json:"contents"`
+	}
+	if err := json.Unmarshal(res, &h); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.Contents.Value, "needs quotes") {
+		t.Fatalf("bare string hover = %q", h.Contents.Value)
 	}
 }

@@ -349,8 +349,8 @@ Window { Part { label: "x" } }`,
 		"Part.goi": `props { label string }
 Column { Text { text: props.label } }`,
 	})
-	// A bare word prop value must work as a string, like every other string
-	// property.
+	// A quoted value reaches the fragment's prop as the string it was
+	// written as, like every other string property.
 	tr, err := load(t, dir, "Main.goi")
 	if err != nil {
 		t.Fatal(err)

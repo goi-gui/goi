@@ -27,3 +27,18 @@ func StateName(name string) bool {
 	}
 	return false
 }
+
+// StateValueNames lists the state keys a value can read. `default` is a
+// fallback label in a modifier, not a state an element is in.
+func StateValueNames() []string {
+	out := make([]string, 0, len(StateNames)-1)
+	for _, s := range StateNames {
+		if s != "default" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// StateValueName reports whether name is a state a value can read.
+func StateValueName(name string) bool { return name != "default" && StateName(name) }

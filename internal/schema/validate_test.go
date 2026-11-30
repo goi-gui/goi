@@ -40,10 +40,59 @@ func TestValidFile(t *testing.T) {
 	}
 }
 
-func TestStringAcceptsBareWord(t *testing.T) {
-	_, diag := validate(t, `Window { title: Counter }`)
-	if !diag.Empty() {
-		t.Fatalf("%v", diag)
+func TestStringsNeedQuotes(t *testing.T) {
+	good := []string{
+		`Window { title: "Counter" }`,
+		`setup { var greeting = "hi" }
+Window { Text { text: greeting } }`,
+		`bridge { labels []string }
+Window { Column { for _, label := range bridge.labels { Text { text: label } } } }`,
+		`Window { Icon { icon: home } }`,
+		`Window { Icon { icon: "home" } }`,
+		`Window { theme: dark }`,
+		`Window { Code { language: go text: "x" } }`,
+		`Window { TextField { type: numeric } }`,
+		`Window { TextField { type: "ABC123" } }`,
+		`Window { Text { decoration: underline overline } }`,
+		`Window { Breadcrumb { separator: chevron_right } }`,
+		`Window { BarChart { categories: ["Direct", "Search"] } }`,
+		`bridge { onPick func(name string) }
+Window { Button { onClick: bridge.onPick("x") } }`,
+		`bridge { onPick func(name string) }
+setup { var name = "x" }
+Window { Button { onClick: bridge.onPick(name) } }`,
+	}
+	for _, src := range good {
+		if _, diag := validate(t, src); !diag.Empty() {
+			t.Errorf("valid string rejected: %v\n%s", diag.Format("x", []byte(src)), src)
+		}
+	}
+	bad := map[string]string{
+		`Window { title: Counter }`:                              "not a variable",
+		`Window { Text { text: Kaan } }`:                         "not a variable",
+		`Window { Button { label: Save } }`:                      "not a variable",
+		`Window { Image { src: cover } }`:                        "not a variable",
+		`Window { Text { fontFamily: Roboto } }`:                 "not a variable",
+		`Window { BarChart { categories: ["Direct", Search] } }`: "not a variable",
+		`Window { Table { TableColumn { key: name } } }`:         "not a variable",
+		`Window { Map { center: Paris } }`:                       "not a variable",
+		`bridge { onPick func(name string) }
+Window { Button { onClick: bridge.onPick(Save) } }`: "not a variable",
+	}
+	for src, want := range bad {
+		_, diag := validate(t, src)
+		if diag.Empty() || !strings.Contains(diag.Format("x", []byte(src)), want) {
+			t.Errorf("got %v, want %q\n%s", diag, want, src)
+		}
+	}
+}
+
+func TestCarouselShrinkIsNumber(t *testing.T) {
+	if _, diag := validate(t, `Window { Carousel { shrink: 0.5 } }`); !diag.Empty() {
+		t.Fatalf("a numeric shrink was rejected: %v", diag.Format("x", []byte(`Window { Carousel { shrink: 0.5 } }`)))
+	}
+	if _, diag := validate(t, `Window { Carousel { shrink: "0.5" } }`); diag.Empty() {
+		t.Fatal("a quoted shrink was accepted as a number")
 	}
 }
 
@@ -828,7 +877,7 @@ func TestChartListsAreLists(t *testing.T) {
 		`Window { LineChart { ChartSeries { values: [] } } }`,
 		`Window { PieChart { ChartSeries { colors: [theme.primary, theme.tertiary, #c62828] } } }`,
 		`Window { PieChart { ChartSeries { colors: ["rgb(198, 40, 40)", red] } } }`,
-		`Window { BarChart { categories: ["Direct", Search] } }`,
+		`Window { BarChart { categories: ["Direct", "Search"] } }`,
 	}
 	for _, src := range ok {
 		if _, diag := validate(t, src); !diag.Empty() {
@@ -935,6 +984,39 @@ func TestScrollMethodsValidate(t *testing.T) {
 	} {
 		if _, diag := validate(t, src); diag.Empty() {
 			t.Fatalf("%s passed", src)
+		}
+	}
+}
+
+// TestStateRefValidation checks the state a design can read from another
+// element: the same keys a state modifier matches, and always a bool.
+func TestStateRefValidation(t *testing.T) {
+	good := []string{
+		`Window { Column { Text { id: t visible: parent.state.hover } } }`,
+		`Window { Column { id: card Text { visible: card.state.focus } } }`,
+		`Window { Column { id: card Text { visible: card.parent.state.hover } } }`,
+		`Window { Column { Text { text: conditional { parent.state.hover: "over" default: "off" } } } }`,
+		`Window { Column { id: card Text { visible: conditional { card.state.pressed: true } } } }`,
+		`bridge { onHover func(hover bool) }
+Window { Column { Button { onClick: bridge.onHover(parent.state.hover) } } }`,
+	}
+	for _, src := range good {
+		if _, diag := validate(t, src); !diag.Empty() {
+			t.Errorf("valid state reference rejected: %v\n%s", diag.Format("x", []byte(src)), src)
+		}
+	}
+	bad := []struct {
+		name, src, want string
+	}{
+		{"unknown state", `Window { Column { Text { visible: parent.state.hovr } } }`, "no state"},
+		{"default state", `Window { Column { Text { visible: parent.state.default } } }`, "no state"},
+		{"not a bool", `Window { Column { Text { width: parent.state.hover } } }`, "is a bool"},
+		{"only parent steps", `Window { Column { Text { visible: parent.foo.state.hover } } }`, "only `parent`"},
+		{"unknown id", `Window { Column { Text { visible: ghost.state.hover } } }`, "unknown id"},
+	}
+	for _, c := range bad {
+		if _, diag := validate(t, c.src); diag.Empty() || !strings.Contains(diag.Format("x", []byte(c.src)), c.want) {
+			t.Errorf("%s: got %v, want %q", c.name, diag, c.want)
 		}
 	}
 }

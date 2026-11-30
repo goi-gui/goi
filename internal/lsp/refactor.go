@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"encoding/json"
+	"go/token"
 
 	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/syntax"
@@ -143,7 +144,7 @@ func idAt(file *syntax.File, off int) (string, int, int, bool) {
 	return "", 0, 0, false
 }
 
-// references lists every place the id under the cursor appears.
+// references lists every place the id or setup name under the cursor appears.
 func (s *Server) references(raw json.RawMessage) any {
 	d, pos, ok := s.atPos(raw)
 	if !ok {
@@ -154,6 +155,14 @@ func (s *Server) references(raw json.RawMessage) any {
 		return nil
 	}
 	idx := newLineIndex(d.text)
+	if sn, ok := setupNameAt(file, idx.offset(pos)); ok {
+		occ := setupOccurrences(file, sn.name, sn.scope)
+		out := make([]location, 0, len(occ))
+		for _, r := range occ {
+			out = append(out, location{URI: d.uri, Range: idx.at(r[0], r[1])})
+		}
+		return out
+	}
 	id, _, _, ok := idAt(file, idx.offset(pos))
 	if !ok {
 		return nil
@@ -177,6 +186,9 @@ func (s *Server) prepareRename(raw json.RawMessage) any {
 		return nil
 	}
 	idx := newLineIndex(d.text)
+	if sn, ok := setupNameAt(file, idx.offset(pos)); ok {
+		return map[string]any{"range": idx.at(sn.start, sn.end), "placeholder": sn.name}
+	}
 	id, at, end, ok := idAt(file, idx.offset(pos))
 	if !ok {
 		return nil
@@ -208,7 +220,18 @@ func (s *Server) rename(raw json.RawMessage) any {
 		return nil
 	}
 	idx := newLineIndex(d.text)
-	id, _, _, ok := idAt(file, idx.offset(position{Line: p.Position.Line, Character: p.Position.Character}))
+	off := idx.offset(position{Line: p.Position.Line, Character: p.Position.Character})
+	if sn, ok := setupNameAt(file, off); ok {
+		if !token.IsIdentifier(p.NewName) {
+			return nil
+		}
+		edits := make([]textEdit, 0, 4)
+		for _, r := range setupOccurrences(file, sn.name, sn.scope) {
+			edits = append(edits, textEdit{Range: idx.at(r[0], r[1]), NewText: p.NewName})
+		}
+		return map[string]any{"changes": map[string][]textEdit{d.uri: edits}}
+	}
+	id, _, _, ok := idAt(file, off)
 	if !ok || !schema.ValidID(p.NewName) {
 		return nil
 	}
@@ -230,13 +253,20 @@ func (s *Server) documentHighlight(raw json.RawMessage) any {
 		return nil
 	}
 	idx := newLineIndex(d.text)
-	id, _, _, ok := idAt(file, idx.offset(pos))
-	if !ok {
-		return nil
-	}
 	type highlight struct {
 		Range rng `json:"range"`
 		Kind  int `json:"kind"`
+	}
+	if sn, ok := setupNameAt(file, idx.offset(pos)); ok {
+		out := make([]highlight, 0, 4)
+		for _, r := range setupOccurrences(file, sn.name, sn.scope) {
+			out = append(out, highlight{Range: idx.at(r[0], r[1]), Kind: 1})
+		}
+		return out
+	}
+	id, _, _, ok := idAt(file, idx.offset(pos))
+	if !ok {
+		return nil
 	}
 	out := make([]highlight, 0, 4)
 	for _, r := range idOccurrences(file, id) {

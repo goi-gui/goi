@@ -2389,3 +2389,72 @@ func TestCaretBlinkPaint(t *testing.T) {
 		})
 	}
 }
+
+// TestFocusableProperty: any element can join the Tab order with
+// `focusable: true`, a control can leave it with `focusable: false`, and a
+// press inside a focusable container focuses the container so its children can
+// read `parent.state.focus`.
+func TestFocusableProperty(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+		Column {
+			Button { id: a label: "A" width: 100 height: 40 }
+			Column {
+				id:         group
+				focusable:  true
+				width:      100
+				height:     40
+				Text {
+					id:   hint
+					text: conditional { parent.state.focus: "focused" default: "rest" }
+				}
+			}
+			Button { id: skip label: "Skip" focusable: false width: 100 height: 40 }
+		}
+	}`, 400, 300)
+	a := MustByID[*Button](win, "a")
+	group := MustByID[*Column](win, "group")
+	skip := MustByID[*Button](win, "skip")
+	hint := MustByID[*Text](win, "hint")
+
+	in.key(tree.KeyTab, tree.Mods{})
+	if in.kbd != a.Node() {
+		t.Fatalf("first Tab focused %v, want the button", in.kbd)
+	}
+	in.key(tree.KeyTab, tree.Mods{})
+	if in.kbd != group.Node() {
+		t.Fatalf("second Tab focused %v, want the focusable column", in.kbd)
+	}
+	win.tree.ApplyExpressions()
+	if got := hint.Text.Get(); got != "focused" {
+		t.Fatalf("hint = %q after Tab, want focused", got)
+	}
+	in.key(tree.KeyTab, tree.Mods{})
+	if in.kbd != a.Node() {
+		t.Fatalf("third Tab focused %v, want the order to wrap past focusable: false", in.kbd)
+	}
+	win.tree.ApplyExpressions()
+	if got := hint.Text.Get(); got != "rest" {
+		t.Fatalf("hint = %q after leaving, want rest", got)
+	}
+
+	// A press inside the container focuses it where the hit is not a control.
+	b := absoluteRect(group)
+	in.MouseDown(b.X+5, b.Y+5, 0, false)
+	in.MouseUp(b.X+5, b.Y+5, 0)
+	if in.kbd != group.Node() {
+		t.Fatalf("press focused %v, want the focusable column", in.kbd)
+	}
+	win.tree.ApplyExpressions()
+	if got := hint.Text.Get(); got != "focused" {
+		t.Fatalf("hint = %q after a press, want focused", got)
+	}
+
+	// focusable: false keeps a control out of the Tab order even though it was
+	// keyboard reachable before.
+	bb := absoluteRect(skip)
+	in.MouseDown(bb.X+5, bb.Y+5, 0, false)
+	in.MouseUp(bb.X+5, bb.Y+5, 0)
+	if in.kbd == skip.Node() {
+		t.Fatal("a focusable: false control took focus from a press")
+	}
+}

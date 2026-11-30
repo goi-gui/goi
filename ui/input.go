@@ -1126,7 +1126,7 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		return
 	}
 	i.setFocus(nil)
-	i.setKbd(nil)
+	i.setKbd(focusableAt(hit))
 
 	if hit == nil {
 		return
@@ -1199,7 +1199,11 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		}
 	}
 	if i.clickable(hit, x, y) {
-		i.setKbd(hit)
+		// An explicit `focusable: false` also keeps a press from moving focus;
+		// an unwritten control keeps the click-to-focus it always had.
+		if !hit.Base().PropWritten("focusable") || hit.Base().Focusable() {
+			i.setKbd(hit)
+		}
 		i.pressed = hit
 		hit.Base().SetStatePressed(true)
 		hit.Base().MarkDirty(tree.DirtyPaint)
@@ -3632,7 +3636,8 @@ func (i *interactor) setFocus(c *tree.Component) {
 
 // focusables returns the nodes Tab can reach, in document order. Hidden
 // subtrees and disabled controls are skipped, which is what makes focus order
-// match what the user can see.
+// match what the user can see. A written `focusable` decides on its own; an
+// unwritten one keeps the keyboard access the control already had.
 func (i *interactor) focusables() []tree.Node {
 	var out []tree.Node
 	var walk func(tree.Node)
@@ -3640,10 +3645,7 @@ func (i *interactor) focusables() []tree.Node {
 		if n == nil || !n.Base().Visible() {
 			return
 		}
-		// Only real controls take focus. A plain node with a click handler is a
-		// hit area or a scrim; ringing a whole app bar on click would be noise.
-		c := comp(n)
-		if c != nil && !c.Disabled.Get() && interactive(n) {
+		if focusable(n) {
 			out = append(out, n)
 		}
 		for _, k := range n.Base().Kids() {
@@ -3654,6 +3656,35 @@ func (i *interactor) focusables() []tree.Node {
 		walk(i.tree.Root)
 	}
 	return out
+}
+
+// focusable reports whether n takes keyboard focus. A design that writes
+// `focusable` decides alone; an unwritten one leaves a control with the focus
+// it already had, and a plain element with none.
+func focusable(n tree.Node) bool {
+	b := n.Base()
+	if c := comp(n); c != nil && c.Disabled.Get() {
+		return false
+	}
+	if b.PropWritten("focusable") {
+		return b.Focusable()
+	}
+	if c := comp(n); c != nil && (interactive(n) || n.Kind() == "TextArea") {
+		return true
+	}
+	return false
+}
+
+// focusableAt finds the nearest element at or above n that takes focus, which
+// is what a press focuses: a label inside a focusable Column focuses the
+// Column, while a control inside it keeps its own focus.
+func focusableAt(n tree.Node) tree.Node {
+	for ; n != nil; n = n.Base().Parent() {
+		if focusable(n) {
+			return n
+		}
+	}
+	return nil
 }
 
 // applyAutoFocus focuses the first visible text field whose design asked for
@@ -3721,17 +3752,18 @@ func (i *interactor) setKbd(n tree.Node) {
 		i.imeSync()
 		return
 	}
-	c := comp(n)
-	if c == nil {
-		return
-	}
-	if isTextField(c) {
+	if c := comp(n); c != nil && isTextField(c) {
 		i.setFocus(c)
 	} else {
+		// A plain focusable element holds the state itself, so a child can read
+		// `parent.state.focus`; a control also mirrors its own focused field.
 		i.setFocus(nil)
-		c.Focused = true
-		c.Base().SetStateFocused(true)
-		c.Base().MarkDirty(tree.DirtyPaint)
+		n.Base().SetStateFocused(true)
+		n.Base().MarkDirty(tree.DirtyPaint)
+		if c := comp(n); c != nil {
+			c.Focused = true
+			c.Base().MarkDirty(tree.DirtyPaint)
+		}
 	}
 	i.imeSync()
 	i.markDirty()

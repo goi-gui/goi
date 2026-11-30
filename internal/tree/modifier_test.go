@@ -504,3 +504,116 @@ Window {
 		t.Fatalf("conditional state hover = %08x", got)
 	}
 }
+
+// TestStateRefReadsTheTargetState reads the state a modifier key would match
+// from a child, which is what lets a container drive its own hover or focus
+// look without a bridge variable.
+func TestStateRefReadsTheTargetState(t *testing.T) {
+	tr := buildModifier(t, `Window {
+		Column {
+			id: card
+			Column {
+				id:      inner
+				visible: parent.state.hover
+				Text {
+					id:   badge
+					text: conditional { parent.parent.state.pressed: "pressed" parent.parent.state.focus: "focused" default: "rest" }
+				}
+			}
+		}
+	}`)
+	card, _ := tr.ByID("card")
+	inner, _ := tr.ByID("inner")
+	badge, _ := tr.ByID("badge")
+
+	tr.ApplyExpressions()
+	if inner.Base().Visible() {
+		t.Fatal("a child is visible before its parent is hovered")
+	}
+	if got := badge.(*Text).Text.Get(); got != "rest" {
+		t.Fatalf("badge = %q, want rest", got)
+	}
+
+	card.Base().SetStateHover(true)
+	tr.ApplyExpressions()
+	if !inner.Base().Visible() {
+		t.Fatal("parent.state.hover did not reach the child")
+	}
+
+	card.Base().SetStatePressed(true)
+	tr.ApplyExpressions()
+	if got := badge.(*Text).Text.Get(); got != "pressed" {
+		t.Fatalf("badge = %q, want pressed", got)
+	}
+
+	card.Base().SetStatePressed(false)
+	card.Base().SetStateFocused(true)
+	tr.ApplyExpressions()
+	if got := badge.(*Text).Text.Get(); got != "focused" {
+		t.Fatalf("badge = %q, want focused", got)
+	}
+
+	// An element id reads the same state as `parent`.
+	tr2 := buildModifier(t, `Window {
+		Column {
+			id: card
+			Text { id: label visible: card.state.hover }
+		}
+	}`)
+	c2, _ := tr2.ByID("card")
+	l2, _ := tr2.ByID("label")
+	tr2.ApplyExpressions()
+	if l2.Base().Visible() {
+		t.Fatal("card.state.hover is true before the card is hovered")
+	}
+	c2.Base().SetStateHover(true)
+	tr2.ApplyExpressions()
+	if !l2.Base().Visible() {
+		t.Fatal("card.state.hover did not reach the label")
+	}
+
+	// An if block condition reads the same state as a property.
+	tr3 := buildModifier(t, `Window {
+		Column {
+			id: card
+			if card.state.hover {
+				Text { id: shown text: "yes" }
+			}
+		}
+	}`)
+	c3, _ := tr3.ByID("card")
+	shown, _ := tr3.ByID("shown")
+	tr3.ApplyExpressions()
+	if shown.Base().Visible() {
+		t.Fatal("the if arm shows before the container is hovered")
+	}
+	c3.Base().SetStateHover(true)
+	tr3.ApplyExpressions()
+	if !shown.Base().Visible() {
+		t.Fatal("an if condition did not read card.state.hover")
+	}
+}
+
+// TestListWithLoopVariable: a string in a list may read a loop variable, so the
+// list is evaluated per frame instead of written once.
+func TestListWithLoopVariable(t *testing.T) {
+	tr := buildModifier(t, `bridge { labels []string }
+Window {
+	Column {
+		for _, label := range bridge.labels {
+			BarChart { categories: [label, "rest"] }
+		}
+	}
+}`)
+	tr.SetData("labels", []string{"Jan"})
+	tr.ApplyExpressions()
+	var got []string
+	for _, n := range tr.All() {
+		if c, ok := n.(*BarChart); ok {
+			got = c.Categories.Get()
+		}
+	}
+	if len(got) != 2 || got[0] != "Jan" || got[1] != "rest" {
+		t.Fatalf("categories = %v, want [Jan rest]", got)
+	}
+}

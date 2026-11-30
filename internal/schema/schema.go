@@ -335,6 +335,10 @@ var common = []Prop{
 	// ripple asks for press feedback on any element. Unwritten keeps the host's
 	// default: a component that paints one keeps it, a plain element has none.
 	{Name: "ripple", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},
+	// focusable makes any element reachable with Tab, like HTML's tabIndex.
+	// Unwritten follows the host: a control keeps the keyboard access it already
+	// had, and a plain element takes none.
+	{Name: "focusable", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},
 	{Name: "flex", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0, Common: true},
 	{Name: "alignSelf", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "", Common: true},
 	{Name: "scroll", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},

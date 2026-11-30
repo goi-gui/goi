@@ -359,7 +359,7 @@ func TypeOf(name string) PropType {
 		"disablePan", "disableZoom", "reverseTileColors":
 		return Bool
 	case "value", "end", "center", "min", "max", "step", "spacing", "gap", "size", "hourFormat", "separatorSize",
-		"rowHeight", "headerHeight", "sortColumn", "selectedRow",
+		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink",
 		"innerRadius", "startAngle", "thickness", "zoom",
 		"barRadius", "barGap", "barBorderThickness", "fontSize", "scrollback",
 		"leadingIconSize", "trailingIconSize", "iconSize", "iconWidth", "iconHeight",

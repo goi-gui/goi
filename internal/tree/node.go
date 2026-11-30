@@ -173,6 +173,10 @@ type NodeBase struct {
 	// ripple is the design's word on press feedback; unset follows the host: a
 	// component that paints a ripple keeps it, a plain element has none.
 	ripple Prop[bool]
+	// focusable makes any element reachable with Tab and clickable into focus,
+	// like HTML's tabIndex. Unwritten follows the host: a control keeps the
+	// keyboard access it already had, and a plain element takes none.
+	focusable Prop[bool]
 	// RippleOn, Ripple, RippleX and RippleY are the live press ripple: On marks
 	// it running, 0..1 is how far it has expanded, and X/Y are its origin in
 	// window coordinates. Input owns them; paint only reads them.
@@ -280,6 +284,12 @@ func (b *NodeBase) StateFocused() bool { return b.stateFocused }
 
 // SetStateFocused records the focus state for a state modifier.
 func (b *NodeBase) SetStateFocused(v bool) { b.stateFocused = v }
+
+// Focusable reports the design's focusable property.
+func (b *NodeBase) Focusable() bool { return b.focusable.Get() }
+
+// SetFocusable adds or removes the node from the Tab order at run time.
+func (b *NodeBase) SetFocusable(v bool) { b.focusable.Set(v) }
 
 // ID returns the id declared in the .goi file, or "".
 func (b *NodeBase) ID() string { return b.id }

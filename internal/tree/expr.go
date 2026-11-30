@@ -70,6 +70,32 @@ func (b *NodeBase) isLoopVar(v syntax.Value) bool {
 	return false
 }
 
+// listUsesVariable reports whether a list literal holds a setup value or loop
+// variable, so it has to be evaluated every frame instead of written once.
+func (b *NodeBase) listUsesVariable(v syntax.Value, src, scope string) bool {
+	list, ok := v.(*syntax.List)
+	if !ok {
+		return false
+	}
+	for _, item := range list.Items {
+		if id, ok := item.(*syntax.Ident); ok {
+			if b.tree != nil {
+				if _, ok := b.tree.setupValue(src, scope, id.Val); ok {
+					return true
+				}
+			}
+			if b.isLoopVar(id) {
+				return true
+			}
+			continue
+		}
+		if b.listUsesVariable(item, src, scope) {
+			return true
+		}
+	}
+	return false
+}
+
 // isColorRef reports whether a value names a colour role, which a list item
 // keeps as a role rather than evaluating to a value.
 func isColorRef(v syntax.Value) bool {
@@ -87,11 +113,15 @@ func (b *NodeBase) applyValue(name string, v syntax.Value) bool {
 // applyValueFrom is applyValue for a value written in src and instance scope.
 func (b *NodeBase) applyValueFrom(name string, v syntax.Value, src, scope string) bool {
 	// A bare name that a setup block declared is a value, not an enum or a
-	// string literal, so it has to be re-read with the other expressions.
+	// string literal, so it has to be re-read with the other expressions. A
+	// list with such an item follows the same rule.
 	if id, ok := v.(*syntax.Ident); ok && b.tree != nil {
 		if _, ok := b.tree.setupValue(src, scope, id.Val); ok {
 			return b.setExprFrom(name, v, src, scope)
 		}
+	}
+	if b.listUsesVariable(v, src, scope) {
+		return b.setExprFrom(name, v, src, scope)
 	}
 	// A colour reference is a literal for the cell, though it reads like a
 	// reference: the resolver keeps it as a role and rewrites it per theme.
@@ -1328,6 +1358,9 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 	}
 	// A node reference reads one property after any `parent` steps:
 	// `card.width`, `parent.width`, `parent.parent.width`, `card.parent.width`.
+	if v, ok := c.stateRef(r); ok {
+		return v, true
+	}
 	b, prop, ok := c.nodeRef(r)
 	if !ok {
 		return nil, false
@@ -1351,6 +1384,45 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 		return c.evalSpec(b, &spec, 0)
 	}
 	return b.PropValue(prop)
+}
+
+// stateRef resolves `parent.state.hover` or `card.state.focus`: the value of a
+// state modifier key on the element the base names.
+func (c *evalCtx) stateRef(r *syntax.Ref) (bool, bool) {
+	steps := make([]string, 0, len(r.Path)+2)
+	steps = append(steps, r.ID, r.Prop)
+	steps = append(steps, r.Path...)
+	if len(steps) < 3 || steps[len(steps)-2] != "state" {
+		return false, false
+	}
+	key := steps[len(steps)-1]
+	if !schema.StateValueName(key) {
+		return false, false
+	}
+	base := steps[:len(steps)-2]
+	var b *NodeBase
+	if r.ID == "parent" {
+		if c.node == nil {
+			return false, false
+		}
+		b = c.node.parent
+	} else {
+		n, ok := c.tree.ByID(r.ID)
+		if !ok {
+			return false, false
+		}
+		b = n.Base()
+	}
+	for _, step := range base[1:] {
+		if step != "parent" || b == nil {
+			return false, false
+		}
+		b = b.parent
+	}
+	if b == nil {
+		return false, false
+	}
+	return b.stateOn(key), true
 }
 
 // nodeRef resolves a reference that reads a node property and follows the

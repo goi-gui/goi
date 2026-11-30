@@ -781,6 +781,16 @@ func enclosingRefPath(before []byte) ([]string, string) {
 // nestedRefItems completes a field of a shape value: `bridge.device.` offers the
 // fields Device declares, and a second dot walks one field further.
 func nestedRefItems(file *syntax.File, src []byte, off int, path []string) []completionResult {
+	// `parent.state.` or `card.state.` lists the state keys a value can read.
+	if len(path) >= 2 && path[len(path)-1] == "state" &&
+		path[0] != "bridge" && path[0] != "data" && path[0] != "props" {
+		for _, step := range path[1 : len(path)-1] {
+			if step != "parent" {
+				return nil
+			}
+		}
+		return stateValueItems()
+	}
 	if path[0] == "parent" {
 		// `parent.parent.` walks that many elements up from the one at the
 		// cursor; only a parent step can stand before the property.
@@ -1001,6 +1011,27 @@ func elementMemberItems(kind, ref string, canScroll bool) []completionResult {
 				Documentation: &doc{Kind: "markdown", Value: nodeMethodDoc(m)},
 			})
 		}
+	}
+	out = append(out, completionResult{
+		Label:         "state",
+		Kind:          kindProperty,
+		Detail:        ref + ".state.hover · bool",
+		Documentation: &doc{Kind: "markdown", Value: stateNamespaceDoc},
+	})
+	return out
+}
+
+// stateValueItems lists the state keys a value can read, without `default`,
+// which is a modifier fallback rather than a state.
+func stateValueItems() []completionResult {
+	out := make([]completionResult, 0, len(schema.StateNames))
+	for _, name := range schema.StateValueNames() {
+		out = append(out, completionResult{
+			Label:         name,
+			Kind:          kindEnumMember,
+			Detail:        "state." + name + " · bool",
+			Documentation: &doc{Kind: "markdown", Value: stateKeyDoc(name)},
+		})
 	}
 	return out
 }
@@ -1824,6 +1855,13 @@ func (s *Server) hover(raw json.RawMessage) any {
 			"range":    idx.at(start, end),
 		}
 	}
+	// A setup name explains its declaration, from the design or the setup body.
+	if sn, ok := setupNameAt(file, off); ok {
+		return map[string]any{
+			"contents": doc{Kind: "markdown", Value: setupDoc(file, sn.name, sn.scope)},
+			"range":    idx.at(sn.decl, sn.decl+len(sn.name)),
+		}
+	}
 	if start, end, el := elementNameAt(file, off); el != nil {
 		if strings.HasPrefix(el.Name, "$") {
 			value := slotDoc
@@ -1874,6 +1912,17 @@ func (s *Server) hover(raw json.RawMessage) any {
 	// A reference reads another element by id: `abc.width` explains either the
 	// element it names or the property it reads.
 	if r := refAt(file, off); r != nil {
+		if key, seg, ok := stateRefAt(r, off); ok && seg >= len(r.Path) {
+			start, end := refSegmentRange(r, seg)
+			value := stateNamespaceDoc
+			if seg > len(r.Path) {
+				value = stateKeyDoc(key)
+			}
+			return map[string]any{
+				"contents": doc{Kind: "markdown", Value: value},
+				"range":    idx.at(start, end),
+			}
+		}
 		propStart := int(r.At) + len(r.ID) + 1
 		// A loop variable and the field it reads explain themselves.
 		if doc, ok := loopRefDoc(file, d.text, off, r); ok {
@@ -1963,12 +2012,17 @@ func (s *Server) hover(raw json.RawMessage) any {
 		return nil
 	}
 	// A value in an enum, icon or colour position explains itself.
-	if start, end, prop, value := valueAt(file, off); value != "" {
+	if start, end, prop, value, bare := valueAt(file, off); value != "" {
 		summary := fmt.Sprintf("`%s` for `%s`", value, prop.Name)
-		if isIconProp(prop.Name) {
+		if bare && prop.Type == schema.TypeString && !schema.BareStringProp(prop.Name) {
+			if _, ok := loopVarDeclAt(file, start, value); ok {
+				summary = "**" + value + "** — loop variable"
+			} else {
+				summary = fmt.Sprintf("`%s` is not a variable; a string value needs quotes, as \"%s\"", value, value)
+			}
+		} else if isIconProp(prop.Name) {
 			summary = "Material Symbols icon `" + value + "`"
-		}
-		if prop.Type == schema.TypeColor {
+		} else if prop.Type == schema.TypeColor {
 			summary = colourDoc(value)
 		}
 		return map[string]any{
@@ -1977,6 +2031,55 @@ func (s *Server) hover(raw json.RawMessage) any {
 		}
 	}
 	return nil
+}
+
+// stateRefAt reports whether r reads an element state, `parent.state.hover`,
+// and which segment off sits on: the `state` word is len(r.Path), the key
+// len(r.Path)+1.
+func stateRefAt(r *syntax.Ref, off int) (string, int, bool) {
+	steps := make([]string, 0, len(r.Path)+2)
+	steps = append(steps, r.ID, r.Prop)
+	steps = append(steps, r.Path...)
+	if len(steps) < 3 || steps[len(steps)-2] != "state" {
+		return "", 0, false
+	}
+	seg := refSegment(r, off)
+	if seg < 0 || seg >= len(steps) {
+		return "", 0, false
+	}
+	return steps[len(steps)-1], seg, true
+}
+
+// stateNamespaceDoc explains the `state` word in a reference.
+const stateNamespaceDoc = "**state**\n\nThe interaction state of the element before it: `hover`, " +
+	"`pressed`, `focus`, `disabled`, `checked`, `selected`, `expanded`, and their opposites. " +
+	"It is a bool, the same one a `state { … }` modifier matches."
+
+// stateKeyDoc explains one state key read as a value.
+func stateKeyDoc(name string) string {
+	switch name {
+	case "hover":
+		return "**state.hover**\n\nTrue while the pointer is over the element or one of its children."
+	case "active", "pressed":
+		return "**state." + name + "**\n\nTrue while a pointer press is held on the element."
+	case "focus":
+		return "**state.focus**\n\nTrue while the element holds keyboard focus."
+	case "disabled":
+		return "**state.disabled**\n\nThe component's `disabled` property."
+	case "enabled":
+		return "**state.enabled**\n\nTrue unless the component is disabled."
+	case "checked":
+		return "**state.checked**\n\nThe component's `checked` property."
+	case "unchecked":
+		return "**state.unchecked**\n\nTrue unless the component is checked."
+	case "selected":
+		return "**state.selected**\n\nThe component's `selected` property."
+	case "expanded":
+		return "**state.expanded**\n\nThe component's `expanded` property."
+	case "collapsed":
+		return "**state.collapsed**\n\nTrue unless the component is expanded."
+	}
+	return "**state." + name + "**"
 }
 
 // colourDoc explains a colour value: a scheme role follows the theme, a custom
@@ -2321,10 +2424,22 @@ func (s *Server) definition(raw json.RawMessage) any {
 			return []location{{URI: d.uri, Range: idx.at(int(sh.NameAt), int(sh.NameAt)+len(sh.Name))}}
 		}
 	}
-	// A setup function call jumps to its declaration in the setup block.
-	if call := setupCallAt(file, off); call != nil {
-		if at, ok := setupFuncAt(file, call.Name); ok {
-			return []location{{URI: d.uri, Range: idx.at(at, at+len(call.Name))}}
+	// A bare setup value or function used as a value jumps to its declaration.
+	// A loop variable shadows a setup name, so it wins when it is in scope.
+	if id := identAt(file, off); id != nil {
+		if at, ok := loopVarDeclAt(file, off, id.Val); ok {
+			return []location{{URI: d.uri, Range: idx.at(at, at+len(id.Val))}}
+		}
+	}
+	// A setup name jumps to its declaration: a call, a bare value, or a
+	// `setup.` call, in the block that owns the element.
+	if sn, ok := setupNameAt(file, off); ok {
+		return []location{{URI: d.uri, Range: idx.at(sn.decl, sn.decl+len(sn.name))}}
+	}
+	// A state read has no declaration to jump to; its base is the element.
+	if r := refAt(file, off); r != nil {
+		if _, seg, ok := stateRefAt(r, off); ok && seg >= len(r.Path) {
+			return nil
 		}
 	}
 	// A reference jumps to the declaration each of its parts names: the
@@ -2853,23 +2968,25 @@ func propertyAt(file *syntax.File, off int) (int, int, *syntax.Element, *schema.
 }
 
 // valueAt returns the identifier value under off.
-func valueAt(file *syntax.File, off int) (int, int, *schema.Prop, string) {
+func valueAt(file *syntax.File, off int) (int, int, *schema.Prop, string, bool) {
 	el := elementAt(file, off)
 	if el == nil {
-		return 0, 0, nil, ""
+		return 0, 0, nil, "", false
 	}
 	elDef, ok := schema.Lookup(el.Name)
 	if !ok {
-		return 0, 0, nil, ""
+		return 0, 0, nil, "", false
 	}
 	for _, p := range el.Props() {
 		// A bare word (a role) and a quoted string (a CSS colour, a gradient)
 		// are both values a reader points at.
 		var start, end int
 		var val string
+		bare := false
 		switch v := p.Value.(type) {
 		case *syntax.Ident:
 			start, end, val = int(v.At), int(v.At)+len(v.Val), v.Val
+			bare = true
 		case *syntax.String:
 			// The lexer records the opening quote, so the value starts after it.
 			start, end, val = int(v.At), int(v.At)+len(v.Val)+2, v.Val
@@ -2880,10 +2997,10 @@ func valueAt(file *syntax.File, off int) (int, int, *schema.Prop, string) {
 			continue
 		}
 		if pd := elDef.Prop(p.Name); pd != nil {
-			return start, end, pd, val
+			return start, end, pd, val, bare
 		}
 	}
-	return 0, 0, nil, ""
+	return 0, 0, nil, "", false
 }
 
 // idElement pairs a declared id with the kind of element that carries it,
@@ -3037,6 +3154,21 @@ func refAt(file *syntax.File, off int) *syntax.Ref {
 	return found
 }
 
+// identAt finds the bare identifier under off: a setup value or function
+// written as a property value, a condition or a modifier entry.
+func identAt(file *syntax.File, off int) *syntax.Ident {
+	var found *syntax.Ident
+	walkFileValues(file, func(v syntax.Value) {
+		if found != nil {
+			return
+		}
+		if x, ok := v.(*syntax.Ident); ok && off >= int(x.At) && off <= int(x.At)+len(x.Val) {
+			found = x
+		}
+	})
+	return found
+}
+
 // setupCallAt returns the call whose bare function name contains off, which is
 // a call into a setup block rather than a bridge handler or an element method.
 func setupCallAt(file *syntax.File, off int) *syntax.Call {
@@ -3175,7 +3307,7 @@ func setupDefinitionAt(file *syntax.File, st syntax.Setup, off int) (int, int, b
 			return int(st.Body) + at, len(ident.Name), true
 		}
 	}
-	if at, ok := setupFuncAt(file, ident.Name); ok {
+	if at, ok := setupDeclAt(file, ident.Name); ok {
 		return at, len(ident.Name), true
 	}
 	return 0, 0, false
@@ -3280,27 +3412,256 @@ func loopVarDeclAt(file *syntax.File, off int, name string) (int, bool) {
 	return at, found
 }
 
-// setupFuncAt returns the file offset of a setup function's declaration name.
-func setupFuncAt(file *syntax.File, name string) (int, bool) {
-	const prefix = "package setup\n"
+// setupDeclAt returns the file offset of a setup declaration's name: a
+// function, variable, constant or type the setup blocks declare.
+func setupDeclAt(file *syntax.File, name string) (int, bool) {
 	for _, st := range file.Setups {
-		fset := token.NewFileSet()
-		pf, err := parser.ParseFile(fset, "_.go", prefix+st.Code, parser.SkipObjectResolution)
-		if err != nil {
-			continue
-		}
-		for _, d := range pf.Decls {
-			fn, ok := d.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || fn.Name.Name != name {
-				continue
-			}
-			off := fset.Position(fn.Name.Pos()).Offset - len(prefix)
-			if off >= 0 && off <= len(st.Code) {
-				return int(st.Body) + off, true
-			}
+		if at, ok := setupDeclIn(st, name); ok {
+			return at, true
 		}
 	}
 	return 0, false
+}
+
+// setupDeclIn returns the file offset of name in one setup body, when the body
+// declares it at the top level.
+func setupDeclIn(st syntax.Setup, name string) (int, bool) {
+	const prefix = "package setup\n"
+	// Blank the imports first, so a setup block that imports a package still
+	// parses at its original offsets.
+	body, _ := gosetup.PrepareImports(st.Code)
+	fset := token.NewFileSet()
+	pf, err := parser.ParseFile(fset, "_.go", prefix+body, parser.SkipObjectResolution)
+	if err != nil {
+		return 0, false
+	}
+	var at token.Pos
+	for _, d := range pf.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil && d.Name.Name == name {
+				at = d.Name.Pos()
+			}
+		case *ast.GenDecl:
+			for _, sp := range d.Specs {
+				switch sp := sp.(type) {
+				case *ast.ValueSpec:
+					for _, id := range sp.Names {
+						if id.Name == name {
+							at = id.Pos()
+						}
+					}
+				case *ast.TypeSpec:
+					if sp.Name.Name == name {
+						at = sp.Name.Pos()
+					}
+				}
+			}
+		}
+	}
+	if !at.IsValid() {
+		return 0, false
+	}
+	off := fset.Position(at).Offset - len(prefix)
+	if off < 0 || off > len(st.Code) {
+		return 0, false
+	}
+	return int(st.Body) + off, true
+}
+
+// setupDeclInScope finds a declaration only in the setup block the element at
+// scope belongs to, so two fragments with the same setup name never mix.
+func setupDeclInScope(file *syntax.File, name, scope string) (int, bool) {
+	for _, st := range file.Setups {
+		if st.Src != scope {
+			continue
+		}
+		if at, ok := setupDeclIn(st, name); ok {
+			return at, true
+		}
+	}
+	return 0, false
+}
+
+// setupName is the setup declaration a design name or a setup-body Go name
+// refers to. start and end are the occurrence under the cursor, decl the name
+// in the declaration.
+type setupName struct {
+	name       string
+	scope      string
+	decl       int
+	start, end int
+}
+
+// setupNameAt resolves the setup declaration under off, from a design value (a
+// bare name, a call or a `setup.` call) or from a name inside a setup body.
+func setupNameAt(file *syntax.File, off int) (setupName, bool) {
+	if st, ok := setupAt(file, off); ok {
+		fset, pf, ok := parseSetup(st)
+		if !ok {
+			return setupName{}, false
+		}
+		const prefixLen = len("package setup\n")
+		var id *ast.Ident
+		ast.Inspect(pf, func(n ast.Node) bool {
+			x, ok := n.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			start := int(st.Body) + fset.Position(x.Pos()).Offset - prefixLen
+			if off >= start && off <= start+len(x.Name) {
+				id = x
+			}
+			return true
+		})
+		if id == nil || id.Obj == nil {
+			return setupName{}, false
+		}
+		decl := int(st.Body) + fset.Position(id.Obj.Pos()).Offset - prefixLen
+		// A local that shadows a setup name belongs to Go, not the design.
+		if top, ok := setupDeclIn(st, id.Name); !ok || top != decl {
+			return setupName{}, false
+		}
+		start := int(st.Body) + fset.Position(id.Pos()).Offset - prefixLen
+		return setupName{name: id.Name, scope: st.Src, decl: decl, start: start, end: start + len(id.Name)}, true
+	}
+
+	scope := ""
+	if el := elementAt(file, off); el != nil {
+		scope = el.Src
+	}
+	if call := setupCallAt(file, off); call != nil {
+		if at, ok := setupDeclInScope(file, call.Name, scope); ok {
+			return setupName{name: call.Name, scope: scope, decl: at,
+				start: int(call.At), end: int(call.At) + len(call.Name)}, true
+		}
+		return setupName{}, false
+	}
+	if r := refAt(file, off); r != nil && r.ID == "setup" {
+		start := int(r.At) + len("setup.")
+		if off < start || off > start+len(r.Prop) {
+			return setupName{}, false
+		}
+		if at, ok := setupDeclInScope(file, r.Prop, scope); ok {
+			return setupName{name: r.Prop, scope: scope, decl: at, start: start, end: start + len(r.Prop)}, true
+		}
+		return setupName{}, false
+	}
+	if id := identAt(file, off); id != nil {
+		if _, shadowed := loopVarDeclAt(file, off, id.Val); shadowed {
+			return setupName{}, false
+		}
+		if at, ok := setupDeclInScope(file, id.Val, scope); ok {
+			return setupName{name: id.Val, scope: scope, decl: at,
+				start: int(id.At), end: int(id.At) + len(id.Val)}, true
+		}
+	}
+	return setupName{}, false
+}
+
+// parseSetup parses one setup body with Go's object resolution, so an
+// identifier's Obj links it to the declaration that introduced it.
+func parseSetup(st syntax.Setup) (*token.FileSet, *ast.File, bool) {
+	const prefix = "package setup\n"
+	body, _ := gosetup.PrepareImports(st.Code)
+	fset := token.NewFileSet()
+	pf, err := parser.ParseFile(fset, "_.go", prefix+body, 0)
+	if err != nil || pf == nil {
+		return nil, nil, false
+	}
+	return fset, pf, true
+}
+
+// setupOccurrences lists every place the setup name appears: the design's bare
+// values and calls, and the Go identifiers that resolve to the declaration.
+func setupOccurrences(file *syntax.File, name, scope string) [][2]int {
+	var out [][2]int
+	walkFileValues(file, func(v syntax.Value) {
+		pos := -1
+		switch x := v.(type) {
+		case *syntax.Ident:
+			if x.Val == name {
+				pos = int(x.At)
+			}
+		case *syntax.Call:
+			switch {
+			case x.Name == name:
+				pos = int(x.At)
+			case x.Callee != nil && x.Callee.ID == "setup" && x.Callee.Prop == name:
+				pos = int(x.Callee.At) + len("setup.")
+			}
+		}
+		if pos < 0 {
+			return
+		}
+		if el := elementAt(file, pos); el == nil || el.Src != scope {
+			return
+		}
+		if _, shadowed := loopVarDeclAt(file, pos, name); shadowed {
+			return
+		}
+		out = append(out, [2]int{pos, pos + len(name)})
+	})
+	const prefixLen = len("package setup\n")
+	for _, st := range file.Setups {
+		if st.Src != scope {
+			continue
+		}
+		decl, ok := setupDeclIn(st, name)
+		if !ok {
+			continue
+		}
+		fset, pf, ok := parseSetup(st)
+		if !ok {
+			continue
+		}
+		var declIdent *ast.Ident
+		ast.Inspect(pf, func(n ast.Node) bool {
+			id, ok := n.(*ast.Ident)
+			if !ok || id.Obj == nil {
+				return true
+			}
+			if int(st.Body)+fset.Position(id.Pos()).Offset-prefixLen == decl {
+				declIdent = id
+			}
+			return true
+		})
+		if declIdent == nil || declIdent.Obj == nil {
+			continue
+		}
+		ast.Inspect(pf, func(n ast.Node) bool {
+			id, ok := n.(*ast.Ident)
+			if !ok || id.Obj != declIdent.Obj {
+				return true
+			}
+			start := int(st.Body) + fset.Position(id.Pos()).Offset - prefixLen
+			out = append(out, [2]int{start, start + len(id.Name)})
+			return true
+		})
+	}
+	return out
+}
+
+// setupDoc explains a setup declaration: what it is and the Go type the
+// interpreter gives it.
+func setupDoc(file *syntax.File, name, scope string) string {
+	kind, detail := "variable", ""
+	for _, st := range file.Setups {
+		if st.Src != scope {
+			continue
+		}
+		a := gosetup.AnalyzeWithBridge(st.Code, file.Vars, file.Shapes, st.Props)
+		for _, sym := range a.Symbols() {
+			if sym.Name == name {
+				kind, detail = sym.Kind, sym.Detail
+			}
+		}
+	}
+	body := "**" + name + "**\n\nA setup " + setupKindName(kind)
+	if detail != "" {
+		body += ": `" + detail + "`"
+	}
+	return body + "\n\nDeclared in this file's `setup` block."
 }
 
 // loopRefDoc explains `row` or `row.title` when row is a loop variable.

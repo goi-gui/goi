@@ -108,6 +108,10 @@ type validator struct {
 	// row: a slice's index, a map's key, or a scalar element. It is what lets
 	// `bridge.onPick(i)` type-check the way Go does.
 	loopTypes []map[string]*syntax.Type
+	// loopNames holds every loop variable in scope, including one whose type
+	// the checker cannot resolve, so a bare name still reads a variable rather
+	// than the literal word a string property would take.
+	loopNames []map[string]bool
 	// loopDepth is non-zero inside a for body, where continue and break are
 	// legal.
 	loopDepth int
@@ -299,6 +303,17 @@ func (v *validator) lookupLoopType(name string) *syntax.Type {
 		}
 	}
 	return nil
+}
+
+// lookupLoopName reports whether name is a loop variable in scope, even when
+// the checker could not resolve its type.
+func (v *validator) lookupLoopName(name string) bool {
+	for i := len(v.loopNames) - 1; i >= 0; i-- {
+		if v.loopNames[i][name] {
+			return true
+		}
+	}
+	return false
 }
 
 // lookupLoopVar returns the shape a loop variable holds, if it is in scope.
@@ -529,15 +544,21 @@ func (v *validator) walkFor(blk *syntax.Block, parent string) {
 	defer func() {
 		v.scopes = v.scopes[:len(v.scopes)-1]
 		v.loopTypes = v.loopTypes[:len(v.loopTypes)-1]
+		v.loopNames = v.loopNames[:len(v.loopNames)-1]
 	}()
 	v.scopes = append(v.scopes, map[string]*syntax.DataShape{})
 	v.loopTypes = append(v.loopTypes, map[string]*syntax.Type{})
+	v.loopNames = append(v.loopNames, map[string]bool{})
 	top := v.scopes[len(v.scopes)-1]
 	types := v.loopTypes[len(v.loopTypes)-1]
+	names := v.loopNames[len(v.loopNames)-1]
 	for _, lv := range []struct {
 		name string
 		at   syntax.Pos
 	}{{blk.LoopKey(), blk.KeyAt}, {blk.LoopVal(), blk.ValAt}} {
+		if lv.name != "" {
+			names[lv.name] = true
+		}
 		if reservedValueName(lv.name) {
 			v.add(lv.at, lv.at+syntax.Pos(len(lv.name)),
 				fmt.Sprintf("%q is a reserved name; a loop variable cannot shadow it", lv.name), "")
@@ -1138,6 +1159,20 @@ func (v *validator) checkSetupValue(e *syntax.Element, pd *Prop, id *syntax.Iden
 	v.add(at, end, fmt.Sprintf("%s.%s: %s is %s, not %s", e.Name, pd.Name, id.Val, t.String(), typeName(pd.Type)), "")
 }
 
+// bareString reports a bare name in a text position: a name means a setup or
+// loop variable, so text itself needs quotes. It returns true when the value
+// was rejected, and BareStringProp's words (an icon, a scheme) pass silently.
+func (v *validator) bareString(e *syntax.Element, pd *Prop, id *syntax.Ident) bool {
+	if BareStringProp(pd.Name) {
+		return false
+	}
+	at := id.At
+	end := at + syntax.Pos(len(id.Val))
+	v.add(at, end, fmt.Sprintf("%s.%s: %s is not a variable; a string value needs quotes, as \"%s\"",
+		e.Name, pd.Name, id.Val, id.Val), "")
+	return true
+}
+
 // checkLiteral verifies one non-map value against the property type.
 func (v *validator) checkLiteral(e *syntax.Element, pd *Prop, val syntax.Value) {
 	at, end := val.Pos(), val.Pos()+1
@@ -1147,14 +1182,22 @@ func (v *validator) checkLiteral(e *syntax.Element, pd *Prop, val syntax.Value) 
 
 	// A bare name may be a loop variable, and Go says what it holds: an index
 	// for a slice, a key for a map, the element for a scalar list. It is a value
-	// of that type, not the literal word a string property would read.
+	// of that type, not the literal word a string property would read. The same
+	// holds for a setup value when this is an argument rather than a property.
 	if id, ok := val.(*syntax.Ident); ok {
+		if t, exists := v.setupValues[id.Val]; exists {
+			v.checkSetupValue(e, pd, id, t)
+			return
+		}
 		if t := v.lookupLoopType(id.Val); t != nil {
 			if ft, ok := TypeOf(t); ok && !typesFit(ft, pd.Type) {
 				v.add(at, end, fmt.Sprintf("%s.%s: %s is %s, which cannot feed %s",
 					e.Name, pd.Name, id.Val, typeName(ft), typeName(pd.Type)), "")
 			}
 			return
+		}
+		if v.lookupLoopName(id.Val) {
+			return // a loop variable whose type the checker cannot resolve
 		}
 	}
 
@@ -1254,6 +1297,27 @@ func (v *validator) checkLiteral(e *syntax.Element, pd *Prop, val syntax.Value) 
 			return
 		}
 		for _, item := range list.Items {
+			// A string item follows the same rule as a string property: a bare
+			// name is a setup or loop variable, never the text itself.
+			if id, ok := item.(*syntax.Ident); ok && pd.Elem == TypeString {
+				if t, exists := v.setupValues[id.Val]; exists {
+					v.checkSetupValue(e, &Prop{Name: pd.Name, Type: TypeString}, id, t)
+					continue
+				}
+				if t := v.lookupLoopType(id.Val); t != nil {
+					if ft, known := TypeOf(t); known && !typesFit(ft, TypeString) {
+						v.add(id.At, id.At+syntax.Pos(len(id.Val)),
+							fmt.Sprintf("%s: %s is %s, which cannot feed a string list",
+								pd.Name, id.Val, typeName(ft)), "")
+					}
+					continue
+				}
+				if v.lookupLoopName(id.Val) {
+					continue
+				}
+				v.bareString(e, pd, id)
+				continue
+			}
 			// An expression is only typed when it runs, so the checker leaves
 			// it alone. A colour role is known now, which is why the one thing
 			// it can still get wrong is asking a number list for a colour.
@@ -1273,8 +1337,11 @@ func (v *validator) checkLiteral(e *syntax.Element, pd *Prop, val syntax.Value) 
 		}
 		return
 	case TypeScalar:
-		switch val.(type) {
-		case *syntax.String, *syntax.Ident, *syntax.Number, *syntax.Bool:
+		switch x := val.(type) {
+		case *syntax.String, *syntax.Number, *syntax.Bool:
+			return
+		case *syntax.Ident:
+			v.bareString(e, pd, x)
 			return
 		}
 		fail("a string, number or bool")
@@ -1310,17 +1377,20 @@ func (v *validator) checkLiteral(e *syntax.Element, pd *Prop, val syntax.Value) 
 		v.elems[txt] = e
 
 	case TypeString:
-		switch val.(type) {
-		case *syntax.String, *syntax.Ident, *syntax.Call:
-			// An Ident is allowed so `text: hello` reads naturally; the schema
-			// documents string properties as accepting bare words.
-			if pd.Name == "decoration" {
-				if txt, ok := literalText(val); ok {
-					v.checkDecoration(e, pd, txt, at, end)
-				}
+		switch x := val.(type) {
+		case *syntax.String, *syntax.Call:
+		case *syntax.Ident:
+			if v.bareString(e, pd, x) {
+				return
 			}
 		default:
 			fail("a string")
+			return
+		}
+		if pd.Name == "decoration" {
+			if txt, ok := literalText(val); ok {
+				v.checkDecoration(e, pd, txt, at, end)
+			}
 		}
 
 	case TypeNumber:
@@ -2049,15 +2119,21 @@ func (v *validator) walkForRefs(blk *syntax.Block) {
 	defer func() {
 		v.scopes = v.scopes[:len(v.scopes)-1]
 		v.loopTypes = v.loopTypes[:len(v.loopTypes)-1]
+		v.loopNames = v.loopNames[:len(v.loopNames)-1]
 	}()
 	v.scopes = append(v.scopes, map[string]*syntax.DataShape{})
 	v.loopTypes = append(v.loopTypes, map[string]*syntax.Type{})
+	v.loopNames = append(v.loopNames, map[string]bool{})
 	top := v.scopes[len(v.scopes)-1]
 	types := v.loopTypes[len(v.loopTypes)-1]
+	names := v.loopNames[len(v.loopNames)-1]
 	for _, lv := range []struct {
 		name string
 		at   syntax.Pos
 	}{{blk.LoopKey(), blk.KeyAt}, {blk.LoopVal(), blk.ValAt}} {
+		if lv.name != "" {
+			names[lv.name] = true
+		}
 		if reservedValueName(lv.name) {
 			v.add(lv.at, lv.at+syntax.Pos(len(lv.name)),
 				fmt.Sprintf("%q is a reserved name; a loop variable cannot shadow it", lv.name), "")
@@ -2135,6 +2211,21 @@ func (v *validator) checkRefs(e *syntax.Element, pd *Prop, val syntax.Value) {
 		// A colour reference is checked by checkLiteral, which knows the two
 		// namespaces; it is not an element id.
 		if pd.Type == TypeColor && (x.ID == "theme" || x.ID == "customColor") {
+			return
+		}
+		if target, key, isState, ok := v.stateRef(e, pd, x, at, end); isState {
+			if !ok {
+				return
+			}
+			switch {
+			case !StateValueName(key):
+				v.add(at, end,
+					fmt.Sprintf("%s.%s: %s has no state %q", e.Name, pd.Name, target.Name, key),
+					syntax.Suggest(key, StateValueNames()))
+			case !free && pd.Type != TypeBool:
+				v.add(at, end,
+					fmt.Sprintf("%s.%s: %s.state.%s is a bool, not %s", e.Name, pd.Name, target.Name, key, typeName(pd.Type)), "")
+			}
 			return
 		}
 		if x.ID == "props" {
@@ -2226,6 +2317,46 @@ func (v *validator) refTarget(e *syntax.Element, pd *Prop, x *syntax.Ref, at, en
 		return nil, "", false
 	}
 	return target, prop, true
+}
+
+// stateRef reports whether x reads a state value, `parent.state.hover` or
+// `card.parent.state.focus`: the element whose state it reads and the key. The
+// bools are "this is a state reference" and "it names an element".
+func (v *validator) stateRef(e *syntax.Element, pd *Prop, x *syntax.Ref, at, end syntax.Pos) (*syntax.Element, string, bool, bool) {
+	steps := make([]string, 0, len(x.Path)+2)
+	steps = append(steps, x.ID, x.Prop)
+	steps = append(steps, x.Path...)
+	if len(steps) < 3 || steps[len(steps)-2] != "state" {
+		return nil, "", false, false
+	}
+	base := steps[:len(steps)-2]
+	key := steps[len(steps)-1]
+	var target *syntax.Element
+	up := base
+	if x.ID == "parent" {
+		target = e
+	} else {
+		t, ok := v.elems[x.ID]
+		if !ok {
+			v.add(at, end, fmt.Sprintf("%s.%s references unknown id %q", e.Name, pd.Name, x.ID), "")
+			return nil, "", true, false
+		}
+		target = t
+		up = base[1:]
+	}
+	for _, step := range up {
+		if step != "parent" {
+			v.add(at, end,
+				fmt.Sprintf("%s.%s: only `parent` can stand before `state`, got %q", e.Name, pd.Name, step), "")
+			return nil, "", true, false
+		}
+		target = v.parentOf[target]
+		if target == nil {
+			v.add(at, end, fmt.Sprintf("%s.%s: %s has no parent element", e.Name, pd.Name, x.ID), "")
+			return nil, "", true, false
+		}
+	}
+	return target, key, true, true
 }
 
 // checkPropCall validates an event value inside a fragment: the call names a

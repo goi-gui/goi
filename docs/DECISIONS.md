@@ -3271,3 +3271,25 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   generated call switch only carries declared functions. This also lets such a
   variable be passed as a fragment's handler prop, from either a design value or
   setup.
+
+## Strings, element state and focus
+
+- **A string is text only when quoted; a bare name is a variable or a word.**
+  `text: Kaan` used to read the literal word, so a typo looked like text and a
+  setup variable could not be told from an enum. A bare name in a string
+  property now reads a setup or loop variable and jumps there in the editor;
+  unknown names are a diagnostic that points at the quotes. Properties whose
+  value is a word from a fixed vocabulary keep the bare form: the icon family,
+  `separator`, `language`, `type`, `theme` and `decoration`. An `id` and a
+  colour name are identifiers too. String list items follow the same rule.
+- **`parent.state.hover` reads an element's interaction state as a bool.** The
+  keys are the state modifier's, except `default`, which is a fallback label
+  rather than a state. The read works wherever a bool does, and `parent` means
+  the same as it does for a property. Conditional and `if` conditions now carry
+  the owning element, so a condition can read `parent.state.focus` too.
+- **`focusable` is a common property, not a component property.** Any element
+  can join the Tab order, which is what a `Column` needs to own a group-focus
+  look. A written value decides alone; an unwritten one leaves a control with
+  the keyboard access it already had, so existing designs keep their Tab order.
+  A press inside a focusable element focuses it, and a plain element now carries
+  the focus state itself, so `parent.state.focus` works below a container.

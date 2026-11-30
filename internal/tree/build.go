@@ -594,6 +594,7 @@ func newNodeBase() NodeBase {
 		scrollbarWidth:    newProp(nil, "scrollbarWidth", DirtyPaint, ScrollbarThickness),
 		scrollbarColor:    newProp(nil, "scrollbarColor", DirtyPaint, uint32(0)),
 		ripple:            newProp(nil, "ripple", DirtyPaint, false),
+		focusable:         newProp(nil, "focusable", DirtyPaint, false),
 		scrollShadow:      newProp(nil, "scrollShadow", DirtyPaint, false),
 		scrollShadowColor: newProp(nil, "scrollShadowColor", DirtyPaint, uint32(0)),
 		scrollSnapType:    newProp(nil, "scrollSnapType", DirtyPaint, "none"),
