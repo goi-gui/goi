@@ -405,3 +405,23 @@ func TestParentExpressions(t *testing.T) {
 		t.Fatalf("half width = %v, want 100", w)
 	}
 }
+
+// TestSizePercentResolvesBothAxes: the size shorthand takes a percentage and
+// follows the parent's width and height, not one shared axis.
+func TestSizePercentResolvesBothAxes(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window {
+		Column {
+			Rectangle { id: half size: 50% }
+		}
+	}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	tr.ids["half"].Base().ResolveSize(400, 300)
+	if w, _ := tr.ids["half"].Base().PropValue("width"); w != 200.0 {
+		t.Fatalf("size width = %v, want 200", w)
+	}
+	if h, _ := tr.ids["half"].Base().PropValue("height"); h != 150.0 {
+		t.Fatalf("size height = %v, want 150", h)
+	}
+}

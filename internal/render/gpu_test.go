@@ -379,3 +379,18 @@ func TestLargeImageGrowsInsteadOfDownscaling(t *testing.T) {
 		t.Fatalf("packed at %dx%d, want the full 1000x200", slot.r.W, slot.r.H)
 	}
 }
+
+// TestBorderAlphaIsSeparateFromWidth: a border colour carries its own opacity,
+// and the width stays in the fourth component the shader reads as .w.
+func TestBorderAlphaIsSeparateFromWidth(t *testing.T) {
+	v := borderVec(0x11223380, 2)
+	if v[3] != 2 {
+		t.Fatalf("border width = %v, want 2", v[3])
+	}
+	if got, want := borderAlpha(0x11223380), float32(0x80)/255; got != want {
+		t.Fatalf("border alpha = %v, want %v", got, want)
+	}
+	if borderAlpha(0) != 0 {
+		t.Fatal("a zero border colour has alpha")
+	}
+}

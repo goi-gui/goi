@@ -1233,7 +1233,7 @@ func (v *validator) checkLiteral(e *syntax.Element, pd *Prop, val syntax.Value) 
 		}
 		if valueHasPercent(val) && !percentAllowed(pd.Name) {
 			v.add(at, at+1,
-				fmt.Sprintf("%s.%s: a percentage is only supported for width, height and opacity", e.Name, pd.Name), "")
+				fmt.Sprintf("%s.%s: a percentage is only supported for width, height, size and opacity", e.Name, pd.Name), "")
 		}
 		return
 	}
@@ -1466,7 +1466,7 @@ func (v *validator) checkNumeric(e *syntax.Element, pd *Prop, val syntax.Value) 
 	case *syntax.Percent:
 		if !percentAllowed(pd.Name) {
 			v.add(x.At, x.At+1,
-				fmt.Sprintf("%s.%s: a percentage is only supported for width, height and opacity", e.Name, pd.Name), "")
+				fmt.Sprintf("%s.%s: a percentage is only supported for width, height, size and opacity", e.Name, pd.Name), "")
 		}
 		return true
 	case *syntax.Ref:
@@ -1489,7 +1489,7 @@ func (v *validator) checkNumeric(e *syntax.Element, pd *Prop, val syntax.Value) 
 	case *syntax.Binary, *syntax.Unary, *syntax.Ternary:
 		if valueHasPercent(val) && !percentAllowed(pd.Name) {
 			v.add(val.Pos(), val.Pos()+1,
-				fmt.Sprintf("%s.%s: a percentage is only supported for width, height and opacity", e.Name, pd.Name), "")
+				fmt.Sprintf("%s.%s: a percentage is only supported for width, height, size and opacity", e.Name, pd.Name), "")
 		}
 		return true
 	}
@@ -1499,7 +1499,7 @@ func (v *validator) checkNumeric(e *syntax.Element, pd *Prop, val syntax.Value) 
 // percentAllowed reports whether a property resolves a percentage. Size uses
 // the parent's space; opacity uses the whole range, so 50% is 0.5.
 func percentAllowed(name string) bool {
-	return name == "width" || name == "height" || name == "opacity"
+	return name == "width" || name == "height" || name == "size" || name == "opacity"
 }
 
 // checkDecoration checks the keywords a `decoration` value combines. `none`

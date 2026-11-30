@@ -677,7 +677,11 @@ func (l *List) paintComponentBox(b *tree.NodeBase, r tree.Rect, clip tree.Rect, 
 	// there is nothing to replace it with: keep it. An explicit 0 draws no
 	// border, and clearing the component's own is the point.
 	hasBorder := b.BorderSet() && (hasColour || maxEdge(be) <= 0)
-	if !hasPaint && !hasRadius && !hasBorder {
+	// A colour without a thickness recolours the outline the component draws
+	// itself, whichever painter emitted it. It must not add a border to a
+	// component that has none.
+	recolor := !b.BorderSet() && b.BorderColorSet()
+	if !hasPaint && !hasRadius && !hasBorder && !recolor {
 		return
 	}
 
@@ -722,6 +726,16 @@ func (l *List) paintComponentBox(b *tree.NodeBase, r tree.Rect, clip tree.Rect, 
 		copy(l.Ops[from+1:], l.Ops[from:])
 		l.Ops[from] = op
 	}
+	if recolor {
+		color := b.BorderColor()
+		for i := from; i < len(l.Ops); i++ {
+			// Only the component's own box outline, not an inner control's
+			// border such as a checkbox square.
+			if op := &l.Ops[i]; op.Kind == Fill && op.BorderThickness > 0 && rectEqual(op.Rect, r) {
+				op.BorderColor = color
+			}
+		}
+	}
 }
 
 // paintComponentBorder draws the design's border above a component's content
@@ -743,6 +757,10 @@ func (l *List) paintComponentBorder(b *tree.NodeBase, r tree.Rect, clip tree.Rec
 			for k := range radii {
 				radii[k] = float64(l.Ops[i].Radius[k])
 			}
+		} else if rad := l.shapeRadius(b, r); rad > 0 {
+			// An outlined button with no fill emits no surface to copy, but its
+			// shape still decides the corner the design border follows.
+			radii = [4]float64{rad, rad, rad, rad}
 		}
 	}
 	if b.UniformBorder() {

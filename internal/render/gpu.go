@@ -364,7 +364,7 @@ fn fs_main(in: VSOut) -> @location(0) vec4f {
 			let inner = 1.0 - smoothstep(-aa, aa, d + bw);
 			let band = abs(d + bw * 0.5) - bw * 0.5;
 			let fa = g.a * inner;
-			let ba = in.border.a * (1.0 - smoothstep(-aa, aa, band)) *
+			let ba = in.misc.y * (1.0 - smoothstep(-aa, aa, band)) *
 				dash_mask(in.local, in.size, bw, in.params.w, aa);
 			let a = fa + ba;
 			if (a <= 0.0) { discard; }
@@ -528,7 +528,7 @@ fn fs_main(in: VSOut) -> @location(0) vec4f {
 		let inner = 1.0 - smoothstep(-aa, aa, d + bw);
 		let band = abs(d + bw * 0.5) - bw * 0.5;
 		let fa = in.color.a * inner;
-		let ba = in.border.a * (1.0 - smoothstep(-aa, aa, band)) *
+		let ba = in.misc.y * (1.0 - smoothstep(-aa, aa, band)) *
 			dash_mask(in.local, in.size, bw, in.params.w, aa);
 		let a = fa + ba;
 		if (a <= 0.0) { discard; }
@@ -1224,7 +1224,7 @@ func (g *GPU) Render(list *paint.List, width, height int) error {
 				// pattern instead of an end angle.
 				params[3] = op.BorderDash
 			}
-			misc := [4]float32{op.Thickness, 0, op.ClipRadius, 0}
+			misc := [4]float32{op.Thickness, borderAlpha(op.BorderColor), op.ClipRadius, 0}
 			if op.Shape == paint.Loading {
 				misc = [4]float32{op.Depth, op.Square, op.ClipRadius, op.Squash}
 			}
@@ -1603,6 +1603,8 @@ func shapeKind(s paint.Shape) float32 {
 }
 
 // borderVec packs a border color and width; a zero width disables the border.
+// The shader reads the width from .w and the alpha from misc.y, which leaves
+// the color free to carry its own opacity.
 func borderVec(c uint32, w float32) [4]float32 {
 	if c == 0 || w <= 0 {
 		return [4]float32{0, 0, 0, 0}
@@ -1610,6 +1612,14 @@ func borderVec(c uint32, w float32) [4]float32 {
 	v := rgba(c)
 	v[3] = w
 	return v
+}
+
+// borderAlpha is the opacity a border color carries, separate from its width.
+func borderAlpha(c uint32) float32 {
+	if c == 0 {
+		return 0
+	}
+	return float32(c&0xFF) / 255
 }
 
 // opScale carries a paint op's scale onto its instance.

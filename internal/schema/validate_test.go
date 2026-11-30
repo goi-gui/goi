@@ -169,7 +169,7 @@ func TestDiagnosticCases(t *testing.T) {
 		{"positioned outside stack", `Window { Column { Positioned { left: 1 } } }`, "direct child of Stack", ""},
 		{"slot outside its component", `Window { Column { $popover { } } }`, "slot of Popover", ""},
 		{"slot with a property", `Window { Popover { $popover { width: 1 } } }`, "takes elements only", ""},
-		{"percent on padding", `Window { padding: 50% }`, "only supported for width, height and opacity", ""},
+		{"percent on padding", `Window { padding: 50% }`, "only supported for width, height, size and opacity", ""},
 		{"unknown ref id", `Window { Text { id: a width: b.width } }`, "unknown id", ""},
 		{"unknown ref prop", `Window { Text { id: a width: a.nope } }`, "has no property", ""},
 		{"ref not a number", `Window { Text { id: a text: "x" } Text { width: a.text } }`, "not number", ""},
@@ -1205,6 +1205,40 @@ Window { Text { text: s } }`, "is a setup function; call it"},
 		}
 		if got := diag.Format("<src>", []byte(tc.src)); !strings.Contains(got, tc.want) {
 			t.Errorf("%s:\n%s", tc.want, got)
+		}
+	}
+}
+
+func TestSizeTakesPercentage(t *testing.T) {
+	if _, diag := validate(t, `Window { Rectangle { size: 50% } }`); !diag.Empty() {
+		t.Fatalf("size percentage rejected: %v", diag.Format("x", []byte(`Window { Rectangle { size: 50% } }`)))
+	}
+}
+
+// TestVariantIsNarrowedPerKind: a variant the painter does not implement is a
+// diagnostic, not a silent fallback to the default look.
+func TestVariantIsNarrowedPerKind(t *testing.T) {
+	good := []string{
+		`Window { Button { variant: outlined } }`,
+		`Window { Divider { variant: vertical } }`,
+		`Window { Code { variant: filled } }`,
+		`Window { FAB { variant: small } }`,
+		`Window { TextField { variant: outlined } }`,
+	}
+	for _, src := range good {
+		if _, diag := validate(t, src); !diag.Empty() {
+			t.Errorf("valid variant rejected: %v\n%s", diag.Format("x", []byte(src)), src)
+		}
+	}
+	bad := []string{
+		`Window { Button { variant: primary } }`,
+		`Window { Divider { variant: outlined } }`,
+		`Window { Code { variant: tonal } }`,
+		`Window { TextField { variant: assist } }`,
+	}
+	for _, src := range bad {
+		if _, diag := validate(t, src); diag.Empty() {
+			t.Errorf("invalid variant accepted: %s", src)
 		}
 	}
 }

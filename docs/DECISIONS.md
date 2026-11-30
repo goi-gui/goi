@@ -3293,3 +3293,41 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   the keyboard access it already had, so existing designs keep their Tab order.
   A press inside a focusable element focuses it, and a plain element now carries
   the focus state itself, so `parent.state.focus` works below a container.
+
+## Drawing fixes
+
+- **A border colour without a thickness recolours a component's own outline.**
+  An outlined Button, Card, Chip or field already draws an outline; requiring
+  `borderThickness` to make `borderColor` work both ignored the colour and, once
+  the thickness was added, replaced the outline with a square one. The design
+  colour now rewrites every outline the component painted, while a thickness
+  still hands the border to the component-border pass. That pass falls back to
+  the component's shape radius when no filled surface exists to copy, so a
+  transparent pill keeps its corners.
+- **Border alpha and border width are separate channels.** The shader used one
+  float for both, so `#00000033` painted as opaque as its width and `black / 20`
+  was lost. The width stays in `border.w`; the alpha rides in `misc.y`, the
+  spare fill field, and the shader multiplies the band by it.
+- **`size` takes a percentage and resolves per axis.** The shorthand writes both
+  width and height, so `50%` follows the parent's width on the horizontal axis
+  and its height on the vertical one. `width`, `height` and `opacity` keep their
+  existing percentage rules.
+- **A leaf component's named slots complete even without generic children.**
+  TextField and SearchBar take `$leading`/`$trailing` but not `$children`; slot
+  completion used to return early for a non-container and offered nothing.
+- **A component's variant names the styles its painter implements.** The
+  validator used one shared union, so `Divider { variant: outlined }` or
+  `Code { variant: tonal }` passed and silently fell back to the default look.
+  `componentdef.EnumValuesFor` now narrows `variant` per kind to the values the
+  docs and painter share; `FAB` keeps `small`/`large` beside its colours because
+  the one property carries both.
+- **SplitButton dims as one control when disabled.** Its painter never read the
+  disabled flag, so a disabled split pair kept the full primary container while a
+  Button went grey. It now uses the same 12% container and 38% onSurface.
+- **A disabled SearchBar drops its elevation and dims both icons.** The
+  container kept the raised surface and the leading/trailing glyphs stayed at
+  full strength while the value dimmed, so it still looked pressable. It now
+  takes the 12% disabled container and the 38% onSurfaceVariant, with no shadow.
+- **Menu rows stretch across the menu.** A short selected row used to highlight
+  only its label width while the menu surface was wider. The menu's default
+  `crossAxisAlign` is `stretch`; a design can still override it.

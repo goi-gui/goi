@@ -690,6 +690,12 @@ var elements = func() []Element {
 			if p := out[i].Prop("shrink"); p != nil {
 				p.Default = 0.7
 			}
+		case "Menu":
+			// An M3 menu row spans the menu; otherwise a selected short row
+			// highlights only its own label width.
+			if p := out[i].Prop("crossAxisAlign"); p != nil {
+				p.Default = "stretch"
+			}
 		case "CarouselItem":
 			if p := out[i].Prop("scrollSnapAlign"); p != nil {
 				p.Default = "start"

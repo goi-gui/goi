@@ -636,19 +636,25 @@ func listVars(file *syntax.File) []string {
 // fragment, and the built-in slots a component declares (a popover's panel).
 func slotItems(file *syntax.File, src []byte, off int) []completionResult {
 	name := enclosingElementName(file, src, off)
+	slots := componentdef.Slots(name)
+	children := true
 	if el, ok := schema.Lookup(name); ok {
-		if !el.Children {
+		children = el.Children
+		if !children && len(slots) == 0 {
 			return nil
 		}
 	}
-	out := []completionResult{{
-		Label:         "$children",
-		Kind:          kindKeyword,
-		Detail:        "slot",
-		Snippet:       "$children",
-		Documentation: &doc{Kind: "markdown", Value: slotDoc},
-	}}
-	for _, slot := range componentdef.Slots(name) {
+	out := make([]completionResult, 0, len(slots)+1)
+	if children {
+		out = append(out, completionResult{
+			Label:         "$children",
+			Kind:          kindKeyword,
+			Detail:        "slot",
+			Snippet:       "$children",
+			Documentation: &doc{Kind: "markdown", Value: slotDoc},
+		})
+	}
+	for _, slot := range slots {
 		label := "$" + slot
 		out = append(out, completionResult{
 			Label:         label,

@@ -1095,6 +1095,13 @@ func (t *Table) paintOrder() []*NodeBase {
 // BorderColor returns 0xRRGGBBAA.
 func (b *NodeBase) BorderColor() uint32 { return b.borderColor.Get() }
 
+// BorderColorSet reports whether the design set borderColor, as a literal or a
+// theme role. A transparent literal counts: it is how a design removes the
+// outline a component draws itself.
+func (b *NodeBase) BorderColorSet() bool {
+	return b.PropWritten("borderColor") || b.colorRoleFor("borderColor") != ""
+}
+
 // SetBorderColor draws the outline in a solid colour, replacing a role the
 // design set. Zero returns the property to the scheme's role.
 func (b *NodeBase) SetBorderColor(rgba uint32) {

@@ -1058,3 +1058,128 @@ func TestMissingBitmapAsksForOneFrame(t *testing.T) {
 		t.Fatal("an image with no src kept asking for frames")
 	}
 }
+
+// TestOutlinedButtonBorderColour: a design may recolour an outlined button's
+// own outline without naming a thickness, and adding the thickness must keep
+// the pill radius.
+func TestOutlinedButtonBorderColour(t *testing.T) {
+	const src = `Window {
+		Button { id: b label: "Save" width: 120 height: 40 variant: outlined borderColor: #ff0000 }
+	}`
+	l := list(t, src, 200, 100)
+	var found bool
+	for _, op := range l.Ops {
+		if op.BorderThickness > 0 && op.BorderColor == 0xFF0000FF {
+			found = true
+			if op.Radius[0] == 0 {
+				t.Fatalf("outlined button border lost its radius: %+v", op)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no red outline op:\n%s", l.Dump())
+	}
+}
+
+// TestOutlinedButtonBorderThicknessKeepsRadius: naming a thickness draws the
+// design border above the content, but the button keeps its own corners.
+func TestOutlinedButtonBorderThicknessKeepsRadius(t *testing.T) {
+	const src = `Window {
+		Button { id: b label: "Save" width: 120 height: 40 variant: outlined borderColor: #ff0000 borderThickness: 1 }
+	}`
+	l := list(t, src, 200, 100)
+	var found bool
+	for _, op := range l.Ops {
+		if op.BorderThickness == 1 && op.BorderColor == 0xFF0000FF {
+			found = true
+			if op.Radius[0] == 0 {
+				t.Fatalf("design border lost the button radius: %+v", op)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no red border op:\n%s", l.Dump())
+	}
+}
+
+// TestComponentBorderColourWithoutThickness: a border colour recolours the
+// outline a component draws itself on every kind that has one.
+func TestComponentBorderColourWithoutThickness(t *testing.T) {
+	for _, src := range []string{
+		`Window { Card { variant: outlined width: 160 height: 80 borderColor: #00ff00 } }`,
+		`Window { Chip { label: "x" variant: assist borderColor: #00ff00 } }`,
+		`Window { TextField { width: 200 variant: outlined borderColor: #00ff00 } }`,
+		`Window { Table { width: 300 height: 120 variant: outlined borderColor: #00ff00 } }`,
+	} {
+		l := list(t, src, 400, 200)
+		var found bool
+		for _, op := range l.Ops {
+			if op.Kind == Fill && op.BorderThickness > 0 && op.BorderColor == 0x00FF00FF {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no green component outline for %s", src)
+		}
+	}
+}
+
+// TestSplitButtonDisabledDims keeps the split pair in step with Button: a
+// disabled control takes the disabled container, not its full colour.
+func TestSplitButtonDisabledDims(t *testing.T) {
+	l := list(t, `Window { SplitButton { label: "Split" disabled: true width: 180 height: 40 } }`, 300, 100)
+	found := false
+	for _, op := range l.Ops {
+		if op.Kind == Fill && op.Color&0xFF == uint32(math.Round(m3.DisabledContainerOpacity*255)) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no disabled split-button fill:\n%s", l.Dump())
+	}
+}
+
+// TestDisabledSearchBarDims: a disabled search bar drops its raised surface and
+// dims both icons with the text, rather than leaving a full-strength trailing ✕.
+func TestDisabledSearchBarDims(t *testing.T) {
+	alphaOf := func(disabled bool) (uint32, uint32) {
+		src := `Window { SearchBar { width: 220 trailingIcon: close } }`
+		if disabled {
+			src = `Window { SearchBar { width: 220 trailingIcon: close disabled: true } }`
+		}
+		l := list(t, src, 400, 200)
+		var fill, icon uint32
+		for _, op := range l.Ops {
+			if op.Kind == Fill && op.Rect == [4]float32{0, 0, 220, 200} {
+				fill = op.Color & 0xFF
+			}
+			if op.Text == "close" {
+				icon = op.Color & 0xFF
+			}
+		}
+		return fill, icon
+	}
+	enabledFill, enabledIcon := alphaOf(false)
+	disabledFill, disabledIcon := alphaOf(true)
+	if disabledFill >= enabledFill {
+		t.Fatalf("disabled search container alpha = %d, want below %d", disabledFill, enabledFill)
+	}
+	if disabledIcon >= enabledIcon {
+		t.Fatalf("disabled search icon alpha = %d, want below %d", disabledIcon, enabledIcon)
+	}
+}
+
+// TestMenuSelectedRowSpansMenu: M3 menu rows fill the menu, so a short selected
+// row highlights the whole width, not just its label.
+func TestMenuSelectedRowSpansMenu(t *testing.T) {
+	l := list(t, `Window { Menu { width: 300 MenuItem { label: "A" selected: true } MenuItem { label: "A much longer item" } } }`, 400, 300)
+	var found bool
+	for _, op := range l.Ops {
+		if op.Kind == Fill && op.Color == 0xE6E0E9FF && op.Rect == [4]float32{0, 0, 300, 48} {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("selected menu row does not span the menu:\n%s", l.Dump())
+	}
+}

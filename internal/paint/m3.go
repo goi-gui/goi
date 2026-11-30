@@ -191,6 +191,12 @@ func componentBorder(b *tree.NodeBase, color uint32, width float64) (uint32, flo
 	if b.BorderSet() {
 		return 0, 0
 	}
+	// A colour alone recolours the outline the component already draws; only a
+	// thickness hands the border to paintComponentBorder. This is what lets an
+	// outlined button or field take borderColor without naming a width.
+	if b.BorderColorSet() {
+		color = b.BorderColor()
+	}
 	return color, width
 }
 
@@ -813,6 +819,15 @@ func (l *List) paintButtonGroup(c *tree.Component, r tree.Rect, clip tree.Rect) 
 
 func (l *List) paintSplitButton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	bg, fg, border, elev, bw := l.buttonColors(c)
+	border, bw = componentBorder(c.Base(), border, bw)
+	col := l.Theme.Colors
+	if c.Disabled.Get() {
+		// Dim the pair the way a Button dims: the container and outline take the
+		// disabled surface, the label its 38% onSurface.
+		bg = withAlpha(col.OnSurface, m3.DisabledContainerOpacity)
+		border = withAlpha(col.OnSurface, m3.DisabledContainerOpacity)
+		fg = disabledAlpha(c, col.OnSurface)
+	}
 
 	// Expressive keeps two segments apart with a 2dp gap. Outer ends stay full
 	// and inner corners are only lightly rounded, so the pair reads as one
@@ -896,11 +911,12 @@ func (l *List) paintSegmentedButton(c *tree.Component, r tree.Rect, clip tree.Re
 	if right {
 		radii[1], radii[2] = float32(r.H/2), float32(r.H/2)
 	}
+	border, bw := componentBorder(c.Base(), col.Outline, 1)
 	l.Ops = append(l.Ops, Op{
 		Kind: Fill, Shape: RoundedRect, Rect: rectArr(r),
 		Radius:      radii,
 		Color:       bg,
-		BorderColor: col.Outline, BorderThickness: 1,
+		BorderColor: border, BorderThickness: float32(bw),
 		Clip: clipArr(clip),
 	})
 	l.ripple(c, r, 0, fg, clip)
@@ -1724,10 +1740,17 @@ func minInt(a, b int) int {
 func (l *List) paintSearchBar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	col := l.Theme.Colors
 	radius := radiusFor(m3.ShapeFull, r)
-	l.shadow(r, radius, m3.Elevation3)
-	l.fillRect(r, col.SurfaceContainerHigh, radius, 0, 0, clip)
+	container := col.SurfaceContainerHigh
+	if c.Disabled.Get() {
+		// A disabled search bar keeps its shape but loses the raised surface,
+		// like a disabled field: onSurface at 12%, no shadow.
+		container = withAlpha(col.OnSurface, m3.DisabledContainerOpacity)
+	} else {
+		l.shadow(r, radius, m3.Elevation3)
+	}
+	l.fillRect(r, container, radius, 0, 0, clip)
 	fg := disabledAlpha(c, col.OnSurface)
-	hint := col.OnSurfaceVariant
+	hint := disabledAlpha(c, col.OnSurfaceVariant)
 	// A leading body replaces the search glyph; the text still starts at the
 	// same 52dp so the query does not jump when the slot appears.
 	if sb, _ := c.Node().(*tree.SearchBar); sb == nil || sb.LeadingNode == nil {

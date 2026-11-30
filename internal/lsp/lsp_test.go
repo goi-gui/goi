@@ -4185,3 +4185,32 @@ Window {
 		t.Fatalf("bare string hover = %q", h.Contents.Value)
 	}
 }
+
+// TestTextFieldSlotsComplete: a leaf component with named slots offers them
+// even though it takes no generic children.
+func TestTextFieldSlotsComplete(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "Window {\n\tTextField {\n\t\t$\n\t}\n}\n"
+	uri := writeDesign(t, dir, "Main.goi", src)
+	c.openDoc(uri, src)
+
+	res := c.request("textDocument/completion", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     at(t, src, "$\n", 1),
+	})
+	var list completionList
+	if err := json.Unmarshal(res, &list); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]bool{}
+	for _, it := range list.Items {
+		labels[it.Label] = true
+	}
+	if !labels["$leading"] || !labels["$trailing"] {
+		t.Fatalf("text field slots missing: %v", list.Items)
+	}
+	if labels["$children"] {
+		t.Fatal("$children was offered inside a text field")
+	}
+}

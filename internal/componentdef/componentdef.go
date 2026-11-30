@@ -396,8 +396,19 @@ func ListElem(name string) PropType {
 // a few styles, so completion and the checker do not offer a word the painter
 // would ignore.
 var variantValues = map[string][]string{
+	"Button":           {"filled", "tonal", "elevated", "outlined", "text"},
+	"Card":             {"elevated", "filled", "outlined"},
+	"Chip":             {"assist", "filter", "input", "suggestion"},
+	"Code":             {"outlined", "filled"},
+	"Divider":          {"horizontal", "vertical"},
+	"FAB":              {"primary", "secondary", "tertiary", "small", "large", "extended"},
+	"FABMenu":          {"primary", "secondary", "tertiary"},
+	"IconButton":       {"standard", "text", "filled", "tonal", "outlined"},
 	"NavigationBar":    {"compact", "medium"},
+	"SegmentedButton":  {"single", "multi"},
+	"SplitButton":      {"filled", "tonal", "elevated", "outlined", "text"},
 	"TextArea":         {"filled", "outlined"},
+	"TextField":        {"filled", "outlined"},
 	"Tabs":             {"primary", "secondary"},
 	"Table":            {"outlined", "filled", "plain"},
 	"TimePicker":       {"dial", "input"},

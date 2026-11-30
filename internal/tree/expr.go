@@ -552,6 +552,34 @@ func (b *NodeBase) ResolveSize(availW, availH float64) {
 			}
 			continue
 		}
+		if spec.name == "size" {
+			// `size` writes both axes; a percentage follows the parent's width on
+			// one axis and its height on the other.
+			axes := [2]struct {
+				name  string
+				avail float64
+			}{{"width", availW}, {"height", availH}}
+			if p, ok := spec.value.(*syntax.Percent); ok {
+				for _, ax := range axes {
+					if ax.avail > 0 {
+						b.writeNumber(ax.name, p.Val/100*ax.avail)
+					}
+				}
+				continue
+			}
+			for _, ax := range axes {
+				if ax.avail <= 0 {
+					continue
+				}
+				c := evalCtx{tree: b.tree, sc: b.scope, src: nodeSource(b), scopeID: nodeScope(b)}
+				if v, ok := c.evalSpec(b, spec, ax.avail); ok {
+					if f, ok := v.(float64); ok {
+						b.writeNumber(ax.name, f)
+					}
+				}
+			}
+			continue
+		}
 		var scale float64
 		switch spec.name {
 		case "width":
