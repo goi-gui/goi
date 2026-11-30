@@ -1,6 +1,6 @@
 /lib/
-goicheck
+/goicheck
 *.test
-goipls
-goifmt
+/goipls
+/goifmt
 /goi
