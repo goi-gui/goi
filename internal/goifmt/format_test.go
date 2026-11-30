@@ -577,13 +577,13 @@ func TestFormatKeepsColorOpacity(t *testing.T) {
 	src := `Window {
 	Rectangle {
 		background: red / 50
-		borderColor: #411f89 / 80
+		borderColor: gray / 50
 		shadow: 0 0 5 #000 / 25
 	}
 	Text { color: theme.primary / 40 }
 }`
 	got := string(Source([]byte(src)))
-	for _, want := range []string{"#ff0000 / 50", "#411f89 / 80", "#000000 / 25", "theme.primary / 40"} {
+	for _, want := range []string{"red / 50", "gray / 50", "#000000 / 25", "theme.primary / 40"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("formatted output has no %q:\n%s", want, got)
 		}

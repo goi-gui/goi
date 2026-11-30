@@ -513,10 +513,14 @@ type Bool struct {
 }
 
 // Color is a `#rgb`, `#rrggbb` or `#rrggbbaa` literal, already expanded to
-// 0xRRGGBBAA.
+// 0xRRGGBBAA, or a CSS colour name the parser resolved to the same form.
 type Color struct {
 	At   Pos
 	RGBA uint32
+	// Name keeps the CSS name the design wrote, when it wrote one, so the
+	// formatter can put `gray / 50` back instead of a hex spelling.
+	Name       string
+	NameQuoted bool
 	// Opacity and HasOpacity preserve a `/ 0-100` suffix so the formatter can
 	// write it back; RGBA already has the alpha it produced.
 	Opacity    float64

@@ -1546,7 +1546,7 @@ func (p *parser) parseShadowLayer() (ShadowLayer, bool) {
 				// which namespace it belongs to.
 				if rgba, ok := csscolor.Parse(t.text); ok {
 					p.next()
-					layer.Color = &Color{At: t.pos, RGBA: rgba}
+					layer.Color = &Color{At: t.pos, RGBA: rgba, Name: t.text}
 					break
 				}
 				p.errorf(t, "a shadow colour names its namespace: theme.<role> or customColor.<name>")
@@ -2005,13 +2005,13 @@ func applyColorOpacity(v Value, percent float64) (Value, bool) {
 		if !ok {
 			return v, false
 		}
-		return &Color{At: x.At, RGBA: csscolor.WithOpacity(rgba, percent), Opacity: percent, HasOpacity: true}, true
+		return &Color{At: x.At, RGBA: csscolor.WithOpacity(rgba, percent), Name: x.Val, Opacity: percent, HasOpacity: true}, true
 	case *String:
 		rgba, ok := csscolor.Parse(x.Val)
 		if !ok {
 			return v, false
 		}
-		return &Color{At: x.At, RGBA: csscolor.WithOpacity(rgba, percent), Opacity: percent, HasOpacity: true}, true
+		return &Color{At: x.At, RGBA: csscolor.WithOpacity(rgba, percent), Name: x.Val, NameQuoted: true, Opacity: percent, HasOpacity: true}, true
 	case *Ref:
 		if x.ID != "theme" && x.ID != "customColor" {
 			return v, false

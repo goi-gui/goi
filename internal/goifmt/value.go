@@ -240,6 +240,16 @@ func printInner(v syntax.Value) string {
 	case *syntax.Bool:
 		return strconv.FormatBool(x.Val)
 	case *syntax.Color:
+		if x.Name != "" {
+			s := x.Name
+			if x.NameQuoted {
+				s = quote(x.Name)
+			}
+			if x.HasOpacity {
+				s += " / " + numberText(x.Opacity)
+			}
+			return s
+		}
 		if x.HasOpacity {
 			return fmt.Sprintf("#%06x / %s", x.RGBA>>8, numberText(x.Opacity))
 		}

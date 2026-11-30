@@ -790,6 +790,7 @@ func newM3Component(name string) Node {
 			Color:            newProp(nil, "color", DirtyPaint, uint32(0)),
 			LeadingIconSize:  newProp(nil, "leadingIconSize", DirtyLayout, 0.0),
 			TrailingIconSize: newProp(nil, "trailingIconSize", DirtyLayout, 0.0),
+			Gap:              newProp(nil, "gap", DirtyLayout, 8.0),
 			LabelText:        label,
 		}
 	case "IconButton":
@@ -819,7 +820,10 @@ func newM3Component(name string) Node {
 	case "RadioButton":
 		return &RadioButton{Component: newComponent()}
 	case "Switch":
-		return &Switch{Component: newComponent()}
+		label := newNode("Text").(*Text)
+		label.Role.Set("bodyLarge")
+		label.FontSize.Set(0)
+		return &Switch{Component: newComponent(), LabelText: label}
 	case "Slider":
 		return &Slider{
 			Component:   newComponent(),

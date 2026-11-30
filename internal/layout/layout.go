@@ -459,9 +459,9 @@ func (e *Engine) buttonChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, i
 	}
 	const (
 		side = 16.0
-		gap  = 8.0
 		slot = 24.0
 	)
+	gap := maxf(btn.Gap.Get(), 0)
 	if btn.LeadingNode != nil {
 		btn.LeadingNode.Base().SetVisible(btn.Icon.Get() == "")
 	}
@@ -1733,6 +1733,15 @@ func (e *Engine) componentOf(b *tree.NodeBase) (*m3.ComponentView, bool) {
 		cv.LabelWeight = lt.Weight.Get()
 		cv.LeadingIconSize = btn.LeadingIconSize.Get()
 		cv.TrailingIconSize = btn.TrailingIconSize.Get()
+		cv.Gap = btn.Gap.Get()
+		cv.LeadingSlot = btn.LeadingNode != nil
+		cv.TrailingSlot = btn.TrailingNode != nil
+	}
+	if sw, ok := b.Node().(*tree.Switch); ok && sw.LabelText != nil {
+		lt := sw.LabelText
+		cv.LabelRole = lt.Role.Get()
+		cv.LabelFontSize = lt.FontSize.Get()
+		cv.LabelWeight = lt.Weight.Get()
 	}
 	return cv, true
 }

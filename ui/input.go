@@ -4395,7 +4395,9 @@ func (i *interactor) pressText(f *tree.Component, x, y float64, shift bool) {
 	i.lastClick, i.lastClickX, i.lastClickY, i.lastField = now, x, y, f
 
 	switch {
-	case multi && i.clickCount >= 3:
+	case multi && (i.clickCount >= 3 || f.Obscured()):
+		// A hidden field has no readable words: a double click selects the whole
+		// value, the same as a triple click on a visible one.
 		f.SelectAll()
 	case multi:
 		a, b := wordBounds(f.Text.Get(), idx)

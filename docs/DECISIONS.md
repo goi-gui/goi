@@ -3331,3 +3331,16 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
 - **Menu rows stretch across the menu.** A short selected row used to highlight
   only its label width while the menu surface was wider. The menu's default
   `crossAxisAlign` is `stretch`; a design can still override it.
+- **A CSS colour name keeps its spelling when it takes opacity.** `gray / 50`
+  parsed to a resolved `Color` and lost the name, so the formatter rewrote it as
+  `#808080 / 50`. The Color node keeps the name it was written with (and whether
+  it was quoted); the formatter writes that back with the opacity suffix. A hex
+  literal still normalizes through its RGBA value.
+- **A Button's `gap` is part of its intrinsic width.** The layout used it between
+  the icon/slot and the label but metrics still reserved the old 8dp, so an
+  auto-sized pill grew shorter than its contents. The metrics now add the gap
+  and a slot's 24dp box on either side.
+- **A Switch shadow follows its track, and its label is a Text.** The outer
+  shadow used the whole row, so it was painted behind the label too; it now
+  starts from the 52x32 track. The label gained Button's type, wrap and
+  decoration properties plus `labelColor`, so it is styled like a button label.

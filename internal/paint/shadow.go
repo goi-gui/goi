@@ -18,6 +18,11 @@ func (l *List) paintBoxShadows(b *tree.NodeBase, r tree.Rect, clip tree.Rect, in
 	if len(layers) == 0 {
 		return
 	}
+	if b.Node().Kind() == "Switch" {
+		// The shadow belongs to the switch track, not the label row beside it.
+		h := minf(32, r.H)
+		r = tree.Rect{X: r.X, Y: r.Y + (r.H-h)/2, W: 52, H: h}
+	}
 	radius := float32(l.shapeRadius(b, r))
 	for _, s := range layers {
 		if s.Inset != inset {

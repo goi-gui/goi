@@ -333,6 +333,8 @@ type Button struct {
 	// button default.
 	LeadingIconSize  Prop[float64]
 	TrailingIconSize Prop[float64]
+	// Gap is the space between the leading/trailing content and the label.
+	Gap Prop[float64]
 	// LeadingNode and TrailingNode hold the bodies built from $leading and
 	// $trailing. An explicit icon wins over its slot.
 	LeadingNode  Node
@@ -349,13 +351,14 @@ func (c *Button) namedProps() []NamedProp {
 	b := &c.NodeBase
 	lt := c.LabelText
 	return append(c.propsExcept("Button",
-		"color", "leadingIconSize", "trailingIconSize",
+		"color", "leadingIconSize", "trailingIconSize", "gap",
 		"role", "fontSize", "weight", "fontWeight", "fontStyle", "align",
 		"wrap", "truncate", "maxLines", "decoration", "decorationStyle",
 		"decorationThickness", "decorationColor"),
 		ColorProp(b, "color", DirtyPaint, &c.Color),
 		NumberProp(b, "leadingIconSize", DirtyLayout, &c.LeadingIconSize),
 		NumberProp(b, "trailingIconSize", DirtyLayout, &c.TrailingIconSize),
+		NumberProp(b, "gap", DirtyLayout, &c.Gap),
 		EnumProp(b, "role", DirtyLayout, &lt.Role, textRoles),
 		NumberProp(b, "fontSize", DirtyLayout, &lt.FontSize),
 		NumberProp(b, "weight", DirtyLayout, &lt.Weight),
@@ -491,11 +494,40 @@ func (*RadioButton) Kind() string              { return "RadioButton" }
 func (c *RadioButton) namedProps() []NamedProp { return c.props("RadioButton") }
 
 // Switch turns an option on or off.
-type Switch struct{ Component }
+type Switch struct {
+	Component
+	// LabelColor overrides the label's colour; unset follows onSurface.
+	LabelColor Prop[uint32]
+	// LabelText carries the label's type styling, the same text properties a
+	// Button's label takes.
+	LabelText *Text
+}
 
 // Kind implements Node.
-func (*Switch) Kind() string              { return "Switch" }
-func (c *Switch) namedProps() []NamedProp { return c.props("Switch") }
+func (*Switch) Kind() string { return "Switch" }
+func (c *Switch) namedProps() []NamedProp {
+	b := &c.NodeBase
+	lt := c.LabelText
+	return append(c.propsExcept("Switch",
+		"labelColor", "role", "fontSize", "weight", "fontWeight", "fontStyle", "align",
+		"wrap", "truncate", "maxLines", "decoration", "decorationStyle",
+		"decorationThickness", "decorationColor"),
+		ColorProp(b, "labelColor", DirtyPaint, &c.LabelColor),
+		EnumProp(b, "role", DirtyLayout, &lt.Role, textRoles),
+		NumberProp(b, "fontSize", DirtyLayout, &lt.FontSize),
+		NumberProp(b, "weight", DirtyLayout, &lt.Weight),
+		NumberProp(b, "fontWeight", DirtyLayout, &lt.Weight),
+		EnumProp(b, "fontStyle", DirtyPaint, &lt.FontStyle, FontStyleValues),
+		EnumProp(b, "align", DirtyPaint, &lt.Align, AlignValues),
+		BoolProp(b, "wrap", DirtyLayout, &lt.Wrap),
+		BoolProp(b, "truncate", DirtyLayout, &lt.Truncate),
+		NumberProp(b, "maxLines", DirtyLayout, &lt.MaxLines),
+		StringProp(b, "decoration", &lt.Decoration),
+		EnumProp(b, "decorationStyle", DirtyPaint, &lt.DecorationStyle, DecorationStyleValues),
+		NumberProp(b, "decorationThickness", DirtyPaint, &lt.DecorationThickness),
+		ColorProp(b, "decorationColor", DirtyPaint, &lt.DecorationColor),
+	)
+}
 
 // Slider picks a value along a track. `variant: range` adds End as the second
 // handle, and `variant: centered` fills from Center instead of the minimum.
@@ -575,6 +607,19 @@ type TextField struct {
 	// Color overrides the colour of the value, its label and its placeholder.
 	// Zero keeps the scheme's onSurface.
 	Color Prop[uint32]
+	// LeadingIconColor and TrailingIconColor override one glyph each; zero keeps
+	// the field's hint colour, dimmed with the rest of the field when disabled.
+	LeadingIconColor  Prop[uint32]
+	TrailingIconColor Prop[uint32]
+	// LeadingIconSize, LeadingIconWidth and LeadingIconHeight size the leading
+	// glyph; the shorter axis wins, as with an IconButton. The trailing trio is
+	// the same for the trailing glyph.
+	LeadingIconSize    Prop[float64]
+	LeadingIconWidth   Prop[float64]
+	LeadingIconHeight  Prop[float64]
+	TrailingIconSize   Prop[float64]
+	TrailingIconWidth  Prop[float64]
+	TrailingIconHeight Prop[float64]
 	// Obscure hides the value the way a password field does: one dot per rune,
 	// in the value, the selection, the caret and the IME composition alike.
 	Obscure Prop[bool]
@@ -584,10 +629,22 @@ type TextField struct {
 func (*TextField) Kind() string { return "TextField" }
 func (c *TextField) namedProps() []NamedProp {
 	b := &c.NodeBase
-	return append(c.propsExcept("TextField", "color", "type", "mask", "obscureText"),
+	return append(c.propsExcept("TextField",
+		"color", "leadingIconColor", "trailingIconColor",
+		"leadingIconSize", "leadingIconWidth", "leadingIconHeight",
+		"trailingIconSize", "trailingIconWidth", "trailingIconHeight",
+		"type", "mask", "obscureText"),
 		StringProp(b, "type", &c.Type),
 		StringProp(b, "mask", &c.Mask),
 		ColorProp(b, "color", DirtyPaint, &c.Color),
+		ColorProp(b, "leadingIconColor", DirtyPaint, &c.LeadingIconColor),
+		ColorProp(b, "trailingIconColor", DirtyPaint, &c.TrailingIconColor),
+		NumberProp(b, "leadingIconSize", DirtyLayout, &c.LeadingIconSize),
+		NumberProp(b, "leadingIconWidth", DirtyLayout, &c.LeadingIconWidth),
+		NumberProp(b, "leadingIconHeight", DirtyLayout, &c.LeadingIconHeight),
+		NumberProp(b, "trailingIconSize", DirtyLayout, &c.TrailingIconSize),
+		NumberProp(b, "trailingIconWidth", DirtyLayout, &c.TrailingIconWidth),
+		NumberProp(b, "trailingIconHeight", DirtyLayout, &c.TrailingIconHeight),
 		BoolProp(b, "obscureText", DirtyPaint, &c.Obscure))
 }
 

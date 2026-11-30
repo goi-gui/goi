@@ -1183,3 +1183,86 @@ func TestMenuSelectedRowSpansMenu(t *testing.T) {
 		t.Fatalf("selected menu row does not span the menu:\n%s", l.Dump())
 	}
 }
+
+// TestButtonGapSpacesLabel: gap controls the room between a leading icon or
+// slot and the label, so a design does not need a margin on the slot body.
+func TestButtonGapSpacesLabel(t *testing.T) {
+	x := func(g string) float64 {
+		l := list(t, `Window { Button { label: "Base" gap: `+g+` $leading { Rectangle { width: 20 height: 20 background: #ff0000 } } } }`, 300, 100)
+		for _, op := range l.Ops {
+			if op.Text == "Base" {
+				return float64(op.TextX)
+			}
+		}
+		return 0
+	}
+	if got, base := x("20"), x("0"); got-base != 20 {
+		t.Fatalf("gap 20 moved label by %v, want 20", got-base)
+	}
+}
+
+// TestSwitchShadowStaysOnTrack: a label beside a Switch does not receive the
+// element's box shadow.
+func TestSwitchShadowStaysOnTrack(t *testing.T) {
+	l := list(t, `Window { Switch { label: "Keep me logged in" width: 300 shadow: 0 0 8 #00000040 } }`, 400, 100)
+	for _, op := range l.Ops {
+		if op.Kind == Shadow && op.Rect[2] > 100 {
+			t.Fatalf("switch shadow covers the label row: %+v", op)
+		}
+	}
+}
+
+// TestSwitchLabelTakesTextStyle: the Switch label accepts the same type,
+// decoration and colour properties as a Button label.
+func TestSwitchLabelTakesTextStyle(t *testing.T) {
+	l := list(t, `Window { Switch { label: "Base" fontSize: 20 labelColor: #ff0000 width: 300 } }`, 400, 100)
+	found := false
+	for _, op := range l.Ops {
+		if op.Text == "Base" {
+			found = true
+			if op.FontSize != 20 || op.Color != 0xFF0000FF {
+				t.Fatalf("switch label = size %v colour %08x, want 20/ff0000ff", op.FontSize, op.Color)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("switch label did not paint")
+	}
+}
+
+// TestTextFieldLeadingIconColor: the leading glyph takes leadingIconColor while
+// the rest of the field keeps its hint colour.
+func TestTextFieldLeadingIconColor(t *testing.T) {
+	l := list(t, `Window {
+		TextField {
+			label:             "Mail"
+			leadingIcon:       mail
+			trailingIcon:      close
+			leadingIconColor:  #ff0000
+			trailingIconColor: #00ff00
+			leadingIconSize:   30
+			leadingIconWidth:  40
+			leadingIconHeight: 18
+			trailingIconSize:  20
+			width:             220
+		}
+	}`, 400, 120)
+	var lead, trail bool
+	for _, op := range l.Ops {
+		switch op.Text {
+		case "mail":
+			lead = true
+			if op.Color != 0xFF0000FF || op.FontSize != 18 {
+				t.Fatalf("leading icon = colour %08x size %v, want ff0000ff/18", op.Color, op.FontSize)
+			}
+		case "close":
+			trail = true
+			if op.Color != 0x00FF00FF || op.FontSize != 20 {
+				t.Fatalf("trailing icon = colour %08x size %v, want 00ff00ff/20", op.Color, op.FontSize)
+			}
+		}
+	}
+	if !lead || !trail {
+		t.Fatalf("field icons missing: lead=%v trail=%v", lead, trail)
+	}
+}

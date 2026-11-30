@@ -1312,3 +1312,78 @@ func TestStackChildScrolls(t *testing.T) {
 		t.Fatalf("scroll max = %v, want the overflow", got)
 	}
 }
+
+// TestButtonGapWidensAutoSize: the gap is part of the button's intrinsic width,
+// so an auto-sized button grows instead of letting the label run past its pill.
+func TestButtonGapWidensAutoSize(t *testing.T) {
+	tr := build(t, `Window {
+		Column {
+			Button {
+				id:     tight
+				label:  "Continue with Google"
+				gap:    0
+				$leading { Rectangle { width: 20 height: 20 } }
+			}
+			Button {
+				id:     loose
+				label:  "Continue with Google"
+				gap:    20
+				$leading { Rectangle { width: 20 height: 20 } }
+			}
+		}
+	}`)
+	New(nil).Layout(tr.Root, 800, 400)
+	tight, loose := bounds(t, tr, "tight"), bounds(t, tr, "loose")
+	if diff := loose.W - tight.W; diff != 20 {
+		t.Fatalf("gap 20 changed width by %v, want 20 (tight=%v loose=%v)", diff, tight.W, loose.W)
+	}
+}
+
+// TestNewButtonAndSwitchPropsAreGoSettable: the property fields added for gap
+// and the Switch label are ordinary Prop cells, so Go can Set and read them and
+// the next layout follows.
+func TestNewButtonAndSwitchPropsAreGoSettable(t *testing.T) {
+	tr := build(t, `Window {
+		Column {
+			Button {
+				id:     b
+				label:  "Continue with Google"
+				gap:    0
+				$leading { Rectangle { width: 20 height: 20 } }
+			}
+			Switch { id: s label: "Keep me logged in" }
+		}
+	}`)
+	New(nil).Layout(tr.Root, 800, 400)
+	bn, ok := tr.ByID("b")
+	if !ok {
+		t.Fatal("no button")
+	}
+	btn := bn.(*tree.Button)
+	sn, ok := tr.ByID("s")
+	if !ok {
+		t.Fatal("no switch")
+	}
+	sw := sn.(*tree.Switch)
+
+	tight := btn.Base().Bounds().W
+	btn.Gap.Set(20)
+	if got := btn.Gap.Get(); got != 20 {
+		t.Fatalf("Button.Gap = %v, want 20", got)
+	}
+	New(nil).Layout(tr.Root, 800, 400)
+	if diff := btn.Base().Bounds().W - tight; diff != 20 {
+		t.Fatalf("Go gap changed width by %v, want 20", diff)
+	}
+
+	narrow := sw.Base().Bounds().W
+	sw.LabelColor.Set(0xFF0000FF)
+	sw.LabelText.FontSize.Set(24)
+	New(nil).Layout(tr.Root, 800, 400)
+	if sw.LabelColor.Get() != 0xFF0000FF || sw.LabelText.FontSize.Get() != 24 {
+		t.Fatal("Switch label props did not keep their Go writes")
+	}
+	if sw.Base().Bounds().W <= narrow {
+		t.Fatalf("larger Switch label width = %v, want above %v", sw.Base().Bounds().W, narrow)
+	}
+}

@@ -110,7 +110,7 @@ func Lookup(name string) (Kind, bool) {
 
 // props is the property list per kind, beyond the common box properties.
 var props = map[string][]string{
-	"Button":           {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "leadingIconSize", "trailingIconSize", "variant", "color", "disabled", "role", "fontSize", "weight", "fontWeight", "fontStyle", "align", "wrap", "truncate", "maxLines", "decoration", "decorationStyle", "decorationThickness", "decorationColor"},
+	"Button":           {"label", "gap", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "leadingIconSize", "trailingIconSize", "variant", "color", "disabled", "role", "fontSize", "weight", "fontWeight", "fontStyle", "align", "wrap", "truncate", "maxLines", "decoration", "decorationStyle", "decorationThickness", "decorationColor"},
 	"Icon":             {"icon", "filledIcon", "color"},
 	"IconButton":       {"icon", "filledIcon", "variant", "disabled", "selected", "iconColor", "iconSize", "iconWidth", "iconHeight"},
 	"FAB":              {"label", "icon", "filledIcon", "variant", "disabled"},
@@ -122,9 +122,9 @@ var props = map[string][]string{
 	"Badge":            {"label"},
 	"Checkbox":         {"label", "disabled", "readOnly", "checked"},
 	"RadioButton":      {"label", "disabled", "readOnly", "checked"},
-	"Switch":           {"label", "disabled", "readOnly", "checked", "icon", "iconOn", "iconOff", "filledIcon"},
+	"Switch":           {"label", "labelColor", "role", "fontSize", "weight", "fontWeight", "fontStyle", "align", "wrap", "truncate", "maxLines", "decoration", "decorationStyle", "decorationThickness", "decorationColor", "disabled", "readOnly", "checked", "icon", "iconOn", "iconOff", "filledIcon"},
 	"Slider":           {"variant", "orientation", "disabled", "readOnly", "value", "end", "center", "min", "max", "step", "showTooltip", "leadingIcon", "trailingIcon", "filledLeadingIcon", "filledTrailingIcon"},
-	"TextField":        {"label", "text", "placeholder", "supporting", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "autoFocus"},
+	"TextField":        {"label", "text", "placeholder", "supporting", "leadingIcon", "leadingIconColor", "leadingIconSize", "leadingIconWidth", "leadingIconHeight", "trailingIcon", "trailingIconColor", "trailingIconSize", "trailingIconWidth", "trailingIconHeight", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "autoFocus"},
 	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "autoFocus"},
 	"Tooltip":          {"text"},
 	"Card":             {"label", "supporting", "variant", "disabled"},
@@ -276,7 +276,7 @@ var defaults = map[string]any{
 // means different things elsewhere: a Slider's `center` is a number, a Map's is
 // a position string, and neither can take the other's default.
 var kindDefaults = map[string]map[string]any{
-	"Button":     {"fontSize": 0.0},
+	"Button":     {"fontSize": 0.0, "gap": 8.0},
 	"WebView":    {"zoom": 1.0},
 	"Slider":     {"center": math.NaN()},
 	"Tabs":       {"variant": "secondary"},
@@ -362,7 +362,9 @@ func TypeOf(name string) PropType {
 		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink",
 		"innerRadius", "startAngle", "thickness", "zoom",
 		"barRadius", "barGap", "barBorderThickness", "fontSize", "scrollback",
-		"leadingIconSize", "trailingIconSize", "iconSize", "iconWidth", "iconHeight",
+		"leadingIconSize", "leadingIconWidth", "leadingIconHeight",
+		"trailingIconSize", "trailingIconWidth", "trailingIconHeight",
+		"iconSize", "iconWidth", "iconHeight",
 		"weight", "fontWeight", "decorationThickness", "maxLines":
 		return Number
 	case "variant", "orientation", "animation", "crossAxisAlign", "mainAxisAlign", "align", "selectable",

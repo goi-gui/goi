@@ -582,9 +582,12 @@ func (l *List) paintButton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	btn, _ := c.Node().(*tree.Button)
 	const (
 		side = 16.0
-		gap  = 8.0
 		slot = 24.0
 	)
+	gap := 8.0
+	if btn != nil {
+		gap = maxf(btn.Gap.Get(), 0)
+	}
 	pe, be := c.PaddingEdges(), c.BorderEdges()
 	left, right := r.X+pe.Left+be.Left, r.Right()-pe.Right-be.Right
 	top, bottom := r.Y+pe.Top+be.Top, r.Bottom()-pe.Bottom-be.Bottom
@@ -1112,6 +1115,7 @@ func thumbIconColor(c *tree.Component, on bool, col m3.Colors) uint32 {
 }
 
 func (l *List) paintSwitch(c *tree.Component, r tree.Rect, clip tree.Rect) {
+	sw, _ := c.Node().(*tree.Switch)
 	col := l.Theme.Colors
 	// Track is 52x32, the whole row may be taller.
 	trackW, trackH := 52.0, 32.0
@@ -1176,8 +1180,19 @@ func (l *List) paintSwitch(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 
 	if c.Label.Get() != "" {
-		l.textIn(c.Label.Get(), l.style("bodyLarge"), disabledAlpha(c, col.OnSurface),
-			tree.Rect{X: tr.Right() + 12, Y: r.Y, W: r.Right() - tr.Right() - 12, H: r.H}, AlignStart, clip)
+		labelColor := col.OnSurface
+		if sw != nil && sw.LabelColor.Get() != 0 {
+			labelColor = sw.LabelColor.Get()
+		}
+		box := tree.Rect{X: tr.Right() + 12, Y: r.Y, W: r.Right() - tr.Right() - 12, H: r.H}
+		if sw != nil && sw.LabelText != nil {
+			lt := sw.LabelText
+			lt.Text.Set(c.Label.Get())
+			lt.Color.Set(disabledAlpha(c, labelColor))
+			l.paintText(lt, box, clip)
+		} else {
+			l.textIn(c.Label.Get(), l.style("bodyLarge"), disabledAlpha(c, labelColor), box, AlignStart, clip)
+		}
 	}
 }
 
@@ -1707,11 +1722,43 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			tree.Rect{X: lx, Y: labelCenter - 10, W: textW, H: 20}, AlignStart, clip)
 	}
 
+	leadingColor, trailingColor := hint, hint
+	leadingSize, trailingSize := 24.0, 24.0
+	if tf, _ := c.Node().(*tree.TextField); tf != nil {
+		if v := tf.LeadingIconColor.Get(); v != 0 {
+			leadingColor = disabledAlpha(c, v)
+		}
+		if v := tf.TrailingIconColor.Get(); v != 0 {
+			trailingColor = disabledAlpha(c, v)
+		}
+		leadW, leadH := tf.LeadingIconSize.Get(), tf.LeadingIconSize.Get()
+		if leadW <= 0 {
+			leadW, leadH = 24, 24
+		}
+		if v := tf.LeadingIconWidth.Get(); v > 0 {
+			leadW = v
+		}
+		if v := tf.LeadingIconHeight.Get(); v > 0 {
+			leadH = v
+		}
+		leadingSize = math.Min(leadW, leadH)
+		trailW, trailH := tf.TrailingIconSize.Get(), tf.TrailingIconSize.Get()
+		if trailW <= 0 {
+			trailW, trailH = 24, 24
+		}
+		if v := tf.TrailingIconWidth.Get(); v > 0 {
+			trailW = v
+		}
+		if v := tf.TrailingIconHeight.Get(); v > 0 {
+			trailH = v
+		}
+		trailingSize = math.Min(trailW, trailH)
+	}
 	if c.Icon.Get() != "" {
-		l.leadingIconIn(c.Icon.Get(), 24, hint, r.X+28, r.Y+r.H/2, clip)
+		l.leadingIconIn(c.Icon.Get(), leadingSize, leadingColor, r.X+28, r.Y+r.H/2, clip)
 	}
 	if c.Trailing.Get() != "" {
-		l.trailingIconIn(c.Trailing.Get(), 24, hint, r.Right()-28, r.Y+r.H/2, clip)
+		l.trailingIconIn(c.Trailing.Get(), trailingSize, trailingColor, r.Right()-28, r.Y+r.H/2, clip)
 	}
 
 	// Caret.

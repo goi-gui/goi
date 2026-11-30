@@ -4213,4 +4213,39 @@ func TestTextFieldSlotsComplete(t *testing.T) {
 	if labels["$children"] {
 		t.Fatal("$children was offered inside a text field")
 	}
+	for _, it := range list.Items {
+		if it.Label != "$leading" {
+			continue
+		}
+		if it.TextEdit == nil || it.TextEdit.NewText != "$leading" {
+			t.Fatalf("slot edit = %+v, want a replacement with $leading", it.TextEdit)
+		}
+		if want := at(t, src, "$\n", 0); it.TextEdit.Range.Start != want {
+			t.Fatalf("slot edit starts at %+v, want %+v", it.TextEdit.Range.Start, want)
+		}
+	}
+}
+
+// TestNoCompletionInsideComments: a comment is prose, so no element, property
+// or value popup appears there.
+func TestNoCompletionInsideComments(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "Window {\n\t// Button text\n\tColumn {\n\t\t/* Text and width */\n\t\t$\n\t}\n}\n"
+	uri := writeDesign(t, dir, "Main.goi", src)
+	c.openDoc(uri, src)
+
+	for _, marker := range []string{"// Button text", "/* Text and width */"} {
+		res := c.request("textDocument/completion", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, marker, len(marker)-4),
+		})
+		var list completionList
+		if err := json.Unmarshal(res, &list); err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Items) != 0 {
+			t.Fatalf("%q offered %d items, want none", marker, len(list.Items))
+		}
+	}
 }

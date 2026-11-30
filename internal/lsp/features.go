@@ -209,6 +209,11 @@ func (s *Server) completion(raw json.RawMessage) any {
 	}
 
 	file, _ := syntax.Parse(d.text)
+	// A comment is prose: it names no element and no property, so completion
+	// there would only insert words into the note.
+	if insideComment(d.text, off) {
+		return completionList{}
+	}
 	// A setup body is Go, not design syntax: hand it to the Go scope instead
 	// of offering elements and properties.
 	if st, ok := setupAt(file, off); ok {
@@ -302,6 +307,22 @@ func (s *Server) completion(raw json.RawMessage) any {
 	// level under the line the completion started on. A client without snippet
 	// support gets the plain insertion, which at least opens the colon.
 	s.applySnippets(items, line)
+	// A slot label already carries its `$`, but the client's word under the
+	// cursor does too. Replace that word so choosing `$leading` after typing
+	// `$` cannot produce `$$leading`.
+	if strings.HasPrefix(prefix, "$") {
+		for i := range items {
+			it := &items[i]
+			if !strings.HasPrefix(it.Label, "$") {
+				continue
+			}
+			text := it.InsertText
+			if text == "" {
+				text = it.Label
+			}
+			it.TextEdit = &completionTextEdit{Range: idx.at(wordStart, off), NewText: text}
+		}
+	}
 	// A member item that carries the whole reference as its text needs an edit
 	// covering the reference the design already typed: the client replaces the
 	// word under the cursor, which is empty right after the dot.
@@ -1629,6 +1650,58 @@ func insideString(src []byte, off int) bool {
 		}
 	}
 	return quotes%2 == 1
+}
+
+// insideComment reports whether off sits in a `//` or `/* */` comment. Strings,
+// including a `!"…"!` block, are skipped so their slashes are not comments.
+func insideComment(src []byte, off int) bool {
+	inBlock, inStr, inBlockStr := false, false, false
+	for i := 0; i < off && i < len(src); i++ {
+		switch {
+		case inBlock:
+			if src[i] == '*' && i+1 < len(src) && src[i+1] == '/' {
+				inBlock = false
+				i++
+			}
+		case inBlockStr:
+			if src[i] == '"' && i+1 < len(src) && src[i+1] == '!' {
+				inBlockStr = false
+				i++
+			}
+		case inStr:
+			if src[i] == '\\' {
+				i++
+			} else if src[i] == '"' || src[i] == '\n' {
+				// An ordinary string ends at its quote or, when the design is
+				// half-typed, at the line end.
+				inStr = false
+			}
+		default:
+			switch {
+			case src[i] == '/' && i+1 < len(src) && src[i+1] == '/':
+				nl := -1
+				for j := i; j < len(src); j++ {
+					if src[j] == '\n' {
+						nl = j
+						break
+					}
+				}
+				if nl < 0 || off <= nl {
+					return true
+				}
+				i = nl
+			case src[i] == '/' && i+1 < len(src) && src[i+1] == '*':
+				inBlock = true
+				i++
+			case src[i] == '!' && i+1 < len(src) && src[i+1] == '"':
+				inBlockStr = true
+				i++
+			case src[i] == '"':
+				inStr = true
+			}
+		}
+	}
+	return inBlock
 }
 
 // insideBlockString reports whether off sits inside a `!"…"!` block. The scan

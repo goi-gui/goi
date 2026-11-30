@@ -2458,3 +2458,21 @@ func TestFocusableProperty(t *testing.T) {
 		t.Fatal("a focusable: false control took focus from a press")
 	}
 }
+
+// TestDoubleClickObscuredFieldSelectsAll: a hidden value has no readable word
+// boundary, so a double click selects the whole field like a triple click.
+func TestDoubleClickObscuredFieldSelectsAll(t *testing.T) {
+	_, win, in := inputFixture(t, inputUI, 480, 320)
+	ti := MustByID[*TextField](win, "field")
+	ti.Text.Set("hello world")
+	ti.Obscure.Set(true)
+	b := absoluteRect(ti)
+	x := b.X + 16 + 2*8.8             // inside "hello"
+	in.MouseDown(x, b.Y+10, 0, false) // first click: caret
+	in.MouseUp(x, b.Y+10, 0)
+	in.MouseDown(x, b.Y+10, 0, false) // second click: all of a hidden value
+	in.MouseUp(x, b.Y+10, 0)
+	if a, e, ok := ti.Selection(); !ok || a != 0 || e != len("hello world") {
+		t.Fatalf("selection = %d..%d ok=%v, want 0..11", a, e, ok)
+	}
+}

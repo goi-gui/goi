@@ -108,19 +108,24 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 			pad = 12
 		}
 		w := lw + pad*2
+		gap := c.Gap
 		if c.Icon != "" {
 			size := c.LeadingIconSize
 			if size <= 0 {
 				size = 18
 			}
-			w += size + iconGap
+			w += size + gap
+		} else if c.LeadingSlot {
+			w += 24 + gap
 		}
 		if c.Trailing != "" {
 			size := c.TrailingIconSize
 			if size <= 0 {
 				size = 18
 			}
-			w += size + iconGap
+			w += size + gap
+		} else if c.TrailingSlot {
+			w += 24 + gap
 		}
 		return Metrics{W: w, H: 40}
 	case "IconButton":
@@ -180,7 +185,7 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 	case "RadioButton":
 		return Metrics{W: withLabel(20, 8, labelWidth(m, kind, label)), H: 20}
 	case "Switch":
-		return Metrics{W: withLabel(52, 8, labelWidth(m, kind, label)), H: 32}
+		return Metrics{W: withLabel(52, 8, styledLabelWidth(m, kind, label, c.LabelRole, c.LabelFontSize, c.LabelWeight)), H: 32}
 	case "Slider":
 		if c.Orientation == "vertical" {
 			return Metrics{W: 44, H: 200}
@@ -349,6 +354,10 @@ type ComponentView struct {
 	LabelRole                             string
 	LabelFontSize, LabelWeight            float64
 	LeadingIconSize, TrailingIconSize     float64
+	// Gap is a Button's icon/label gap; LeadingSlot and TrailingSlot say the
+	// button fills that end from a $leading/$trailing body rather than a glyph.
+	Gap                       float64
+	LeadingSlot, TrailingSlot bool
 }
 
 // strokeOr is a stroke width with the component's own fallback.
