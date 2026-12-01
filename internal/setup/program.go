@@ -595,7 +595,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	b.WriteString("syncProps()\n")
 	if len(inlines) > 0 {
 		for _, id := range ids {
-			if !takenSet[id] && isGoName(id) {
+			if !takenSet[id] && !generatedLocal(id) && isGoName(id) {
 				fmt.Fprintf(&b, "%s := goiNode(%q)\n", id, id)
 			}
 		}
@@ -1081,6 +1081,19 @@ func writeNodeProxies(b *strings.Builder, pkg string, ids []string, taken map[st
 		b.WriteString("\nvar window = goiWindow{}\n")
 	}
 	b.WriteString("\n")
+}
+
+// generatedLocal reports a name the factory already uses, so an element id
+// cannot shadow it.
+func generatedLocal(name string) bool {
+	switch name {
+	case "props", "store", "value", "call", "setupCall", "rawCall", "inline",
+		"syncProps", "syncStore", "flush", "flushLocal", "goiMount", "goiUnmount",
+		"goiGet", "goiArgs", "goiVarargs", "goiV", "goiH", "goiResult",
+		"goiName", "goiIndex", "goiCap", "raw", "v", "err", "m", "k":
+		return true
+	}
+	return false
 }
 
 // isGoName reports whether an id can name a Go variable.

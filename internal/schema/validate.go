@@ -2222,7 +2222,9 @@ func builtinNames() []string {
 var boolProp = &Prop{Name: "condition", Type: TypeBool}
 
 // condElement names a block condition in diagnostics: "{#if}.condition: ...".
-var condElement = &syntax.Element{Name: "{#if}"}
+// The caller sets Src to the block's file, so a local store in a condition
+// resolves the same way it does in an element.
+func condElement(src string) *syntax.Element { return &syntax.Element{Name: "{#if}", Src: src} }
 
 // anyProp marks a reference whose target type is not checked, because a
 // comparison decides the type itself (`r.title == "hide"`).
@@ -2230,6 +2232,7 @@ var anyProp = &Prop{Name: "value", Type: TypeString}
 
 // walkBlockRefs checks the references inside block conditions and arms.
 func (v *validator) walkBlockRefs(blk *syntax.Block) {
+	v.src = blk.Src
 	if blk.Kind == syntax.BlockContinue || blk.Kind == syntax.BlockBreak {
 		return
 	}
@@ -2238,14 +2241,14 @@ func (v *validator) walkBlockRefs(blk *syntax.Block) {
 		return
 	}
 	if blk.Kind == syntax.BlockSwitch {
-		v.checkRefs(condElement, anyProp, blk.Subject)
+		v.checkRefs(condElement(blk.Src), anyProp, blk.Subject)
 	}
 	for _, br := range blk.Branches {
 		if br.Cond != nil {
-			v.checkRefs(condElement, boolProp, br.Cond)
+			v.checkRefs(condElement(blk.Src), boolProp, br.Cond)
 		}
 		for _, val := range br.Vals {
-			v.checkRefs(condElement, anyProp, val)
+			v.checkRefs(condElement(blk.Src), anyProp, val)
 		}
 		for _, m := range br.Members {
 			switch x := m.(type) {
@@ -2261,6 +2264,7 @@ func (v *validator) walkBlockRefs(blk *syntax.Block) {
 // walkForRefs checks the references inside a range loop with its loop variables
 // in scope.
 func (v *validator) walkForRefs(blk *syntax.Block) {
+	v.src = blk.Src
 	keyShape, valShape, keyType, valType := v.checkForRange(blk)
 	defer func() {
 		v.scopes = v.scopes[:len(v.scopes)-1]
@@ -2649,7 +2653,7 @@ func (v *validator) checkEventRef(e *syntax.Element, ev EventDef, p *syntax.Prop
 				syntax.Suggest(x.Prop, WindowMethods))
 			return
 		}
-		if methodTakesArgs(x.Prop) {
+		if windowMethodTakesArgs(x.Prop) {
 			v.add(at, end,
 				fmt.Sprintf("%s.%s: window.%s takes arguments; write onClick: func() { window.%s(…) }",
 					e.Name, p.Name, x.Prop, x.Prop), "")
@@ -2658,7 +2662,7 @@ func (v *validator) checkEventRef(e *syntax.Element, ev EventDef, p *syntax.Prop
 		v.checkNoPayload(e, p.Name, at, end, x.Text(), ev.Payload)
 	default:
 		if target, ok := v.elems[x.ID]; ok && NodeMethod(x.Prop) {
-			if methodTakesArgs(x.Prop) {
+			if nodeMethodTakesArgs(x.Prop) {
 				v.add(at, end,
 					fmt.Sprintf("%s.%s: %s takes arguments; write onClick: func() { %s(…) }",
 						e.Name, p.Name, x.Text(), x.Text()), "")
@@ -2674,14 +2678,21 @@ func (v *validator) checkEventRef(e *syntax.Element, ev EventDef, p *syntax.Prop
 	}
 }
 
-// MethodTakesArgs reports whether a node or window method needs arguments of its own.
-// its own, so a bare value is not the right form.
-func MethodTakesArgs(name string) bool { return methodTakesArgs(name) }
+// MethodTakesArgs reports whether a node method needs arguments of its own.
+func MethodTakesArgs(name string) bool { return nodeMethodTakesArgs(name) }
 
-func methodTakesArgs(name string) bool {
+func nodeMethodTakesArgs(name string) bool {
 	switch name {
 	case "play", "pause", "stop", "toggle", "expand", "clear", "toggleFullscreen",
-		"minimize", "toggleMaximize", "close":
+		"fullscreen", "windowed":
+		return false
+	}
+	return true
+}
+
+func windowMethodTakesArgs(name string) bool {
+	switch name {
+	case "minimize", "toggleMaximize", "close":
 		return false
 	}
 	return true

@@ -250,8 +250,8 @@ var eventDefs = []EventDef{
 	{Name: "onChange", Payload: []syntax.Field{numberParam("value")}, Component: true},
 	{Name: "onEdit", Payload: []syntax.Field{stringParam("value")}, Component: true},
 	{Name: "onSubmit", Payload: []syntax.Field{stringParam("value")}, Component: true},
-	{Name: "onSelect", Payload: []syntax.Field{numberParam("value")}, Component: true},
-	{Name: "onHover", Payload: []syntax.Field{numberParam("value")}, Component: true},
+	{Name: "onSelect", Payload: []syntax.Field{intParam("value")}, Component: true},
+	{Name: "onHover", Payload: []syntax.Field{intParam("value")}, Component: true},
 	// Media: the payload is the position in seconds.
 	{Name: "onPlay", Payload: []syntax.Field{numberParam("value")}, Component: true},
 	{Name: "onPause", Payload: []syntax.Field{numberParam("value")}, Component: true},
@@ -276,6 +276,10 @@ func boolParam(name string) syntax.Field {
 
 func numberParam(name string) syntax.Field {
 	return syntax.Field{Name: name, Type: syntax.Type{Kind: syntax.TypeScalar, Name: "float64"}}
+}
+
+func intParam(name string) syntax.Field {
+	return syntax.Field{Name: name, Type: syntax.Type{Kind: syntax.TypeScalar, Name: "int"}}
 }
 
 func stringParam(name string) syntax.Field {

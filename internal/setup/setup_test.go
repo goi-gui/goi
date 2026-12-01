@@ -717,3 +717,23 @@ Window { Text { id: out text: run() } }`)
 		t.Fatalf("text = %#v", v)
 	}
 }
+
+// TestIDNamedInlineKeepsTheFactoryVariable: an element id may share a name with
+// a generated local, but the factory's own inline closure must win.
+func TestIDNamedInlineKeepsTheFactoryVariable(t *testing.T) {
+	f := parse(t, `setup { func ping() {} }
+Window { Column { Button { id: inline onClick: func() { ping() } } } }`)
+	if _, diag := schema.Validate(f); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	r, err := New(f.Setups, f.Stores, f.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := r.programs[f.Src]; p == nil {
+		t.Fatal("the setup did not compile to a program")
+	}
+	if err := r.CompileAll(); err != nil {
+		t.Fatal(err)
+	}
+}
