@@ -381,9 +381,19 @@ func indentSnippet(snippet, indent string) string {
 }
 
 // inDeclBlock reports whether off sits inside a top-level declaration block
-// (`props`, `bridge`, `data` or `type Name`), tracked by braces so an element
-// body that happens to contain the word does not count.
+// (`props`, `bridge`, `data` or `type Name struct`), tracked by braces so an
+// element body that happens to contain the word does not count.
 func inDeclBlock(src []byte, off int) bool {
+	prevWord := func(pos int) (string, int) {
+		for pos >= 0 && (src[pos] == ' ' || src[pos] == '\t' || src[pos] == '\n' || src[pos] == '\r') {
+			pos--
+		}
+		end := pos + 1
+		for pos >= 0 && isWordByte(src[pos]) {
+			pos--
+		}
+		return string(src[pos+1 : end]), pos
+	}
 	depth := 0
 	for i := off - 1; i >= 0; i-- {
 		switch src[i] {
@@ -394,28 +404,22 @@ func inDeclBlock(src []byte, off int) bool {
 				depth--
 				continue
 			}
-			j := i - 1
-			for j >= 0 && (src[j] == ' ' || src[j] == '\t' || src[j] == '\n' || src[j] == '\r') {
-				j--
-			}
-			end := j + 1
-			for j >= 0 && isWordByte(src[j]) {
-				j--
-			}
-			switch string(src[j+1 : end]) {
+			word, j := prevWord(i - 1)
+			switch word {
 			case "props", "bridge", "data":
 				return true
+			case "struct":
+				// `type Name struct {` — skip struct and the shape name.
+				_, j = prevWord(j)
+				word, _ = prevWord(j)
+				return word == "type"
 			}
-			// `type Name {` — the word before the brace is the type's name.
-			k := j
-			for k >= 0 && (src[k] == ' ' || src[k] == '\t') {
-				k--
+			// `type Name {` while the writer has not typed `struct` yet.
+			if word != "" {
+				word, _ = prevWord(j)
+				return word == "type"
 			}
-			wordEnd := k + 1
-			for k >= 0 && isWordByte(src[k]) {
-				k--
-			}
-			return string(src[k+1:wordEnd]) == "type"
+			return false
 		}
 	}
 	return false
@@ -4420,8 +4424,8 @@ func declItems() []completionResult {
 		},
 		{
 			Label: "type", Kind: kindKeyword, Detail: "declaration",
-			Snippet: "type ${1:Name} {\n\t$0\n}",
-			Documentation: &doc{Kind: "markdown", Value: "**type Row { title string }**\n\n" +
+			Snippet: "type ${1:Name} struct {\n\t$0\n}",
+			Documentation: &doc{Kind: "markdown", Value: "**type Row struct { title string }**\n\n" +
 				"Declares the shape of one row a `for … range` loop walks. A `bridge` slice of this " +
 				"type becomes `[]Row`."},
 		},

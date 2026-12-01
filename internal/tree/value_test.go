@@ -116,7 +116,7 @@ func TestRangeLoopForms(t *testing.T) {
 	Table map[string]string
 	Count int
 }
-type Row { Title string }
+type Row struct { Title string }
 Window {
 	Column {
 		for i, r := range bridge.Rows {
@@ -175,11 +175,11 @@ func TestNestedShapeFields(t *testing.T) {
 	tr, diag := BuildSource([]byte(`bridge {
 	Device Device
 }
-type Device {
+type Device struct {
 	Name string
 	Apps []App
 }
-type App { Name string }
+type App struct { Name string }
 Window {
 	Column {
 		Text { id: name text: bridge.Device.Name }
@@ -214,7 +214,7 @@ func TestIndexReadsAMapEntry(t *testing.T) {
 	tr, diag := BuildSource([]byte(`bridge {
 	Device Device
 }
-type Device { Temps map[string]float64 }
+type Device struct { Temps map[string]float64 }
 Window {
 	Column {
 		for k, v := range bridge.Device.Temps {
@@ -254,7 +254,7 @@ func TestGoBuiltins(t *testing.T) {
 	Name  string
 	Count int
 }
-type Row { title string }
+type Row struct { title string }
 Window {
 	Column {
 		Text { id: rows text: formatf("%d", len(bridge.Rows)) }

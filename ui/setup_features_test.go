@@ -34,7 +34,7 @@ bridge {
 	getTitle() string
 }
 
-type User {
+type User struct {
 	ID    string
 	name  string
 	score int

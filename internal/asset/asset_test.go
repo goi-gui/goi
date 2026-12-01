@@ -372,7 +372,7 @@ Window {
 	rows []row
 }
 
-type row {
+type row struct {
 	title string
 }
 
@@ -583,7 +583,7 @@ func TestPropCanCarryAList(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import List "./List.goi"
 bridge { rows []ticket }
-type ticket { title string }
+type ticket struct { title string }
 Window {
 	Column {
 		List { rows: bridge.rows }
@@ -840,12 +840,12 @@ func TestShapeDuplicatesAcrossPagesMerge(t *testing.T) {
 bridge {
 	rows []row
 }
-type row { id string }
+type row struct { id string }
 Window { Page {} }`,
 		"Page.goi": `bridge {
 	rows []row
 }
-type row { id string }
+type row struct { id string }
 Column {
 	for _, row := range bridge.rows {
 		Text { text: row.id }
@@ -873,10 +873,10 @@ func TestShapeDuplicateFieldsMustMatch(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import Page "./Page.goi"
 bridge { rows []row }
-type row { id string }
+type row struct { id string }
 Window { Page {} }`,
 		"Page.goi": `bridge { rows []row }
-type row { id int }
+type row struct { id int }
 Column { }`,
 	})
 	if _, err := load(t, dir, "Main.goi"); err == nil || !strings.Contains(err.Error(), "row type") {
@@ -949,14 +949,14 @@ bridge {
 	selectedDevice Device
 }
 
-type Device { Name string }
+type Device struct { Name string }
 
 Window { Part { device: bridge.selectedDevice } }`,
 		"Part.goi": `props {
 	device Device
 }
 
-type Device { Name string }
+type Device struct { Name string }
 
 Column { Text { text: props.device.Name } }`,
 	})

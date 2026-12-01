@@ -311,7 +311,7 @@ func TestLoopVariablesCarryGoTypes(t *testing.T) {
 	onName   func(name string)
 }
 
-type loopChannel {
+type loopChannel struct {
 	Name string
 }
 
@@ -342,7 +342,7 @@ Window {
 	channels []loopChannel
 	onIndex  func(index int)
 }
-type loopChannel {
+type loopChannel struct {
 	Name string
 }
 Window {

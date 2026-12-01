@@ -388,7 +388,7 @@ func TestReloadKeepsSetData(t *testing.T) {
 	rows  []row
 }
 
-type row {
+type row struct {
 	label string
 }
 

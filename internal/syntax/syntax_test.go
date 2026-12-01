@@ -158,11 +158,11 @@ func TestParseNestedFieldRef(t *testing.T) {
 	src := `bridge {
 	device Device
 }
-type Device {
+type Device struct {
 	Name string
 	Apps []App
 }
-type App { Name string }
+type App struct { Name string }
 Window {
 	Column {
 		Text { text: bridge.device.Name }
@@ -365,7 +365,7 @@ props {
 	Label string
 }
 bridge { Rows []S }
-type S { Name string }
+type S struct { Name string }
 Column { }`))
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
@@ -547,7 +547,7 @@ func TestParseDataAndFor(t *testing.T) {
 	loading bool
 	tickets []ticket
 }
-type ticket {
+type ticket struct {
 	title  string
 	unread bool
 }
@@ -588,7 +588,7 @@ func TestParseForForms(t *testing.T) {
 		{"for i, row := range bridge.rows { }", "i", "row", ""},
 	}
 	for _, tc := range cases {
-		src := "bridge { rows []row }\ntype row { a string }\nWindow { Column { " + tc.src + " } }"
+		src := "bridge { rows []row }\ntype row struct { a string }\nWindow { Column { " + tc.src + " } }"
 		f, diag := Parse([]byte(src))
 		if !diag.Empty() {
 			t.Errorf("%q: %v", tc.src, diag)
@@ -791,6 +791,8 @@ func TestParseDataErrors(t *testing.T) {
 		"data { rows [] }\nWindow { }":            "expected a type",
 		"data { rows: []row }\nWindow { }":        "expected a type",
 		"data rows\nWindow { }":                   "expected '{' after the shape name",
+		"type row { a string }\nWindow { }":       "expected 'struct' after the shape name",
+		"type row struct\nWindow { }":             "expected '{' after 'struct'",
 		"bridge { r map[int]string }\nWindow { }": "",
 	}
 	for src, want := range cases {
@@ -835,7 +837,7 @@ func TestParseBridge(t *testing.T) {
 	OnOpen func(id string)
 	OnSave func(title string, count uint)
 }
-type post { id string, title string }
+type post struct { id string, title string }
 Window {
 	Column {
 		for _, post := range bridge.Posts {

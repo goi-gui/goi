@@ -172,7 +172,7 @@ func TestSVGSrcFromLoopVariable(t *testing.T) {
 	rows []Row
 }
 
-type Row {
+type Row struct {
 	icon string
 }
 
@@ -225,7 +225,7 @@ func TestSVGInRowBuiltAfterTheDesignLoads(t *testing.T) {
 	rows []Row
 }
 
-type Row {
+type Row struct {
 	icon string
 }
 

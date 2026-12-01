@@ -17,7 +17,7 @@ func parseErr(src []byte) (*syntax.File, syntax.Diagnostics) {
 // slice, a map, a shape and variadic primitives, which the runtime converts
 // from the values a row or a bridge field holds.
 func TestSetupCompositeArguments(t *testing.T) {
-	f := parse(t, `type Row { Name string }
+	f := parse(t, `type Row struct { Name string }
 setup {
 	func first(xs []string) string { return xs[0] }
 	func total(m map[string]int) int { return m["a"] }

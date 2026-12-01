@@ -92,7 +92,7 @@ func TestBridgeListKeepsItsDeclaredType(t *testing.T) {
 	tickets []ticket
 }
 
-type ticket {
+type ticket struct {
 	title  string
 	tags   []string
 	unread bool

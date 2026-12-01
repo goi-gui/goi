@@ -9,7 +9,7 @@ const dataUI = `bridge {
 	count float64
 	rows []row
 }
-type row { title string, unread bool }
+type row struct { title string, unread bool }
 Window {
 	Column {
 		id: list

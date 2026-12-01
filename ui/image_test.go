@@ -724,7 +724,7 @@ func TestImageInRowBuiltAfterTheDesignLoads(t *testing.T) {
 	rows []Row
 }
 
-type Row {
+type Row struct {
 	badge string
 }
 
@@ -776,7 +776,7 @@ func TestImageSrcFromLoopVariable(t *testing.T) {
 	rows []Row
 }
 
-type Row {
+type Row struct {
 	badge string
 }
 

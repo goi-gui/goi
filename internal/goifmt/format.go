@@ -110,7 +110,7 @@ func (p *printer) document() {
 		sh := sh
 		section(func() {
 			p.commentsBefore(sh.NameAt)
-			p.b.WriteString("type " + sh.Name + " {\n")
+			p.b.WriteString("type " + sh.Name + " struct {\n")
 			p.depth++
 			p.fieldLines(sh.Fields)
 			p.depth--

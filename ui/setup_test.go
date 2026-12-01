@@ -262,7 +262,7 @@ func TestSetupBridgeListKeepsItsType(t *testing.T) {
 	scores  map[string]int
 }
 
-type ticket {
+type ticket struct {
 	title  string
 	tags   []string
 	unread bool
@@ -361,7 +361,7 @@ func TestSetupBridgeListFallsBack(t *testing.T) {
 	tickets []ticket
 }
 
-type ticket {
+type ticket struct {
 	title string
 }
 
@@ -471,7 +471,7 @@ func TestSetupBridgeFieldsIgnoreCase(t *testing.T) {
 	users []User
 }
 
-type User {
+type User struct {
 	ID   string
 	Name string
 }
@@ -519,7 +519,7 @@ func TestSetupBridgeFieldsIgnoreCaseFallsBack(t *testing.T) {
 	users []User
 }
 
-type User {
+type User struct {
 	ID   string
 	Name string
 }
@@ -693,7 +693,7 @@ func TestSetupPropsKeepListTypes(t *testing.T) {
 	fsys := fstest.MapFS{
 		"Main.goi": {Data: []byte(`import Part "./Part.goi"
 bridge { users []User }
-type User { name string }
+type User struct { name string }
 Window { Part { users: bridge.users } }`)},
 		"Part.goi": {Data: []byte(`props { users []User }
 setup {
@@ -1113,7 +1113,7 @@ func TestSetupWritesBridgeValues(t *testing.T) {
 	users   []User
 }
 
-type User { name string }
+type User struct { name string }
 
 setup {
 	func setIt() {

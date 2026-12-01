@@ -34,7 +34,7 @@ type File struct {
 	// Setups holds the `setup { ... }` blocks, one per file. Code is the Go
 	// source between the braces, kept verbatim for the interpreter.
 	Setups []Setup
-	// Shapes is one `type Name { ... }` per row type a for loop can walk.
+	// Shapes is one `type Name struct { ... }` per row type a for loop can walk.
 	Shapes []DataShape
 	// Fragment records a `$children` slot. A file that has one is a fragment
 	// too: it is opened on its own only to preview it, without children.
@@ -203,7 +203,7 @@ type DataField = Field
 // Prop is one entry of a fragment's `props { title string }` block.
 type Prop = Field
 
-// DataShape is `type ticket { title string }`, the row type a for loop walks.
+// DataShape is `type ticket struct { title string }`, the row type a for loop walks.
 type DataShape struct {
 	Name   string
 	NameAt Pos

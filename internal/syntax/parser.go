@@ -536,7 +536,7 @@ func (p *parser) parseSetup(f *File) {
 }
 
 // parseData reads either the variables block (`bridge { loading bool }`, also
-// spelled `data { ... }`) or one row shape (`type ticket { title string }`).
+// spelled `data { ... }`) or one row shape (`type ticket struct { title string }`).
 func (p *parser) parseData(f *File) {
 	kw := p.next() // "data", "bridge" or "type"
 	name := p.peek()
@@ -554,7 +554,21 @@ func (p *parser) parseData(f *File) {
 		return
 	}
 	p.next()
-	if p.peek().kind != tokLBrace {
+	if kw.text == "type" {
+		// A shape reads like Go: `type Ticket struct { ... }`.
+		st := p.peek()
+		if st.kind != tokIdent || st.text != "struct" {
+			p.errorf(st, "expected 'struct' after the shape name")
+			p.sync()
+			return
+		}
+		p.next()
+		if p.peek().kind != tokLBrace {
+			p.errorf(p.peek(), "expected '{' after 'struct'")
+			p.sync()
+			return
+		}
+	} else if p.peek().kind != tokLBrace {
 		p.errorf(p.peek(), "expected '{' after the shape name")
 		p.sync()
 		return

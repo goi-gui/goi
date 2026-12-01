@@ -13,7 +13,7 @@ const bridgeUI = `bridge {
 	rows []row
 	onOpen func(id string)
 }
-type row { id string }
+type row struct { id string }
 Window {
 	Column {
 		for _, row := range bridge.rows {

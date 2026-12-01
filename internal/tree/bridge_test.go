@@ -18,7 +18,7 @@ const bridgeUI = `bridge {
 	onNote func(text string)
 	onIndex func(index float64)
 }
-type row { id string, title string }
+type row struct { id string, title string }
 Window {
 	Column {
 		for _, row := range bridge.rows {
@@ -232,7 +232,7 @@ func TestLoopIndexIsAValue(t *testing.T) {
 		channels []loopChannel
 		onPick   func(index int)
 	}
-	type loopChannel {
+	type loopChannel struct {
 		Name string
 	}
 	Window {

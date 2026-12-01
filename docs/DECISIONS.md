@@ -3350,3 +3350,9 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   blocky; a 96px SVG drawn at 24dp showed that clearly, while the browser's
   vector render was smooth. The pack now sizes the crop to the drawn device
   pixels, so the sampler runs at 1:1 and the Go box filter does the reduction.
+- **A row shape reads like Go: `type Ticket struct { ... }`.** The old
+  `type Ticket { ... }` form is now a diagnostic, so a `.goi` type declaration
+  looks like the Go it matches. The parser requires the `struct` keyword only
+  on a `type` declaration; `bridge` and `data` blocks are unchanged, and
+  `goifmt` writes the keyword. The LSP completion and its documentation use the
+  same spelling.

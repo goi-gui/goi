@@ -618,7 +618,7 @@ func TestCompletionOffersElementsInsideSwitchArm(t *testing.T) {
 func TestCompletionOffersFieldsOfANestedLoop(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := "bridge {\n\tdevice Device\n}\ntype Device {\n\tUsers []User\n}\ntype User {\n\tImgURL string\n}\nWindow {\n\tColumn {\n\t\tfor _, user := range bridge.device.Users {\n\t\t\tText { text: user. }\n\t\t}\n\t}\n}\n"
+	src := "bridge {\n\tdevice Device\n}\ntype Device struct {\n\tUsers []User\n}\ntype User struct {\n\tImgURL string\n}\nWindow {\n\tColumn {\n\t\tfor _, user := range bridge.device.Users {\n\t\t\tText { text: user. }\n\t\t}\n\t}\n}\n"
 	uri := writeDesign(t, dir, "main.goi", src)
 	c.openDoc(uri, src)
 
@@ -637,7 +637,7 @@ func TestCompletionOffersFieldsOfANestedLoop(t *testing.T) {
 func TestCompletionOffersShapeFields(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := "bridge {\n\tdevice Device\n}\ntype Device {\n\tName string\n\tApps []App\n}\ntype App { Name string }\nWindow {\n\tColumn {\n\t\tText { text: bridge.device. }\n\t}\n}\n"
+	src := "bridge {\n\tdevice Device\n}\ntype Device struct {\n\tName string\n\tApps []App\n}\ntype App struct { Name string }\nWindow {\n\tColumn {\n\t\tText { text: bridge.device. }\n\t}\n}\n"
 	uri := writeDesign(t, dir, "main.goi", src)
 	c.openDoc(uri, src)
 
@@ -655,7 +655,7 @@ func TestCompletionOffersShapeFields(t *testing.T) {
 	}
 
 	// A prop walks its declared type too.
-	part := "props {\n\tdevice Device\n}\ntype Device {\n\tName string\n}\nColumn {\n\tText { text: props.device. }\n}\n"
+	part := "props {\n\tdevice Device\n}\ntype Device struct {\n\tName string\n}\nColumn {\n\tText { text: props.device. }\n}\n"
 	uri2 := writeDesign(t, dir, "part.goi", part)
 	c.openDoc(uri2, part)
 	labels = map[string]bool{}
@@ -1253,7 +1253,7 @@ func TestDataAndEachAreKnownToTheEditor(t *testing.T) {
 	rows []ticket
 	loading bool
 }
-type ticket { title string, unread bool }
+type ticket struct { title string, unread bool }
 Window {
 	Column {
 		for _, r := range bridge.rows {
@@ -1308,7 +1308,7 @@ Window {
 	// The completion file above does not parse (open dots), and the outline is
 	// only built for a file that does, so a clean copy is used here.
 	clean := `bridge { rows []ticket }
-type ticket { title string, unread bool }
+type ticket struct { title string, unread bool }
 Window {
 	Column {
 		for _, r := range bridge.rows {
@@ -1648,7 +1648,7 @@ func TestFormatfAndCompositePropsAreKnownToTheEditor(t *testing.T) {
 	onOpen func(id string)
 	count float64
 }
-type ticket { title string }
+type ticket struct { title string }
 Column {
 	Text { text: formatf("%v items", props.count) }
 	Button { label: "x" onClick: props. }
@@ -1735,7 +1735,7 @@ bridge {
 	Count int
 	OnAdd func(n int)
 }
-type ticket {
+type ticket struct {
 	title  string
 	unread bool
 }
@@ -1789,7 +1789,7 @@ Window {
 	clean := `props {
 	Rows []ticket
 }
-type ticket {
+type ticket struct {
 	title  string
 	unread bool
 }
@@ -1847,7 +1847,7 @@ func TestFragmentInstanceCompletesItsProps(t *testing.T) {
 	OnStep func(delta int)
 	Rows   []Row
 }
-type Row { title string }
+type Row struct { title string }
 Column {
 	spacing: 4
 	$header
@@ -1980,7 +1980,7 @@ func TestDefinitionOfSetupFunctionAndBridgeParts(t *testing.T) {
 	selectedDevice Device
 }
 
-type Device {
+type Device struct {
 	CPUUsage map[string]float64
 }
 
@@ -2194,11 +2194,11 @@ func TestDefinitionOfPropsAndLoopFields(t *testing.T) {
 	user DeviceUser
 }
 
-type DeviceUser {
+type DeviceUser struct {
 	ImgURL string
 }
 
-type Device {
+type Device struct {
 	Users []DeviceUser
 }
 
@@ -2255,12 +2255,12 @@ func TestDefinitionOfTypeAndSetupCode(t *testing.T) {
 	fetchDevice    func(id string)
 }
 
-type Device {
+type Device struct {
 	Serial      string
 	Connections []Connection
 }
 
-type Connection {
+type Connection struct {
 	MacAddress string
 }
 

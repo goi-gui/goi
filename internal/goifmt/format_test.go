@@ -18,7 +18,7 @@ count int
 onStep func(delta int)
 }
 
-type Row { a string
+type Row struct { a string
 b int }
 /* a block comment */
 Window { // root
@@ -45,7 +45,7 @@ bridge {
 	onStep func(delta int)
 }
 
-type Row {
+type Row struct {
 	a string
 	b int
 }
@@ -661,7 +661,7 @@ func TestFormatNilAndNegative(t *testing.T) {
 // TestFormatVariadicHandler keeps the `...T` spelling in a bridge handler.
 func TestFormatVariadicHandler(t *testing.T) {
 	src := `bridge { all(ids ...string) take(rows []Row) }
-type Row { Name string }
+type Row struct { Name string }
 Window { Text { text: "x" } }`
 	got := string(Source([]byte(src)))
 	if !strings.Contains(got, "...string") || !strings.Contains(got, "[]Row") {

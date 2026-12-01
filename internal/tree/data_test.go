@@ -17,7 +17,7 @@ const eachUI = `bridge {
 	loading bool
 	count float64
 }
-type row { title string, unread bool, count float64 }
+type row struct { title string, unread bool, count float64 }
 Window {
 	Column {
 		id: list
@@ -103,8 +103,8 @@ func TestEachAcceptsAnySliceAndMap(t *testing.T) {
 // still in scope inside the inner arm.
 func TestNestedEachWalksTheInnerList(t *testing.T) {
 	src := `bridge { groups []group }
-type group { name string, items []item }
-type item { label string }
+type group struct { name string, items []item }
+type item struct { label string }
 Window {
 	Column {
 		id: list
@@ -158,7 +158,7 @@ func TestGoiTagNamesStructFields(t *testing.T) {
 
 	// The design reads the tagged name because the declarations say so.
 	tr, diag := BuildSource([]byte(`bridge { Users []User }
-type User { fullName string }
+type User struct { fullName string }
 Window { Column { for _, u := range bridge.Users { Text { text: u.fullName } } } }`), nil)
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)

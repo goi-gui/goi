@@ -126,7 +126,7 @@ func TestPreviewStandsInForACompositeProp(t *testing.T) {
 	Labels map[string]string
 	OnStep func(delta int)
 }
-type Row { Title string }
+type Row struct { Title string }
 Column {
 	for _, row := range props.Rows {
 		Text { text: row.Title onClick: props.OnStep(1) }

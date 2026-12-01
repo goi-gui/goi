@@ -239,7 +239,7 @@ func TestGeomDataFromLoop(t *testing.T) {
 	tr, diag := BuildSource([]byte(`bridge {
 		Geoms []GeomData
 	}
-	type GeomData {
+	type GeomData struct {
 		Data [][]float64
 	}
 	Window {
@@ -281,7 +281,7 @@ type testItem struct {
 // after the loop, so the marker disappeared under the polygons.
 func TestLoopRowsKeepTheirSourceOrder(t *testing.T) {
 	tr, diag := BuildSource([]byte(`bridge { Items []item }
-	type item { Label string }
+	type item struct { Label string }
 	Window {
 		Column {
 			id: col
