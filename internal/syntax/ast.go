@@ -518,6 +518,7 @@ const (
 	ModifierValueKind
 	ListKind
 	SlotRefKind
+	FuncLitKind
 	DurationKind
 	ThemeTransitionKind
 	IndexKind
@@ -763,6 +764,24 @@ func (*SlotRef) Kind() ValueKind { return SlotRefKind }
 
 // Pos implements Value.
 func (s *SlotRef) Pos() Pos { return s.At }
+
+// FuncLit is an inline Go function value: `func(value string) { props.save(value) }`.
+// Params and Result are the signature the design wrote; Body is the raw Go
+// source between the braces, interpreted by the setup engine.
+type FuncLit struct {
+	At     Pos
+	Params []Field
+	Result *Type
+	Body   string
+	BodyAt Pos
+	End    Pos
+}
+
+// Kind implements Value.
+func (*FuncLit) Kind() ValueKind { return FuncLitKind }
+
+// Pos implements Value.
+func (f *FuncLit) Pos() Pos { return f.At }
 
 // Call is a function call: `store.Auth.onOpen(post.id)` as the whole value of an
 // event property, or a builtin such as `formatf("%d items", count)` in a value.

@@ -1679,3 +1679,29 @@ Window { Text { text: brace() } }`
 		t.Fatalf("root = %v", f.Root)
 	}
 }
+
+// TestParseFuncLit: an inline Go function is a value, with its body captured as
+// raw source so .goi operators in it are not tokenized.
+func TestParseFuncLit(t *testing.T) {
+	src := `Window { Button { onClick: func(value string) string {
+	return store.Auth.save(value) + "!"
+} } }`
+	f, diag := Parse([]byte(src))
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	btn := f.Root.Members[0].(*Element)
+	lit, ok := btn.Prop("onClick").Value.(*FuncLit)
+	if !ok {
+		t.Fatalf("value = %#v", btn.Prop("onClick").Value)
+	}
+	if len(lit.Params) != 1 || lit.Params[0].Name != "value" || lit.Params[0].Type.Name != "string" {
+		t.Fatalf("params = %+v", lit.Params)
+	}
+	if lit.Result == nil || lit.Result.Name != "string" {
+		t.Fatalf("result = %+v", lit.Result)
+	}
+	if !strings.Contains(lit.Body, "store.Auth.save(value)") {
+		t.Fatalf("body = %q", lit.Body)
+	}
+}

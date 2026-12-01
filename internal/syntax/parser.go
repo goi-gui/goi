@@ -2188,6 +2188,10 @@ func (p *parser) parseTerm() (Value, bool) {
 		return v, true
 	case tokIdent:
 		id := p.next()
+		if id.text == "func" && p.peek().kind == tokLParen {
+			p.i-- // parseFuncLit consumes the func again
+			return p.parseFuncLit()
+		}
 		if id.text == "nil" {
 			// `nil` clears a property whose default means "inherit". The
 			// schema decides where it is legal.
@@ -2303,6 +2307,47 @@ func (p *parser) parseBuiltin(name string, at Pos) (Value, bool) {
 	}
 	p.next() // ')'
 	return call, true
+}
+
+// parseFuncLit reads `func(value string) { body }`, a Go function value. The
+// lexer captures the body as one raw token, so only the signature is parsed by
+// the .goi grammar.
+func (p *parser) parseFuncLit() (Value, bool) {
+	kw := p.next() // func
+	if p.peek().kind != tokLParen {
+		p.errorf(p.peek(), "expected '(' after func")
+		return nil, false
+	}
+	p.next()
+	params, ok := p.parseFuncArgs()
+	if !ok {
+		p.sync()
+		return nil, false
+	}
+	var result *Type
+	if r, ok := p.parseOptionalResult(); ok {
+		result = &r
+	}
+	if p.peek().kind != tokLBrace {
+		p.errorf(p.peek(), "expected '{' to open the function body")
+		p.sync()
+		return nil, false
+	}
+	p.next()
+	body := p.peek()
+	if body.kind != tokRaw {
+		p.errorf(body, "expected Go source in the function body")
+		p.sync()
+		return nil, false
+	}
+	p.next()
+	if p.peek().kind != tokRBrace {
+		p.errorf(p.peek(), "expected '}' to close the function body")
+		p.sync()
+		return nil, false
+	}
+	close := p.next()
+	return &FuncLit{At: kw.pos, Params: params, Result: result, Body: body.text, BodyAt: body.pos, End: close.end}, true
 }
 
 // parseCall reads `store.Auth.onOpen(post.id, "now")`, the value of an event

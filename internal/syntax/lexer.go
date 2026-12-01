@@ -72,6 +72,11 @@ type lexer struct {
 	// depth counts open braces, so a setup keyword inside an element is read as
 	// an ordinary identifier rather than a raw block.
 	depth int
+	// funcBodyOpen/Close mark an inline Go function literal's body, captured as
+	// raw source so the .goi lexer never sees its operators.
+	funcBodyOpen  int
+	funcBodyClose int
+	funcBodySet   bool
 }
 
 func newLexer(src []byte) *lexer {
@@ -97,6 +102,10 @@ func (l *lexer) run() ([]token, Diagnostics) {
 		c := l.src[l.off]
 		switch {
 		case c == '{':
+			if l.funcBodySet && start == l.funcBodyOpen {
+				l.lexFuncBody(start)
+				continue
+			}
 			if l.depth == 0 && l.setupAhead() {
 				l.lexSetup(start)
 				continue
@@ -245,6 +254,10 @@ func (l *lexer) run() ([]token, Diagnostics) {
 		case c >= '0' && c <= '9':
 			l.lexNumber(start)
 		case c == '_' || isLetter(c):
+			if l.funcLiteralAhead(start) {
+				// Header tokens still parse normally; the body at funcBodyOpen
+				// is captured raw by lexFuncBody.
+			}
 			l.lexIdent(start)
 		default:
 			r, size := utf8.DecodeRune(l.src[l.off:])
@@ -262,6 +275,194 @@ func (l *lexer) emit(t token) { l.toks = append(l.toks, t) }
 func (l *lexer) setupAhead() bool {
 	n := len(l.toks)
 	return n > 0 && l.toks[n-1].kind == tokIdent && l.toks[n-1].text == "setup"
+}
+
+// funcLiteralAhead reports whether the func at start opens a function literal,
+// and records the body braces. A func type in a declaration is preceded by a
+// name, so the previous-token guard keeps it out.
+func (l *lexer) funcLiteralAhead(start int) bool {
+	if start+4 > len(l.src) || string(l.src[start:start+4]) != "func" {
+		return false
+	}
+	if n := len(l.toks); n > 0 {
+		switch l.toks[n-1].kind {
+		case tokIdent, tokRParen, tokRBracket, tokRBrace:
+			return false
+		}
+	}
+	i := start + 4
+	i = skipSpaceNoNewline(l.src, i)
+	if i >= len(l.src) || l.src[i] != '(' {
+		return false
+	}
+	close, ok := scanGoParens(l.src, i)
+	if !ok {
+		return false
+	}
+	i = skipSpaceNoNewline(l.src, close+1)
+	if i < len(l.src) && l.src[i] == '{' {
+		return l.setFuncBody(i)
+	}
+	next, ok := skipTypeNoNewline(l.src, i)
+	if !ok {
+		return false
+	}
+	i = skipSpaceNoNewline(l.src, next)
+	if i >= len(l.src) || l.src[i] != '{' {
+		return false
+	}
+	return l.setFuncBody(i)
+}
+
+func (l *lexer) setFuncBody(open int) bool {
+	save := l.off
+	l.off = open + 1
+	end, ok := l.scanSetupBody()
+	l.off = save
+	if !ok {
+		return false
+	}
+	l.funcBodyOpen, l.funcBodyClose, l.funcBodySet = open, end, true
+	return true
+}
+
+// lexFuncBody emits the literal body as one raw token, then its closing brace.
+func (l *lexer) lexFuncBody(open int) {
+	l.off++ // '{'
+	l.emit(token{kind: tokLBrace, pos: Pos(open), end: Pos(l.off)})
+	start := l.off
+	l.off = l.funcBodyClose
+	l.emit(token{kind: tokRaw, pos: Pos(start), end: Pos(l.funcBodyClose), text: string(l.src[start:l.funcBodyClose])})
+	l.off++ // the closing '}'
+	l.emit(token{kind: tokRBrace, pos: Pos(l.funcBodyClose), end: Pos(l.off)})
+	l.funcBodySet = false
+}
+
+func skipSpaceNoNewline(src []byte, i int) int {
+	for i < len(src) && (src[i] == ' ' || src[i] == '\t' || src[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// scanGoParens finds the ')' matching the '(' at i, skipping strings, runes,
+// raw strings and comments.
+func scanGoParens(src []byte, i int) (int, bool) {
+	depth := 0
+	for i < len(src) {
+		switch src[i] {
+		case '(':
+			depth++
+			i++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i, true
+			}
+			i++
+		case '"', '\'':
+			q := src[i]
+			i++
+			for i < len(src) {
+				if src[i] == '\\' {
+					i += 2
+					continue
+				}
+				if src[i] == q || src[i] == '\n' {
+					i++
+					break
+				}
+				i++
+			}
+		case '`':
+			i++
+			for i < len(src) && src[i] != '`' {
+				i++
+			}
+			if i < len(src) {
+				i++
+			}
+		case '/':
+			if i+1 < len(src) && src[i+1] == '/' {
+				i += 2
+				for i < len(src) && src[i] != '\n' {
+					i++
+				}
+				continue
+			}
+			if i+1 < len(src) && src[i+1] == '*' {
+				i += 2
+				for i+1 < len(src) && !(src[i] == '*' && src[i+1] == '/') {
+					i++
+				}
+				if i+1 < len(src) {
+					i += 2
+				}
+				continue
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	return 0, false
+}
+
+// skipTypeNoNewline skips a .goi type on the same line, so a function literal's
+// optional result can be told from the next declaration.
+func skipTypeNoNewline(src []byte, i int) (int, bool) {
+	i = skipSpaceNoNewline(src, i)
+	if i >= len(src) {
+		return 0, false
+	}
+	if src[i] == '[' {
+		j := skipSpaceNoNewline(src, i+1)
+		if j >= len(src) || src[j] != ']' {
+			return 0, false
+		}
+		return skipTypeNoNewline(src, j+1)
+	}
+	if !isLetter(src[i]) && src[i] != '_' {
+		return 0, false
+	}
+	start := i
+	for i < len(src) && (isLetter(src[i]) || isDigit(src[i]) || src[i] == '_') {
+		i++
+	}
+	name := string(src[start:i])
+	if name == "map" {
+		j := skipSpaceNoNewline(src, i)
+		if j >= len(src) || src[j] != '[' {
+			return 0, false
+		}
+		j = skipSpaceNoNewline(src, j+1)
+		// key type
+		k, ok := skipTypeNoNewline(src, j)
+		if !ok {
+			return 0, false
+		}
+		k = skipSpaceNoNewline(src, k)
+		if k >= len(src) || src[k] != ']' {
+			return 0, false
+		}
+		return skipTypeNoNewline(src, k+1)
+	}
+	if name == "func" {
+		j := skipSpaceNoNewline(src, i)
+		if j >= len(src) || src[j] != '(' {
+			return 0, false
+		}
+		end, ok := scanGoParens(src, j)
+		if !ok {
+			return 0, false
+		}
+		j = skipSpaceNoNewline(src, end+1)
+		if j < len(src) && src[j] == '{' {
+			return j, true
+		}
+		return skipTypeNoNewline(src, j)
+	}
+	return i, true
 }
 
 // lexSetup captures a setup body as raw Go source. The .goi lexer does not know
