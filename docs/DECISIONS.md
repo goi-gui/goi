@@ -3378,3 +3378,11 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   number, and `onScroll` takes `x`, `y`, `maxX`, `maxY` and `byUser`. This
   replaces the old call spelling and the reserved `event` value, and it keeps
   one signature rule for named and inline handlers.
+- **Setup gets one interpreter per file, not one for the design.** Yaegi stores a
+  package's globals in a shared frame per interpreter, so two setup files that
+  both declare `props` and `store` overwrote each other's slots: the second
+  file's `store` could read the first file's `props`, which showed up as a
+  `reflect.Set` panic in a fragment with a local store. Each program now owns
+  its interpreter and its own import registration. This reverses the sharing
+  decision above; isolation is worth the saved compile time because a setup
+  file with globals cannot be compiled into a shared interpreter correctly.

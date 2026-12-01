@@ -17,20 +17,22 @@ import (
 	"github.com/traefik/yaegi/interp"
 )
 
-// program is one setup file compiled once into the shared machine. Every
+// program is one setup file compiled once into its own interpreter. Every
 // fragment instance is a pair of closures over local variables, not another
 // interpreter.
 type program struct {
-	m        *machine
-	st       syntax.Setup
-	code     string
-	src      string
-	pkg      string
-	storePkg string
-	imports  []gosetup.Import
-	funcs    map[string]bool
-	values   map[string]bool
-	hasStore bool
+	m          *machine
+	i          *interp.Interpreter
+	registered map[string]bool
+	st         syntax.Setup
+	code       string
+	src        string
+	pkg        string
+	storePkg   string
+	imports    []gosetup.Import
+	funcs      map[string]bool
+	values     map[string]bool
+	hasStore   bool
 	// writesStore is set when the body assigns a bridge field, so only those
 	// files pay to compare and publish the values after a call.
 	writesStore bool
@@ -64,15 +66,17 @@ func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.Data
 		return nil, err
 	}
 	p := &program{
-		m:        m,
-		st:       st,
-		code:     body,
-		src:      src,
-		imports:  imports,
-		pkg:      fmt.Sprintf("goi%d", index),
-		storePkg: storePkg,
-		hasStore: len(storesVisible(stores, st.Src)) > 0,
-		synced:   ^uint64(0),
+		m:          m,
+		i:          interp.New(interp.Options{}),
+		registered: map[string]bool{},
+		st:         st,
+		code:       body,
+		src:        src,
+		imports:    imports,
+		pkg:        fmt.Sprintf("goi%d", index),
+		storePkg:   storePkg,
+		hasStore:   len(storesVisible(stores, st.Src)) > 0,
+		synced:     ^uint64(0),
 	}
 	p.funcs, _ = functionNames(st.Code)
 	p.values, _ = valueNames(body)
@@ -86,8 +90,8 @@ func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.Data
 	return p, nil
 }
 
-// compile evaluates this file in the shared machine on first use. A design
-// with a hundred fragments only pays for the ones the page actually shows.
+// compile evaluates this file on first use. A design with a hundred fragments
+// only pays for the ones the page actually shows.
 func (p *program) compile() error {
 	if p == nil {
 		return nil
@@ -96,12 +100,11 @@ func (p *program) compile() error {
 		return p.compileErr
 	}
 	p.compiled = true
-	m := p.m
-	if err := useImports(m.i, p.imports, m.registered); err != nil {
+	if err := useImports(p.i, p.imports, p.registered); err != nil {
 		p.compileErr = evalError(p.st, err)
 		return p.compileErr
 	}
-	if err := m.i.Use(interp.Exports{
+	if err := p.i.Use(interp.Exports{
 		p.storePkg + "/" + p.storePkg: {
 			"Data":        reflect.ValueOf(p.storeData),
 			"Call":        reflect.ValueOf(p.storeCall),
@@ -128,17 +131,17 @@ func (p *program) compile() error {
 		p.compileErr = err
 		return err
 	}
-	if _, err := m.i.Eval("package " + p.pkg + "\n" + p.src); err != nil {
+	if _, err := p.i.Eval("package " + p.pkg + "\n" + p.src); err != nil {
 		p.compileErr = evalError(p.st, err)
 		return p.compileErr
 	}
-	v, err := m.i.Eval(p.pkg + ".goiNewSetup")
+	v, err := p.i.Eval(p.pkg + ".goiNewSetup")
 	if err != nil || !v.IsValid() || v.Kind() != reflect.Func {
 		p.compileErr = fmt.Errorf("%s: setup made no instance factory", p.st.Src)
 		return p.compileErr
 	}
 	p.newFn = v
-	if fv, err := m.i.Eval(p.pkg + ".goiFlush"); err == nil && fv.IsValid() && fv.Kind() == reflect.Func {
+	if fv, err := p.i.Eval(p.pkg + ".goiFlush"); err == nil && fv.IsValid() && fv.Kind() == reflect.Func {
 		p.flush = fv
 	}
 	return nil
@@ -204,7 +207,7 @@ func (p *program) syncStore() error {
 		return nil
 	}
 	p.synced = v
-	if _, err := p.m.i.Eval(p.pkg + ".goiSyncStore()"); err != nil {
+	if _, err := p.i.Eval(p.pkg + ".goiSyncStore()"); err != nil {
 		return fmt.Errorf("setup store: %w", err)
 	}
 	p.last = p.storeValues()
@@ -512,7 +515,11 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	if len(vis) > 0 {
 		b.WriteString("func goiSyncStore() { (&store).goiSync() }\n\n")
 	}
-	b.WriteString("type goiSetup struct {\nValue func(string) any\nCall func(string, []any) (any, error)\nInline func(int, []any) (any, error)\nMount func()\nUnmount func()\nSyncProps func()\nFlush func() map[string]any\n}\n\n")
+	b.WriteString("type goiSetup struct {\nValue func(string) any\nCall func(string, []any) (any, error)\n")
+	if len(inlines) > 0 {
+		b.WriteString("Inline func(int, []any) (any, error)\n")
+	}
+	b.WriteString("Mount func()\nUnmount func()\nSyncProps func()\nFlush func() map[string]any\n}\n\n")
 	b.WriteString("func goiNewSetup(goiGet func() map[string]any) *goiSetup {\n")
 	b.WriteString("syncProps := func() {}\n")
 	if len(st.Props) > 0 {
@@ -582,6 +589,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString(call)
 	}
 	b.WriteString("}\nreturn nil, nil\n}\n")
+	fields := "Value: value, Call: call, "
 	if len(inlines) > 0 {
 		b.WriteString("inline := func(goiIndex int, goiCap []any) (any, error) {\n_ = goiCap\nswitch goiIndex {\n")
 		capIndex := 0
@@ -595,10 +603,9 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 			fmt.Fprintf(&b, "return %s {\n%s\n}, nil\n", sig, lit.Body)
 		}
 		b.WriteString("}\nreturn nil, nil\n}\n")
-	} else {
-		b.WriteString("inline := func(int, []any) (any, error) { return nil, nil }\n")
+		fields += "Inline: inline, "
 	}
-	b.WriteString("return &goiSetup{Value: value, Call: call, Inline: inline, Mount: goiMount, Unmount: goiUnmount, SyncProps: syncProps, Flush: goiFlush}\n}\n")
+	b.WriteString("return &goiSetup{" + fields + "Mount: goiMount, Unmount: goiUnmount, SyncProps: syncProps, Flush: goiFlush}\n}\n")
 
 	out, err := format.Source([]byte(b.String()))
 	if err != nil {

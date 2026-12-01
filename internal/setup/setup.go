@@ -1,5 +1,5 @@
-// Package setup runs the `setup` blocks of a design with one shared Yaegi
-// interpreter and exposes their declarations to the page's expressions.
+// Package setup runs the `setup` blocks of a design with a Yaegi interpreter
+// per file and exposes their declarations to the page's expressions.
 package setup
 
 import (
@@ -17,10 +17,10 @@ import (
 	"github.com/traefik/yaegi/interp"
 )
 
-// Registry holds the setup of one design: one shared interpreter, one Yaegi
-// package per file, and one state struct per fragment instance. A file's names
-// are visible only to its own elements; every call of a fragment gets
-// independent setup state. A file is compiled on first use.
+// Registry holds the setup of one design: one Yaegi package and interpreter per
+// file, and one state struct per fragment instance. A file's names are visible
+// only to its own elements; every call of a fragment gets independent setup
+// state. A file is compiled on first use.
 type Registry struct {
 	m *machine
 	// scopes holds the entry scope, lazy instance scopes and materialized
@@ -141,9 +141,9 @@ type Scope struct {
 	last  map[string]any
 }
 
-// New registers every setup block and creates the shared machine. Compiling a
-// block waits for its first use; Err reports a broken one after the tree has
-// been built, and CompileAll checks them eagerly (goicheck).
+// New registers every setup block. Compiling a block waits for its first use;
+// Err reports a broken one after the tree has been built, and CompileAll checks
+// them eagerly (goicheck).
 func New(setups []syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape) (*Registry, error) {
 	return newRegistry(setups, stores, shapes, nil, nil)
 }
