@@ -4,6 +4,7 @@ package render
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/gogpu/gputypes"
 	"github.com/gogpu/wgpu"
@@ -21,11 +22,11 @@ import (
 // downscaled, and the last resort is skipping the op. A real photo wall wants
 // per-image textures with a mip chain.
 //
-// Each image is packed at its own drawn size, halved while it stays more than
-// twice the quad's device size. A 512px logo drawn at 30dp would otherwise be
-// minified 17x by a bilinear sampler that can only read 2x2 texels, which is
-// what makes small pictures look grainy; packing it near 2x the drawn size
-// keeps every mip a box filter over the original.
+// Each image is packed at its drawn device size, with the crop the op shows, so
+// the sampler runs at 1:1. A 512px logo drawn at 30dp would otherwise be
+// minified: at exactly 2:1 a bilinear sampler reads every other texel and looks
+// blocky, and at 17:1 it barely filters at all. The Go box filter does the
+// reduction instead.
 type imageRenderer struct {
 	texture *wgpu.Texture
 	view    *wgpu.TextureView
@@ -226,29 +227,42 @@ func (t *imageRenderer) uv(r img.Region) (u0, v0, u1, v1 float32) {
 	return
 }
 
-// keyFor is the atlas key one op asks for: the image, packed at a size close to
-// its drawn one. Halving keeps the number of distinct sizes per image small, and
-// each one stays a clean box filter of the original.
+// keyFor is the atlas key one op asks for: the image, packed so its crop lands
+// on the drawn device size.
 func (t *imageRenderer) keyFor(op paint.Op) imageKey {
-	return t.keyForSize(op.Src, float64(op.Rect[2]), float64(op.Rect[3]))
+	return t.keyForCrop(op.Src, float64(op.Rect[2]), float64(op.Rect[3]), op.UV)
 }
 
-// keyForSize is keyFor for a picture drawn at dw by dh logical pixels, which is
-// what a colour emoji quad has.
+// keyForSize is keyFor for a picture drawn at dw by dh logical pixels with no
+// crop, which is what a colour emoji quad has.
 func (t *imageRenderer) keyForSize(d *img.Data, dw, dh float64) imageKey {
+	return t.keyForCrop(d, dw, dh, [4]float32{0, 0, 1, 1})
+}
+
+// keyForCrop packs the part of d the op shows so that its crop lands on the
+// drawn device size instead of letting the sampler minify a larger copy. A
+// 2:1 bilinear minification reads every other texel and looks blocky; packing
+// at 1:1 makes the Go box filter do the reduction, which is smooth.
+func (t *imageRenderer) keyForCrop(d *img.Data, dw, dh float64, uv [4]float32) imageKey {
 	scale := float64(t.gpu.scale)
 	if scale <= 0 {
 		scale = 1
 	}
 	dw *= scale
 	dh *= scale
-	w, h := d.W, d.H
-	// Stop at the power of two that is 2x to 4x the drawn size. The sampler then
-	// reads no more than a 4x4 footprint per pixel, which its 2x2 taps plus the
-	// box filtering here turn into a smooth edge instead of speckle.
-	for w > 1 && h > 1 && (float64(w) > 4*dw+1 || float64(h) > 4*dh+1) {
-		w, h = w/2, h/2
+	cw, ch := float64(uv[2]-uv[0]), float64(uv[3]-uv[1])
+	if cw <= 0 || ch <= 0 {
+		cw, ch = 1, 1
 	}
+	w := int(math.Round(dw / cw))
+	h := int(math.Round(dh / ch))
+	if w >= d.W {
+		w = d.W
+	}
+	if h >= d.H {
+		h = d.H
+	}
+	w, h = max(1, w), max(1, h)
 	return imageKey{src: d, w: w, h: h}
 }
 

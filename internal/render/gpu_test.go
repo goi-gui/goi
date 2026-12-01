@@ -89,9 +89,9 @@ func newTestImageRenderer(size int) *imageRenderer {
 }
 
 // TestSmallImageIsPackedAtItsDrawnSize is the graininess guard: a 512px picture
-// drawn at 30dp must not be minified 17x by a bilinear sampler, which is what
-// made small images look rough. It is box-filtered down to about twice the drawn
-// size instead.
+// drawn at 30dp must not be minified by a bilinear sampler, which reads every
+// other texel at 2:1 and looks blocky. It is box-filtered down to the drawn
+// device size instead, so the sampler runs at 1:1.
 func TestSmallImageIsPackedAtItsDrawnSize(t *testing.T) {
 	at := newTestImageRenderer(1024)
 	d := &img.Data{W: 512, H: 512, Pix: make([]byte, 512*512*4)}
@@ -100,11 +100,11 @@ func TestSmallImageIsPackedAtItsDrawnSize(t *testing.T) {
 	at.prepare(list)
 
 	key := at.keyFor(op)
-	if key.w != 64 || key.h != 64 {
-		t.Fatalf("packed at %dx%d, want 64x64 (2x the drawn 30dp)", key.w, key.h)
+	if key.w != 30 || key.h != 30 {
+		t.Fatalf("packed at %dx%d, want 30x30 (the drawn 30dp)", key.w, key.h)
 	}
 	slot, ok := at.regions[key]
-	if !ok || slot.r.W != 64 {
+	if !ok || slot.r.W != 30 {
 		t.Fatalf("region = %+v, ok = %v", slot.r, ok)
 	}
 
@@ -112,18 +112,17 @@ func TestSmallImageIsPackedAtItsDrawnSize(t *testing.T) {
 	// reusing the small one.
 	big := paint.Op{Kind: paint.Bitmap, Src: d, Rect: [4]float32{0, 0, 256, 256}}
 	at.prepare(&paint.List{Ops: []paint.Op{big}})
-	if got := at.keyFor(big).w; got != 512 {
-		t.Fatalf("large entry packed at %d, want the source's 512", got)
+	if got := at.keyFor(big).w; got != 256 {
+		t.Fatalf("large entry packed at %d, want the drawn 256", got)
 	}
 	if len(at.regions) != 2 {
 		t.Fatalf("regions = %d, want one per drawn size", len(at.regions))
 	}
 
-	// Twice the device scale halves the logical size, so a 30dp picture at 2x
-	// still packs at 2x its device pixels.
+	// The pack follows device pixels, so a 30dp picture at 2x is 60px.
 	at.gpu.scale = 2
-	if got := at.keyFor(op).w; got != 128 {
-		t.Fatalf("at 2x packed at %d, want 128", got)
+	if got := at.keyFor(op).w; got != 60 {
+		t.Fatalf("at 2x packed at %d, want 60", got)
 	}
 
 	// A picture smaller than its quad is never upscaled: the sampler does that.
@@ -367,7 +366,7 @@ func TestImageAtlasResetsByPixels(t *testing.T) {
 func TestLargeImageGrowsInsteadOfDownscaling(t *testing.T) {
 	at := newTestImageRenderer(512)
 	d := &img.Data{W: 1000, H: 200, Pix: make([]byte, 1000*200*4)}
-	op := paint.Op{Kind: paint.Bitmap, Src: d, Rect: [4]float32{0, 0, 500, 100}}
+	op := paint.Op{Kind: paint.Bitmap, Src: d, Rect: [4]float32{0, 0, 1000, 200}}
 	list := &paint.List{Ops: []paint.Op{op}}
 	at.prepare(list)
 	key := at.keyFor(op)
@@ -392,5 +391,31 @@ func TestBorderAlphaIsSeparateFromWidth(t *testing.T) {
 	}
 	if borderAlpha(0) != 0 {
 		t.Fatal("a zero border colour has alpha")
+	}
+}
+
+// TestIconTextureIsPrefiltered: a 96px rasterized SVG drawn at 20dp is packed
+// at the drawn size, not left at 96 or a 2x copy for the sampler to alias.
+func TestIconTextureIsPrefiltered(t *testing.T) {
+	at := newTestImageRenderer(512)
+	d := &img.Data{W: 96, H: 96, Pix: make([]byte, 96*96*4)}
+	op := paint.Op{Kind: paint.Bitmap, Src: d, Rect: [4]float32{0, 0, 20, 20}}
+	if got := at.keyFor(op).w; got != 20 {
+		t.Fatalf("icon packed at %d, want the drawn 20", got)
+	}
+}
+
+// TestAtlasCropPacksAtItsDrawnSize: a cover crop must scale the whole source so
+// the visible crop lands on the drawn size, not stretch the crop to the quad.
+func TestAtlasCropPacksAtItsDrawnSize(t *testing.T) {
+	at := newTestImageRenderer(1024)
+	d := &img.Data{W: 1000, H: 500, Pix: make([]byte, 1000*500*4)}
+	op := paint.Op{
+		Kind: paint.Bitmap, Src: d,
+		Rect: [4]float32{0, 0, 100, 100},
+		UV:   [4]float32{0.25, 0, 0.75, 1},
+	}
+	if key := at.keyFor(op); key.w != 200 || key.h != 100 {
+		t.Fatalf("packed at %dx%d, want the 200x100 source holding the 100x100 crop", key.w, key.h)
 	}
 }

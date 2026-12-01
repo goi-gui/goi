@@ -3344,3 +3344,9 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   shadow used the whole row, so it was painted behind the label too; it now
   starts from the 52x32 track. The label gained Button's type, wrap and
   decoration properties plus `labelColor`, so it is styled like a button label.
+- **A bitmap's atlas copy is packed at the size it is drawn, not a power-of-two
+  multiple.** The old loop halved until the copy was between 1x and 2x the quad.
+  At exactly 2x, a bilinear sampler reads every other texel and the picture looks
+  blocky; a 96px SVG drawn at 24dp showed that clearly, while the browser's
+  vector render was smooth. The pack now sizes the crop to the drawn device
+  pixels, so the sampler runs at 1:1 and the Go box filter does the reduction.
