@@ -107,7 +107,7 @@ func (r *Reloader) relevant(ev fsnotify.Event) bool {
 	default:
 		return false
 	}
-	if ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename) == 0 {
+	if ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename|fsnotify.Remove) == 0 {
 		return false
 	}
 	// The event may come from a subdirectory the watcher has not added yet.

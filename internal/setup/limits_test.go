@@ -30,7 +30,7 @@ setup {
 	}
 }
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestSetupVariadicOnTheFallback(t *testing.T) {
 	}
 }
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,10 +88,10 @@ Window {}`)
 // TestBridgeVariadicHandler calls a variadic bridge handler from setup, which
 // exercises the generated bridge method and the runtime call conversion.
 func TestBridgeVariadicHandler(t *testing.T) {
-	f := parse(t, `bridge { all(ids ...string) }
-setup { func runIt() { bridge.all("a", "b") } }
+	f := parse(t, `store Test { all(ids ...string) }
+setup { func runIt() { store.Test.all("a", "b") } }
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ Window {}`)
 	}
 	r.Bind(tr)
 	var got []string
-	if err := tr.SetHandler("all", func(ids ...string) { got = ids }); err != nil {
+	if err := tr.SetStoreHandler("Test.all", func(ids ...string) { got = ids }); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := r.For(f.Src, "").Call("runIt", nil); err != nil {
@@ -115,10 +115,10 @@ Window {}`)
 // TestSetupBridgeErrorIsReported: a missing handler called from setup returns
 // an error instead of panicking out of the generated program.
 func TestSetupBridgeErrorIsReported(t *testing.T) {
-	f := parse(t, `bridge { missing() }
-setup { func runIt() { bridge.missing() } }
+	f := parse(t, `store Test { missing() }
+setup { func runIt() { store.Test.missing() } }
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ Window {}`, "collides with the generated program"},
 			if !diag.Empty() {
 				t.Fatalf("parse: %v", diag)
 			}
-			_, err := New(f.Setups, f.Vars, f.Shapes)
+			_, err := New(f.Setups, f.Stores, f.Shapes)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("New error = %v, want %q", err, tc.want)
 			}
@@ -168,7 +168,7 @@ func TestSetupFunctionRange(t *testing.T) {
 	func rows() []string { return []string{"a", "b"} }
 }
 Window { Column { for _, v := range rows() { Text { text: v } } } }`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}

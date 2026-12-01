@@ -13,7 +13,7 @@ props {
 Title string
 LongName int
 }
-bridge {
+store Test {
 count int
 onStep func(delta int)
 }
@@ -40,7 +40,7 @@ props {
 	LongName int
 }
 
-bridge {
+store Test {
 	count  int
 	onStep func(delta int)
 }
@@ -109,7 +109,7 @@ Text { text: conditional { true: "a" false: "b" } }
 }
 
 func TestFormatBlocksAndHandlers(t *testing.T) {
-	src := `bridge {
+	src := `store Test {
 onOpen func(id string)
 }
 Window {
@@ -121,13 +121,13 @@ Text { text: "wide" }
 } else {
 Text { text: "light" }
 }
-for i, row := range bridge.rows {
-Button { label: row.title onClick: bridge.onOpen(row.id) }
+for i, row := range store.Test.rows {
+Button { label: row.title onClick: store.Test.onOpen(row.id) }
 }
 for range 3 {
 Rectangle { height: 1 }
 }
-switch bridge.role {
+switch store.Test.role {
 case "admin", "owner":
 Text { text: "admin" }
 case "guest":
@@ -138,7 +138,7 @@ Text { text: "member" }
 }
 }
 `
-	want := `bridge {
+	want := `store Test {
 	onOpen func(id string)
 }
 
@@ -158,10 +158,10 @@ Window {
 			}
 		}
 
-		for i, row := range bridge.rows {
+		for i, row := range store.Test.rows {
 			Button {
 				label:   row.title
-				onClick: bridge.onOpen(row.id)
+				onClick: store.Test.onOpen(row.id)
 			}
 		}
 
@@ -171,7 +171,7 @@ Window {
 			}
 		}
 
-		switch bridge.role {
+		switch store.Test.role {
 		case "admin", "owner":
 			Text {
 				text: "admin"
@@ -614,18 +614,18 @@ func TestFormatKeepsLargeIntegerLiterals(t *testing.T) {
 
 func TestFormatKeepsIndex(t *testing.T) {
 	src := `Window {
-	Text { text: formatf("%.1f", bridge.temps[k]) }
+	Text { text: formatf("%.1f", store.Test.temps[k]) }
 }`
-	if got := string(Source([]byte(src))); !strings.Contains(got, "bridge.temps[k]") {
+	if got := string(Source([]byte(src))); !strings.Contains(got, "store.Test.temps[k]") {
 		t.Fatalf("index lost:\n%s", got)
 	}
 }
 
 func TestFormatKeepsNestedFieldPath(t *testing.T) {
 	src := `Window {
-	Text { text: bridge.device.Name }
+	Text { text: store.Test.device.Name }
 }`
-	if got := string(Source([]byte(src))); !strings.Contains(got, "bridge.device.Name") {
+	if got := string(Source([]byte(src))); !strings.Contains(got, "store.Test.device.Name") {
 		t.Fatalf("nested field path lost:\n%s", got)
 	}
 }
@@ -660,12 +660,30 @@ func TestFormatNilAndNegative(t *testing.T) {
 
 // TestFormatVariadicHandler keeps the `...T` spelling in a bridge handler.
 func TestFormatVariadicHandler(t *testing.T) {
-	src := `bridge { all(ids ...string) take(rows []Row) }
+	src := `store Test { all(ids ...string) take(rows []Row) }
 type Row struct { Name string }
 Window { Text { text: "x" } }`
 	got := string(Source([]byte(src)))
 	if !strings.Contains(got, "...string") || !strings.Contains(got, "[]Row") {
 		t.Fatalf("format:\n%s", got)
+	}
+	if again := string(Source([]byte(got))); again != got {
+		t.Fatalf("not idempotent:\n%s\n--- second ---\n%s", got, again)
+	}
+}
+
+// TestFormatStoreFile keeps a *.store.goi file, which has no root element,
+// formattable: declarations only, with the store before its shapes.
+func TestFormatStoreFile(t *testing.T) {
+	src := `store Auth {username string
+login func()}
+type Post struct{title string}
+`
+	got := string(Source([]byte(src)))
+	for _, want := range []string{"store Auth {", "\tusername string", "\tlogin    func()", "type Post struct {"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("formatted store file lost %q:\n%s", want, got)
+		}
 	}
 	if again := string(Source([]byte(got))); again != got {
 		t.Fatalf("not idempotent:\n%s\n--- second ---\n%s", got, again)

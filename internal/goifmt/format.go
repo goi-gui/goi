@@ -3,7 +3,7 @@
 // The layout is deterministic, so running it twice changes nothing: the file's
 // own whitespace is not preserved, only its comments and their cuddling.
 //
-//   - imports, props, bridge and type blocks are separated by one blank line
+//   - imports, props, store and type blocks are separated by one blank line
 //   - a declaration's names and types are aligned in one column
 //   - an element body puts one property per line, with the values aligned
 //   - a property run and the children after it are separated by one blank line,
@@ -23,8 +23,8 @@ import (
 // Source formats src. A file that does not parse comes back unchanged, so a
 // half-typed save never destroys the layout.
 func Source(src []byte) []byte {
-	f, diag := syntax.Parse(src)
-	if !diag.Empty() || f == nil || f.Root == nil {
+	f, diag := syntax.ParseStore(src, "")
+	if !diag.Empty() || f == nil || (f.Root == nil && len(f.Stores) == 0 && len(f.Shapes) == 0) {
 		return src
 	}
 	p := &printer{src: src, file: f, end: syntax.Pos(len(src))}
@@ -35,7 +35,7 @@ func Source(src []byte) []byte {
 // File formats an already parsed file. src is the text those positions point
 // into.
 func File(f *syntax.File, src []byte) []byte {
-	if f == nil || f.Root == nil {
+	if f == nil || (f.Root == nil && len(f.Stores) == 0 && len(f.Shapes) == 0) {
 		return src
 	}
 	p := &printer{src: src, file: f, end: syntax.Pos(len(src))}
@@ -56,15 +56,18 @@ type printer struct {
 // ------------------------------------------------------------------ document
 
 func (p *printer) document() {
-	first := p.file.Root.NameAt
+	first := p.end
+	if p.file.Root != nil {
+		first = p.file.Root.NameAt
+	}
 	if len(p.file.Imports) > 0 {
 		first = p.file.Imports[0].At
 	}
 	if len(p.file.Props) > 0 && p.file.PropsAt < first {
 		first = p.file.PropsAt
 	}
-	if len(p.file.Vars) > 0 && p.file.BridgeAt < first {
-		first = p.file.BridgeAt
+	if len(p.file.Stores) > 0 && p.file.StoreAt < first {
+		first = p.file.StoreAt
 	}
 	if len(p.file.Shapes) > 0 && p.file.Shapes[0].NameAt < first {
 		first = p.file.Shapes[0].NameAt
@@ -100,10 +103,15 @@ func (p *printer) document() {
 			p.declBlock("props", p.file.Props, p.file.Props[len(p.file.Props)-1].At)
 		})
 	}
-	if len(p.file.Vars) > 0 {
+	for _, st := range p.file.Stores {
+		st := st
 		section(func() {
-			p.commentsBefore(p.file.BridgeAt)
-			p.declBlock("bridge", p.file.Vars, p.file.Vars[len(p.file.Vars)-1].At)
+			p.commentsBefore(p.file.StoreAt)
+			p.b.WriteString("store " + st.Name + " {\n")
+			p.depth++
+			p.fieldLines(st.Fields)
+			p.depth--
+			p.b.WriteString("}\n")
 		})
 	}
 	for _, sh := range p.file.Shapes {
@@ -127,7 +135,9 @@ func (p *printer) document() {
 	if wrote {
 		p.b.WriteString("\n")
 	}
-	p.element(p.file.Root, p.end)
+	if p.file.Root != nil {
+		p.element(p.file.Root, p.end)
+	}
 }
 
 // headerComments writes the comments before the first declaration, then one
@@ -178,7 +188,7 @@ func formatSetup(code string) string {
 
 // --------------------------------------------------------------- declarations
 
-// declBlock writes `props { … }` or `bridge { … }` with aligned fields.
+// declBlock writes `props { … }` or `store Name { … }` with aligned fields.
 func (p *printer) declBlock(head string, fields []syntax.Field, last syntax.Pos) {
 	p.b.WriteString(head + " {\n")
 	p.depth++

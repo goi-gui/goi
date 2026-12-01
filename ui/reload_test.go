@@ -383,7 +383,7 @@ func layoutAgain(w *Window) {
 // and loops are built from them, so a page does not fall back to zero values
 // until Bind runs.
 func TestReloadKeepsSetData(t *testing.T) {
-	const src = `bridge {
+	const src = `store Test {
 	count int
 	rows  []row
 }
@@ -394,18 +394,18 @@ type row struct {
 
 Window {
 	Column {
-		if bridge.count > 0 {
+		if store.Test.count > 0 {
 			Text { id: open text: "open" }
 		}
 
-		for _, row := range bridge.rows {
+		for _, row := range store.Test.rows {
 			Text { text: row.label }
 		}
 	}
 }`
 	a, w := reloadApp(t, src)
-	SetData(w, "count", 7)
-	SetData(w, "rows", []map[string]any{{"label": "a"}, {"label": "b"}})
+	w.Store("Test").SetData("count", 7)
+	w.Store("Test").SetData("rows", []map[string]any{{"label": "a"}, {"label": "b"}})
 
 	// A cosmetic edit: the data was never set again.
 	if err := applyReloadSource(t, a, strings.Replace(src, "Window {\n\tColumn {", "Window {\n\tColumn {\n\t\tpadding: 4", 1)); err != nil {
@@ -429,16 +429,16 @@ Window {
 // TestReloadKeepsSetHandler covers a handler registered outside Bind: the
 // design's event still reaches it after the tree was replaced.
 func TestReloadKeepsSetHandler(t *testing.T) {
-	const src = `bridge {
+	const src = `store Test {
 	onPing func()
 }
 
 Window {
-	Button { id: ping label: "Ping" onClick: bridge.onPing() }
+	Button { id: ping label: "Ping" onClick: store.Test.onPing() }
 }`
 	a, w := reloadApp(t, src)
 	pinged := 0
-	if err := SetHandler(w, "onPing", func() { pinged++ }); err != nil {
+	if err := w.Store("Test").SetHandler("onPing", func() { pinged++ }); err != nil {
 		t.Fatal(err)
 	}
 	if err := applyReloadSource(t, a, src); err != nil {

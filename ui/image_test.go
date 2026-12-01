@@ -720,7 +720,7 @@ func TestAnimatedSVGSurvivesTransportAndPageSwitching(t *testing.T) {
 // Image of its own, the table rows arrive with SetData later, and their badges
 // still have to load. A flag set only while the design was built missed them.
 func TestImageInRowBuiltAfterTheDesignLoads(t *testing.T) {
-	a, win := reloadApp(t, `bridge {
+	a, win := reloadApp(t, `store Test {
 	rows []Row
 }
 
@@ -729,7 +729,7 @@ type Row struct {
 }
 
 Window { Column {
-	for i, r := range bridge.rows {
+	for i, r := range store.Test.rows {
 		Image { src: r.badge width: 30 height: 30 fit: cover }
 	}
 } }`)
@@ -743,7 +743,7 @@ Window { Column {
 	}
 
 	// Then the data lands, which rebuilds the loop and marks a frame.
-	win.tree.SetData("rows", []map[string]any{{"badge": "goi://a.png"}})
+	win.tree.SetStoreData("Test", "rows", []map[string]any{{"badge": "goi://a.png"}})
 	a.markDirty(tree.DirtyLayout)
 	win.tree.ApplyExpressions()
 	a.syncImages()
@@ -772,7 +772,7 @@ Window { Column {
 // pass has run: a row built by `for ... range` reads the loop variable, so the
 // build sees an empty string and the picture has to load on the next frame.
 func TestImageSrcFromLoopVariable(t *testing.T) {
-	a, win := reloadApp(t, `bridge {
+	a, win := reloadApp(t, `store Test {
 	rows []Row
 }
 
@@ -781,14 +781,14 @@ type Row struct {
 }
 
 Window { Column {
-	for i, r := range bridge.rows {
+	for i, r := range store.Test.rows {
 		Image { src: r.badge width: 30 height: 30 fit: cover }
 	}
 } }`)
 	a.assets = fstest.MapFS{
 		"a.png": &fstest.MapFile{Data: testPNG(t)},
 	}
-	win.tree.SetData("rows", []map[string]any{{"badge": "goi://a.png"}})
+	win.tree.SetStoreData("Test", "rows", []map[string]any{{"badge": "goi://a.png"}})
 
 	var im *Image
 	for _, n := range win.tree.All() {

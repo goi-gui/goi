@@ -6,7 +6,7 @@ import "testing"
 // once, a move per pointer move, and leave when the pointer goes elsewhere or
 // leaves the window, with window coordinates in the Go payload.
 func TestGestureDetectorReportsMouseEvents(t *testing.T) {
-	_, win, in := inputFixture(t, `bridge {
+	_, win, in := inputFixture(t, `store Test {
 	onEnter func()
 	onMove  func()
 	onLeave func()
@@ -18,9 +18,9 @@ Window {
 			id:             gd
 			width:          120
 			height:         80
-			onMouseEnter:   bridge.onEnter()
-			onMouseMove:    bridge.onMove()
-			onMouseLeave:   bridge.onLeave()
+			onMouseEnter:   store.Test.onEnter()
+			onMouseMove:    store.Test.onMove()
+			onMouseLeave:   store.Test.onLeave()
 
 			Rectangle { background: #ff0000 }
 		}
@@ -31,7 +31,7 @@ Window {
 		"onEnter": &enter, "onMove": &move, "onLeave": &leave,
 	} {
 		n := counter
-		if err := SetHandler(win, name, func() { *n++ }); err != nil {
+		if err := win.Store("Test").SetHandler(name, func() { *n++ }); err != nil {
 			t.Fatal(err)
 		}
 	}

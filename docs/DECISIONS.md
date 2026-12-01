@@ -3353,6 +3353,17 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
 - **A row shape reads like Go: `type Ticket struct { ... }`.** The old
   `type Ticket { ... }` form is now a diagnostic, so a `.goi` type declaration
   looks like the Go it matches. The parser requires the `struct` keyword only
-  on a `type` declaration; `bridge` and `data` blocks are unchanged, and
-  `goifmt` writes the keyword. The LSP completion and its documentation use the
-  same spelling.
+  on a `type` declaration; `goifmt` writes the keyword. The LSP completion and
+  its documentation use the same spelling.
+- **Named stores replace the design-wide `bridge`.** `store Auth { ... }` is one
+  named contract: `store.Auth.username` reads a field, `store.Auth.login()` calls
+  a handler, and `window.Store("Auth").SetData/SetHandler` writes from Go, and `Store.Get[T](field)` reads one typed value with a comma-ok result. A
+  store in a page file is local to that page; a `*.store.goi` file under the
+  asset container is global and scanned for every page, so one name is visible
+  to every file. Store names are unique across the app, a file declares at most
+  one, and a global file's name is its store's name. The asset loader keeps the
+  source file on each declaration, so a local store is rejected in another
+  page while a global one is not. `bridge`/`data` and the old `ui.SetData`,
+  `ui.SetHandler` and `ui.OnEach` are gone; `ui.OnEachStore` is the list hook.
+  A `*.store.goi` file may declare type shapes, has no root, props or setup, and
+  is validated by `goicheck`, `goifmt` and `goipls` in store mode.

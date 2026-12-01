@@ -112,7 +112,7 @@ type Element struct {
 	Children bool // may contain child elements
 	Attrs    []Prop
 	// Events lists the event properties the element accepts. A value is always
-	// a bridge handler call, never a literal.
+	// a store handler call, never a literal.
 	Events []string
 }
 

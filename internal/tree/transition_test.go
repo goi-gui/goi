@@ -5,12 +5,12 @@ import "testing"
 // TestNumberTransition animates a width expression from the old value to the
 // new one, then lands exactly on the target.
 func TestNumberTransition(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { collapsed bool }
+	tr, diag := BuildSource([]byte(`store Test { collapsed bool }
 Window {
 	Rectangle {
 		id:     box
-		width:  bridge.collapsed ? 200 : 500
-		height: bridge.collapsed ? 150 : 400
+		width:  store.Test.collapsed ? 200 : 500
+		height: store.Test.collapsed ? 150 : 400
 		transition: width 500ms, height 500ms
 	}
 }`), nil)
@@ -22,7 +22,7 @@ Window {
 	if box.Width() != 500 || box.Height() != 400 {
 		t.Fatalf("initial size = %v x %v", box.Width(), box.Height())
 	}
-	tr.SetData("collapsed", true)
+	tr.SetStoreData("Test", "collapsed", true)
 	tr.ApplyExpressions()
 	if box.Width() != 500 {
 		t.Fatalf("width jumped to %v before the first transition frame", box.Width())
@@ -39,11 +39,11 @@ Window {
 
 // TestColorTransition mixes the old and new colour, including the alpha.
 func TestColorTransition(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { on bool }
+	tr, diag := BuildSource([]byte(`store Test { on bool }
 Window {
 	Rectangle {
 		id:         box
-		background: bridge.on ? #ff0000ff : #0000ffff
+		background: store.Test.on ? #ff0000ff : #0000ffff
 		transition: background 1s
 	}
 }`), nil)
@@ -55,7 +55,7 @@ Window {
 	if box.Background() != 0x0000FFFF {
 		t.Fatalf("initial background = %08x", box.Background())
 	}
-	tr.SetData("on", true)
+	tr.SetStoreData("Test", "on", true)
 	tr.ApplyExpressions()
 	tr.AdvanceTransitions(0.5)
 	if c := box.Background(); c == 0x0000FFFF || c == 0xFF0000FF {
@@ -70,11 +70,11 @@ Window {
 // TestConditionalColorTransition is the shopping shape: a conditional role or
 // literal colour animates, and its fallback animates back too.
 func TestConditionalColorTransition(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { on bool }
+	tr, diag := BuildSource([]byte(`store Test { on bool }
 Window {
 	Rectangle {
 		id:         box
-		background: conditional { bridge.on: #ff0000ff }
+		background: conditional { store.Test.on: #ff0000ff }
 		transition: background 200ms
 	}
 }`), nil)
@@ -83,7 +83,7 @@ Window {
 	}
 	box := tr.ids["box"].Base()
 	tr.ApplyExpressions()
-	tr.SetData("on", true)
+	tr.SetStoreData("Test", "on", true)
 	tr.ApplyExpressions()
 	tr.AdvanceTransitions(0.1)
 	if c := box.Background(); c == 0 || c == 0xFF0000FF {
@@ -93,7 +93,7 @@ Window {
 	if box.Background() != 0xFF0000FF {
 		t.Fatalf("selected background = %08x", box.Background())
 	}
-	tr.SetData("on", false)
+	tr.SetStoreData("Test", "on", false)
 	tr.ApplyExpressions()
 	tr.AdvanceTransitions(0.2)
 	if box.Background() != 0 {
@@ -105,13 +105,13 @@ Window {
 // responsive breakpoint picks the first expression target. The first target is
 // written directly, and asking for the same target again does not restart it.
 func TestResponsiveTransitionDoesNotHopOnFirstValue(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { selected int }
+	tr, diag := BuildSource([]byte(`store Test { selected int }
 Window {
 	Rectangle {
 		id:     box
 		height: responsive {
 			base: 400
-			sm: bridge.selected == 0 ? 500 : 200
+			sm: store.Test.selected == 0 ? 500 : 200
 		}
 		transition: height 500ms
 	}
@@ -131,14 +131,14 @@ Window {
 		t.Fatalf("height hopped to %v after the first value", box.Height())
 	}
 
-	tr.SetData("selected", 0)
+	tr.SetStoreData("Test", "selected", 0)
 	tr.ApplyExpressions()
 	tr.AdvanceTransitions(0.1)
 	if box.Height() != 500 {
 		t.Fatalf("same selection hopped to %v", box.Height())
 	}
 
-	tr.SetData("selected", 1)
+	tr.SetStoreData("Test", "selected", 1)
 	tr.ApplyExpressions()
 	tr.AdvanceTransitions(0.1)
 	if h := box.Height(); h <= 200 || h >= 500 {
@@ -154,13 +154,13 @@ Window {
 // index used only in an expression updates the existing rows, so their
 // transition state survives and the heights animate instead of resetting.
 func TestTransitionSurvivesExpressionSetData(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { items []string selected int }
+	tr, diag := BuildSource([]byte(`store Test { items []string selected int }
 Window {
 	Column {
-		for j, path := range bridge.items {
+		for j, path := range store.Test.items {
 			Text {
 				text:       path
-				height:     bridge.selected == j ? 500 : 200
+				height:     store.Test.selected == j ? 500 : 200
 				transition: height 500ms
 			}
 		}
@@ -169,11 +169,11 @@ Window {
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	tr.SetData("items", []string{"a", "b"})
-	tr.SetData("selected", 0)
+	tr.SetStoreData("Test", "items", []string{"a", "b"})
+	tr.SetStoreData("Test", "selected", 0)
 	tr.ApplyExpressions()
 	before := tr.All()
-	tr.SetData("selected", 1)
+	tr.SetStoreData("Test", "selected", 1)
 	tr.ApplyExpressions()
 	after := tr.All()
 	if len(before) != len(after) {
@@ -198,14 +198,14 @@ Window {
 // TestBoxTransitions covers the other numeric and colour properties: padding,
 // margin, border thickness and border colour use the same cells.
 func TestBoxTransitions(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { open bool }
+	tr, diag := BuildSource([]byte(`store Test { open bool }
 Window {
 	Rectangle {
 		id:              box
-		padding:         bridge.open ? 20 : 4
-		margin:          bridge.open ? 16 : 2
-		borderThickness: bridge.open ? 4 : 1
-		borderColor:     bridge.open ? #ff0000ff : #0000ffff
+		padding:         store.Test.open ? 20 : 4
+		margin:          store.Test.open ? 16 : 2
+		borderThickness: store.Test.open ? 4 : 1
+		borderColor:     store.Test.open ? #ff0000ff : #0000ffff
 		transition: padding 500ms, margin 500ms, borderThickness 500ms, borderColor 500ms
 	}
 }`), nil)
@@ -217,7 +217,7 @@ Window {
 	if box.Padding() != 4 || box.Margin() != 2 || box.BorderThickness() != 1 || box.BorderColor() != 0x0000FFFF {
 		t.Fatalf("initial box = %v %v %v %08x", box.Padding(), box.Margin(), box.BorderThickness(), box.BorderColor())
 	}
-	tr.SetData("open", true)
+	tr.SetStoreData("Test", "open", true)
 	tr.ApplyExpressions()
 	if box.Padding() != 4 || box.Margin() != 2 {
 		t.Fatalf("box jumped before the first frame: %v %v", box.Padding(), box.Margin())
@@ -318,11 +318,11 @@ func TestRotateScaleShadowTransitions(t *testing.T) {
 // TestOpacityTransition covers the cell the gallery's fade uses, through a
 // design expression and a Go setter.
 func TestOpacityTransition(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { hidden bool }
+	tr, diag := BuildSource([]byte(`store Test { hidden bool }
 Window {
 	Rectangle {
 		id:         box
-		opacity:    bridge.hidden ? 0 : 1
+		opacity:    store.Test.hidden ? 0 : 1
 		transition: opacity 1s linear
 	}
 }`), nil)
@@ -334,7 +334,7 @@ Window {
 	if box.Opacity() != 1 {
 		t.Fatalf("initial opacity = %v", box.Opacity())
 	}
-	tr.SetData("hidden", true)
+	tr.SetStoreData("Test", "hidden", true)
 	tr.ApplyExpressions()
 	tr.AdvanceTransitions(0.5)
 	if o := box.Opacity(); o < 0.49 || o > 0.51 {
@@ -359,17 +359,17 @@ Window {
 // TestTransitionTimingFunction checks that a linear entry moves halfway at half
 // time while an ease-in entry lags the clock.
 func TestTransitionTimingFunction(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { small bool }
+	tr, diag := BuildSource([]byte(`store Test { small bool }
 Window {
 	Rectangle {
 		id:     linear
-		width:  bridge.small ? 200 : 500
+		width:  store.Test.small ? 200 : 500
 		height: 10
 		transition: width 1s linear
 	}
 	Rectangle {
 		id:     eased
-		width:  bridge.small ? 200 : 500
+		width:  store.Test.small ? 200 : 500
 		height: 10
 		transition: width 1s ease-in
 	}
@@ -379,7 +379,7 @@ Window {
 	}
 	lin, eased := tr.ids["linear"].Base(), tr.ids["eased"].Base()
 	tr.ApplyExpressions()
-	tr.SetData("small", true)
+	tr.SetStoreData("Test", "small", true)
 	tr.ApplyExpressions()
 	tr.AdvanceTransitions(0.5)
 	if w := lin.Width(); w < 349.9 || w > 350.1 {
@@ -397,11 +397,11 @@ Window {
 // TestTransitionDelay holds the old value until the delay ends, then runs the
 // entry for its own duration.
 func TestTransitionDelay(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { small bool }
+	tr, diag := BuildSource([]byte(`store Test { small bool }
 Window {
 	Rectangle {
 		id:         box
-		width:      bridge.small ? 200 : 500
+		width:      store.Test.small ? 200 : 500
 		height:     10
 		transition: width 500ms linear 200ms
 	}
@@ -411,7 +411,7 @@ Window {
 	}
 	box := tr.ids["box"].Base()
 	tr.ApplyExpressions()
-	tr.SetData("small", true)
+	tr.SetStoreData("Test", "small", true)
 	tr.ApplyExpressions()
 	if !tr.AdvanceTransitions(0.1) {
 		t.Fatal("the delay should keep asking for frames")
@@ -436,11 +436,11 @@ Window {
 // TestSizeShorthandTransition writes `size` through the width and height
 // transitions, whether the shorthand names them or `size` itself is transitioned.
 func TestSizeShorthandTransition(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { big bool }
+	tr, diag := BuildSource([]byte(`store Test { big bool }
 Window {
 	Rectangle {
 		id:         box
-		size:       bridge.big ? 200 : 100
+		size:       store.Test.big ? 200 : 100
 		transition: size 1s linear
 	}
 }`), nil)
@@ -449,7 +449,7 @@ Window {
 	}
 	box := tr.ids["box"].Base()
 	tr.ApplyExpressions()
-	tr.SetData("big", true)
+	tr.SetStoreData("Test", "big", true)
 	tr.ApplyExpressions()
 	tr.AdvanceTransitions(0.5)
 	if w, h := box.Width(), box.Height(); w < 149.9 || w > 150.1 || h < 149.9 || h > 150.1 {
@@ -464,11 +464,11 @@ Window {
 // TestSpacingGapAliasTransition lets the transition name either spelling of the
 // shared spacing cell.
 func TestSpacingGapAliasTransition(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { wide bool }
+	tr, diag := BuildSource([]byte(`store Test { wide bool }
 Window {
 	Column {
 		id:         box
-		spacing:    bridge.wide ? 20 : 0
+		spacing:    store.Test.wide ? 20 : 0
 		transition: gap 1s linear
 	}
 }`), nil)
@@ -477,7 +477,7 @@ Window {
 	}
 	box := tr.ids["box"].(*Column)
 	tr.ApplyExpressions()
-	tr.SetData("wide", true)
+	tr.SetStoreData("Test", "wide", true)
 	tr.ApplyExpressions()
 	tr.AdvanceTransitions(0.5)
 	if s := box.Spacing.Get(); s < 9.9 || s > 10.1 {

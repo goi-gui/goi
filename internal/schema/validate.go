@@ -54,7 +54,7 @@ func validateFile(f *syntax.File, entry bool) (*Result, syntax.Diagnostics) {
 		v.elementUnknown(f.Root)
 	}
 	v.setupFuncs, v.setupValues = setupDecls(f)
-	v.checkData()
+	v.checkStores()
 	v.checkProps()
 	v.walk(f.Root, "")
 	if v.diag.Empty() {
@@ -64,6 +64,32 @@ func validateFile(f *syntax.File, entry bool) (*Result, syntax.Diagnostics) {
 		return nil, v.diag
 	}
 	return &Result{IDs: v.ids}, nil
+}
+
+// ValidateStore checks a `*.store.goi` file: exactly one store, its fields and
+// types, and no root, props or setup.
+func ValidateStore(f *syntax.File) (*Result, syntax.Diagnostics) {
+	if f == nil {
+		return nil, syntax.Diagnostics{{Message: "the store file has no declarations"}}
+	}
+	v := &validator{file: f, entry: true}
+	if len(f.Stores) == 0 {
+		v.add(0, 1, "a .store.goi file must declare one store", "")
+	}
+	if f.Root != nil {
+		v.add(f.Root.NameAt, f.Root.Open+1, "a .store.goi file declares a store, not a window", "")
+	}
+	if len(f.Props) > 0 {
+		v.add(f.PropsAt, f.PropsAt+syntax.Pos(len("props")), "a .store.goi file cannot declare props", "")
+	}
+	if len(f.Setups) > 0 {
+		v.add(f.Setups[0].At, f.Setups[0].At+syntax.Pos(len("setup")), "a .store.goi file cannot declare a setup block", "")
+	}
+	v.checkStores()
+	if !v.diag.Empty() {
+		return nil, v.diag
+	}
+	return &Result{}, nil
 }
 
 // ValidateEntry is Validate plus the rule that an entry point must be a Window,
@@ -106,7 +132,7 @@ type validator struct {
 	scopes []map[string]*syntax.DataShape
 	// loopTypes holds the primitive type of each loop variable that is not a
 	// row: a slice's index, a map's key, or a scalar element. It is what lets
-	// `bridge.onPick(i)` type-check the way Go does.
+	// `store.Auth.onPick(i)` type-check the way Go does.
 	loopTypes []map[string]*syntax.Type
 	// loopNames holds every loop variable in scope, including one whose type
 	// the checker cannot resolve, so a bare name still reads a variable rather
@@ -178,9 +204,10 @@ func TypeOf(t *syntax.Type) (ValueType, bool) {
 	return TypeString, false
 }
 
-// checkData validates the `bridge` block (still spelled `data` in older files)
-// and the row types it names.
-func (v *validator) checkData() {
+// checkStores validates the store declarations and the row types they name.
+// A file may declare one store; names are unique across the whole app, so a
+// second declaration is reported here as well as by the parser and loader.
+func (v *validator) checkStores() {
 	v.src = ""
 	seenShape := map[string]syntax.Pos{}
 	for _, sh := range v.file.Shapes {
@@ -200,18 +227,48 @@ func (v *validator) checkData() {
 			v.checkType(f.Type, "field "+sh.Name+"."+f.Name)
 		}
 	}
-	seenVar := map[string]syntax.Pos{}
-	for _, dv := range v.file.Vars {
-		if _, dup := seenVar[dv.Name]; dup {
-			v.add(dv.NameAt, dv.NameAt+syntax.Pos(len(dv.Name)), fmt.Sprintf("duplicate bridge variable %q", dv.Name), "")
+	seenName := map[string]syntax.DataStore{}
+	perFile := map[string]string{}
+	for _, st := range v.file.Stores {
+		if prev, dup := perFile[st.Src]; dup {
+			v.add(st.NameAt, st.NameAt+syntax.Pos(len(st.Name)),
+				fmt.Sprintf("a file may declare only one store; %q is already the store of this file", prev), "")
+		} else {
+			perFile[st.Src] = st.Name
+		}
+		if prev, dup := seenName[st.Name]; dup {
+			v.add(st.NameAt, st.NameAt+syntax.Pos(len(st.Name)),
+				fmt.Sprintf("store %q is already declared in %s", st.Name, prev.Src), "")
 			continue
 		}
-		seenVar[dv.Name] = dv.NameAt
-		if dv.Name == "data" || dv.Name == "bridge" || dv.Name == "props" || dv.Name == "app" || dv.Name == "window" || dv.Name == "formatf" || dv.Name == "t" {
-			v.add(dv.NameAt, dv.NameAt+syntax.Pos(len(dv.Name)), fmt.Sprintf("%q is a reserved name", dv.Name), "")
+		seenName[st.Name] = st
+		if reservedDeclName(st.Name) {
+			v.add(st.NameAt, st.NameAt+syntax.Pos(len(st.Name)), fmt.Sprintf("%q is a reserved name", st.Name), "")
 		}
-		v.checkType(dv.Type, "bridge "+dv.Name)
+		seenField := map[string]bool{}
+		for _, f := range st.Fields {
+			v.src = ""
+			if seenField[f.Name] {
+				v.add(f.NameAt, f.NameAt+syntax.Pos(len(f.Name)),
+					fmt.Sprintf("%s repeats the field %q", st.Name, f.Name), "")
+			}
+			seenField[f.Name] = true
+			if reservedDeclName(f.Name) {
+				v.add(f.NameAt, f.NameAt+syntax.Pos(len(f.Name)), fmt.Sprintf("%q is a reserved name", f.Name), "")
+			}
+			v.checkType(f.Type, "store "+st.Name+"."+f.Name)
+		}
 	}
+}
+
+// reservedDeclName reports a name a store or field may not use because the
+// design language already gives it a meaning.
+func reservedDeclName(name string) bool {
+	switch name {
+	case "data", "bridge", "store", "props", "app", "window", "formatf", "t", "event":
+		return true
+	}
+	return false
 }
 
 // checkType validates one declared type: a primitive, a slice or map of one, a
@@ -285,11 +342,34 @@ func shapeNames(f *syntax.File) []string {
 	return out
 }
 
-// varNames lists the declared data variables, for suggestions.
-func varNames(f *syntax.File) []string {
-	out := make([]string, 0, len(f.Vars))
-	for _, dv := range f.Vars {
-		out = append(out, dv.Name)
+// storeNames lists the stores a file may read, for suggestions.
+func (v *validator) storeNames(src string) []string {
+	out := make([]string, 0, len(v.file.Stores))
+	for _, st := range v.file.Stores {
+		if st.Global || st.Src == src {
+			out = append(out, st.Name)
+		}
+	}
+	return out
+}
+
+// storeFor returns the named store when it is visible from src.
+func (v *validator) storeFor(name, src string) *syntax.DataStore {
+	st := v.file.Store(name)
+	if st == nil || (!st.Global && st.Src != src) {
+		return nil
+	}
+	return st
+}
+
+// storeFieldNames lists a store's fields, for suggestions.
+func storeFieldNames(st *syntax.DataStore) []string {
+	if st == nil {
+		return nil
+	}
+	out := make([]string, 0, len(st.Fields))
+	for _, f := range st.Fields {
+		out = append(out, f.Name)
 	}
 	return out
 }
@@ -396,8 +476,8 @@ func (v *validator) walk(e *syntax.Element, parent string) {
 			if _, ok := Event(p.Name); ok && def.HasEvent(p.Name) {
 				if _, ok := p.Value.(*syntax.Call); !ok {
 					v.add(at, at+syntax.Pos(len(p.Name)),
-						fmt.Sprintf("%s.%s expects a handler call such as %s: bridge.onOpen(...)", e.Name, p.Name, p.Name),
-						"declare the handler in `bridge { ... }` and call it here; it runs only when the event fires")
+						fmt.Sprintf("%s.%s expects a handler call such as %s: store.Name.onOpen(...)", e.Name, p.Name, p.Name),
+						"declare the handler in a `store Name { ... }` block and call it here; it runs only when the event fires")
 				}
 				continue
 			}
@@ -615,13 +695,13 @@ func valueTypeOf(t *syntax.Type, f *syntax.File) *syntax.Type {
 // variable cannot take it.
 func reservedValueName(name string) bool {
 	switch name {
-	case "app", "window", "theme", "customColor", "bridge", "data", "props", "parent":
+	case "app", "window", "theme", "customColor", "store", "props", "parent":
 		return true
 	}
 	return false
 }
 
-// callReturnType is the declared result of a setup function or a bridge/props
+// callReturnType is the declared result of a setup function or a store/props
 // handler call, so a loop can walk a list it returns.
 func (v *validator) callReturnType(call *syntax.Call) (*syntax.Type, bool) {
 	if call.Callee == nil {
@@ -635,9 +715,14 @@ func (v *validator) callReturnType(call *syntax.Call) (*syntax.Type, bool) {
 		if sig, ok := v.setupFuncs[call.Callee.Prop]; ok && sig.result != nil {
 			return sig.result, true
 		}
-	case "bridge", "data":
-		if dv := v.file.Var(call.Callee.Prop); dv != nil && dv.Type.Kind == syntax.TypeFunc && dv.Type.Result != nil {
-			return dv.Type.Result, true
+	case "store":
+		if len(call.Callee.Path) != 1 {
+			return nil, false
+		}
+		if st := v.file.Store(call.Callee.Prop); st != nil {
+			if f := st.Field(call.Callee.Path[0]); f != nil && f.Type.Kind == syntax.TypeFunc && f.Type.Result != nil {
+				return f.Type.Result, true
+			}
 		}
 	case "props":
 		if pr := v.file.Prop(call.Callee.Prop); pr != nil && pr.Type.Kind == syntax.TypeFunc && pr.Type.Result != nil {
@@ -704,7 +789,7 @@ func (v *validator) checkForRange(blk *syntax.Block) (keyShape, valShape *syntax
 			return nil, nil, intType(), nil // `for i := range 5`
 		case *syntax.Call:
 			if x.Name == "len" || x.Name == "cap" {
-				return nil, nil, intType(), nil // `for i := range len(bridge.rows)`
+				return nil, nil, intType(), nil // `for i := range len(store.Auth.rows)`
 			}
 			if t, ok := v.callReturnType(x); ok {
 				if kt, vt, ks, vs, ok := v.rangeTypesOf(t); ok {
@@ -716,15 +801,35 @@ func (v *validator) checkForRange(blk *syntax.Block) (keyShape, valShape *syntax
 		return nil, nil, nil, nil
 	}
 	var typ *syntax.Type
+	path := ref.Path
 	switch ref.ID {
-	case "bridge", "data":
-		dv := v.file.Var(ref.Prop)
-		if dv == nil {
-			v.add(at, end, fmt.Sprintf("no bridge variable %q", ref.Prop),
-				syntax.Suggest(ref.Prop, varNames(v.file)))
+	case "store":
+		src := ref.Src
+		if src == "" {
+			src = blk.Src
+		}
+		st := v.storeFor(ref.Prop, src)
+		if st == nil {
+			if known := v.file.Store(ref.Prop); known != nil {
+				v.add(at, end, fmt.Sprintf("store %q is local to %s; declare it in a .store.goi file to use it here", ref.Prop, known.Src), "")
+			} else {
+				v.add(at, end, fmt.Sprintf("no store %q", ref.Prop),
+					syntax.Suggest(ref.Prop, v.storeNames(src)))
+			}
 			return nil, nil, nil, nil
 		}
-		typ = &dv.Type
+		if len(ref.Path) == 0 {
+			v.add(at, end, "a store is not a value; read store.Name.field", "")
+			return nil, nil, nil, nil
+		}
+		field := st.Field(ref.Path[0])
+		if field == nil {
+			v.add(at, end, fmt.Sprintf("store %s has no field %q", st.Name, ref.Path[0]),
+				syntax.Suggest(ref.Path[0], storeFieldNames(st)))
+			return nil, nil, nil, nil
+		}
+		typ = &field.Type
+		path = ref.Path[1:]
 	case "props":
 		pr := v.file.Prop(ref.Prop)
 		if pr == nil {
@@ -748,8 +853,8 @@ func (v *validator) checkForRange(blk *syntax.Block) (keyShape, valShape *syntax
 		v.add(at, end, fmt.Sprintf("cannot range over %s", ref.Text()), "")
 		return nil, nil, nil, nil
 	}
-	if len(ref.Path) > 0 {
-		field, sh, missing := resolveFieldPath(v.file, typ, ref.Path)
+	if len(path) > 0 {
+		field, sh, missing := resolveFieldPath(v.file, typ, path)
 		if field == nil {
 			v.add(at, end, pathDiagnostic(ref, typ, sh, missing), pathSuggestion(sh, missing))
 			return nil, nil, nil, nil
@@ -757,7 +862,7 @@ func (v *validator) checkForRange(blk *syntax.Block) (keyShape, valShape *syntax
 		typ = &field.Type
 	}
 	if typ.Kind == syntax.TypeScalar && isNumericType(typ.Name) {
-		return nil, nil, intType(), nil // `for i := range bridge.count`
+		return nil, nil, intType(), nil // `for i := range store.Auth.count`
 	}
 	if typ.Kind != syntax.TypeSlice && typ.Kind != syntax.TypeMap {
 		v.add(at, end, fmt.Sprintf("cannot range over %s: it is %s, not a slice, a map or a number",
@@ -854,10 +959,10 @@ func (v *validator) checkCond(br syntax.Branch) {
 			return
 		}
 		v.add(br.Cond.Pos(), br.Cond.Pos()+1,
-			"an if condition must be a bool: a comparison, app.dark, bridge.loading or an id.prop that is a bool", "")
+			"an if condition must be a bool: a comparison, app.dark, store.Auth.loading or an id.prop that is a bool", "")
 	case *syntax.String, *syntax.Number, *syntax.Color, *syntax.Percent:
 		v.add(br.Cond.Pos(), br.Cond.Pos()+1,
-			"an if condition must be a bool: a comparison, app.dark, bridge.loading or an id.prop that is a bool", "")
+			"an if condition must be a bool: a comparison, app.dark, store.Auth.loading or an id.prop that is a bool", "")
 	}
 }
 
@@ -1220,7 +1325,7 @@ func (v *validator) checkLiteral(e *syntax.Element, pd *Prop, val syntax.Value) 
 				return
 			}
 			// Any other reference is an ordinary expression (an id's property,
-			// props.x, a bridge field) and goes through the expression path.
+			// props.x, a store field) and goes through the expression path.
 		}
 		// Expressions are evaluated at runtime against the property type, so a
 		// string, bool, color or enum can be conditional too. A percentage is
@@ -1652,7 +1757,7 @@ func (v *validator) checkSetupArgs(call *syntax.Call, sig setupSig, at syntax.Po
 }
 
 // checkValueCall validates a call in a value position: a setup function, a
-// bridge handler, a props handler or a builtin. The result type must fit the
+// store handler, a props handler or a builtin. The result type must fit the
 // property, and a boolean position only takes a bool result or a comparison.
 func (v *validator) checkValueCall(e *syntax.Element, pd *Prop, call *syntax.Call) {
 	if call.Name != "" {
@@ -1675,22 +1780,38 @@ func (v *validator) checkValueCall(e *syntax.Element, pd *Prop, call *syntax.Cal
 		return
 	}
 	switch callee.ID {
-	case "bridge", "data":
-		dv := v.file.Var(callee.Prop)
-		if dv == nil {
-			v.add(call.At, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)),
-				fmt.Sprintf("%s.%s: no handler %q", e.Name, pd.Name, callee.Prop),
-				syntax.Suggest(callee.Prop, handlerNames(v.file)))
+	case "store":
+		src := callee.Src
+		if src == "" {
+			src = e.Src
+		}
+		st := v.storeFor(callee.Prop, src)
+		if st == nil {
+			if known := v.file.Store(callee.Prop); known != nil {
+				v.add(call.At, callee.End(), fmt.Sprintf("%s.%s: store %q is local to %s", e.Name, pd.Name, callee.Prop, known.Src), "")
+			} else {
+				v.add(call.At, callee.End(), fmt.Sprintf("%s.%s: no store %q", e.Name, pd.Name, callee.Prop),
+					syntax.Suggest(callee.Prop, v.storeNames(src)))
+			}
 			return
 		}
-		if dv.Type.Kind != syntax.TypeFunc {
-			v.add(call.At, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)),
-				fmt.Sprintf("%s.%s: %s.%s is a value, not a handler; declare it as %s func(...)",
-					e.Name, pd.Name, callee.ID, callee.Prop, callee.Prop), "")
+		if len(callee.Path) != 1 {
+			v.add(call.At, callee.End(), fmt.Sprintf("%s.%s: %s is not a handler; write store.%s.<handler>(…)", e.Name, pd.Name, callee.Text(), st.Name), "")
 			return
 		}
-		v.checkCallArgs(e, pd.Name, call, dv.Type.Args, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)), nil)
-		v.checkCallResult(e, pd, call, callee.ID+"."+callee.Prop, dv.Type.Result)
+		field := st.Field(callee.Path[0])
+		if field == nil {
+			v.add(call.At, callee.End(), fmt.Sprintf("%s.%s: store %s has no handler %q", e.Name, pd.Name, st.Name, callee.Path[0]),
+				syntax.Suggest(callee.Path[0], handlerNamesOf(st)))
+			return
+		}
+		if field.Type.Kind != syntax.TypeFunc {
+			v.add(call.At, callee.End(), fmt.Sprintf("%s.%s: store.%s.%s is a value, not a handler; declare it as %s func(...)",
+				e.Name, pd.Name, st.Name, field.Name, field.Name), "")
+			return
+		}
+		v.checkCallArgs(e, pd.Name, call, field.Type.Args, callee.End(), nil)
+		v.checkCallResult(e, pd, call, "store."+st.Name+"."+field.Name, field.Type.Result)
 	case "setup":
 		sig, ok := v.setupFuncs[callee.Prop]
 		if !ok {
@@ -1726,7 +1847,7 @@ func (v *validator) checkValueCall(e *syntax.Element, pd *Prop, call *syntax.Cal
 		v.checkCallResult(e, pd, call, "props."+callee.Prop, pr.Type.Result)
 	default:
 		v.add(call.At, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)),
-			fmt.Sprintf("%s.%s: a call on %q is an event, not a value; use a bridge handler or a setup function", e.Name, pd.Name, callee.ID), "")
+			fmt.Sprintf("%s.%s: a call on %q is an event, not a value; use a store handler or a setup function", e.Name, pd.Name, callee.ID), "")
 	}
 }
 
@@ -1887,7 +2008,7 @@ func SetupDiagnostics(f *syntax.File) syntax.Diagnostics {
 	// Type-check the body with the compiler's own checker. It knows the
 	// standard library, which is what a setup block may import.
 	for _, st := range f.Setups {
-		for _, item := range gosetup.AnalyzeWithBridge(st.Code, f.Vars, f.Shapes, st.Props).Diagnostics() {
+		for _, item := range gosetup.AnalyzeWithStores(st.Code, visibleStores(f, st.Src), f.Shapes, st.Props).Diagnostics() {
 			pos := st.Body + syntax.Pos(item.Offset)
 			out = append(out, syntax.Diagnostic{Src: st.Src, Pos: pos, End: pos + 1, Message: item.Msg})
 		}
@@ -2232,8 +2353,8 @@ func (v *validator) checkRefs(e *syntax.Element, pd *Prop, val syntax.Value) {
 			v.checkPropRef(e, pd, x, at, end, free)
 			return
 		}
-		if x.ID == "data" || x.ID == "bridge" {
-			v.checkDataRef(e, pd, x, at, end, free)
+		if x.ID == "store" {
+			v.checkStoreRef(e, pd, x, at, end, free)
 			return
 		}
 		if sh := v.lookupLoopVar(x.ID); sh != nil {
@@ -2468,19 +2589,22 @@ func eventFieldNames(event string) []string {
 	return nil
 }
 
-// handlerNames lists the bridge handlers, for suggestions.
-func handlerNames(f *syntax.File) []string {
-	out := make([]string, 0, len(f.Vars))
-	for _, dv := range f.Vars {
-		if dv.Type.Kind == syntax.TypeFunc {
-			out = append(out, dv.Name)
+// handlerNamesOf lists a store's handlers, for suggestions.
+func handlerNamesOf(st *syntax.DataStore) []string {
+	if st == nil {
+		return nil
+	}
+	out := make([]string, 0, len(st.Fields))
+	for _, f := range st.Fields {
+		if f.Type.Kind == syntax.TypeFunc {
+			out = append(out, f.Name)
 		}
 	}
 	return out
 }
 
-// checkEventCall validates `onClick: bridge.onOpen(post.id)` against the handler
-// the bridge declared. Arguments are values, and their types must match; the
+// checkEventCall validates `onClick: store.Auth.onOpen(post.id)` against the handler
+// the store declared. Arguments are values, and their types must match; the
 // special identifier `event` is the event's own payload.
 func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Property) {
 	call, ok := p.Value.(*syntax.Call)
@@ -2491,7 +2615,7 @@ func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Pro
 		sig, ok := v.setupFuncs[call.Name]
 		if !ok {
 			v.add(call.At, call.At+syntax.Pos(len(call.Name)+2),
-				fmt.Sprintf("%s.%s: %q is not a setup function; an event needs bridge., an element id or a setup function", e.Name, p.Name, call.Name), "")
+				fmt.Sprintf("%s.%s: %q is not a setup function; an event needs store.Name.handler(...), an element id or a setup function", e.Name, p.Name, call.Name), "")
 			return
 		}
 		if sig.result != nil {
@@ -2553,10 +2677,47 @@ func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Pro
 		}
 		return
 	}
-	if call.Callee.ID != "bridge" && call.Callee.ID != "data" {
+	if call.Callee.ID == "store" {
+		src := call.Callee.Src
+		if src == "" {
+			src = e.Src
+		}
+		st := v.storeFor(call.Callee.Prop, src)
+		if st == nil {
+			if known := v.file.Store(call.Callee.Prop); known != nil {
+				v.add(at, end, fmt.Sprintf("%s.%s: store %q is local to %s", e.Name, p.Name, call.Callee.Prop, known.Src), "")
+			} else {
+				v.add(at, end, fmt.Sprintf("%s.%s: no store %q", e.Name, p.Name, call.Callee.Prop),
+					syntax.Suggest(call.Callee.Prop, v.storeNames(src)))
+			}
+			return
+		}
+		if len(call.Callee.Path) != 1 {
+			v.add(at, end, fmt.Sprintf("%s.%s: %s is not a handler; write store.%s.<handler>(…)", e.Name, p.Name, call.Callee.Text(), st.Name), "")
+			return
+		}
+		field := st.Field(call.Callee.Path[0])
+		if field == nil {
+			v.add(at, end, fmt.Sprintf("%s.%s: store %s has no handler %q", e.Name, p.Name, st.Name, call.Callee.Path[0]),
+				syntax.Suggest(call.Callee.Path[0], handlerNamesOf(st)))
+			return
+		}
+		if field.Type.Kind != syntax.TypeFunc {
+			v.add(at, end, fmt.Sprintf("%s.%s: store.%s.%s is a value, not a handler; declare it as %s func(...)",
+				e.Name, p.Name, st.Name, field.Name, field.Name), "")
+			return
+		}
+		if field.Type.Result != nil {
+			v.add(at, end, fmt.Sprintf("%s.%s: store.%s.%s returns a value; an event needs a function that returns nothing",
+				e.Name, p.Name, st.Name, field.Name), "")
+		}
+		v.checkCallArgs(e, p.Name, call, field.Type.Args, end, &ev)
+		return
+	}
+	{
 		// An event may drive an element by id: `onClick: spin.pause()`.
 		if call.Callee == nil {
-			v.add(at, end, fmt.Sprintf("%s.%s: a handler call needs bridge. or an element id", e.Name, p.Name), "")
+			v.add(at, end, fmt.Sprintf("%s.%s: a handler call needs store.Name.handler(...) or an element id", e.Name, p.Name), "")
 			return
 		}
 		if call.Callee.ID == "props" {
@@ -2564,7 +2725,7 @@ func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Pro
 		}
 		if !NodeMethod(call.Callee.Prop) {
 			v.add(at, end,
-				fmt.Sprintf("%s.%s: a handler call starts with bridge., or calls a method on an id",
+				fmt.Sprintf("%s.%s: a handler call starts with store.Name., or calls a method on an id",
 					e.Name, p.Name),
 				syntax.Suggest(call.Callee.Prop, NodeMethods))
 			return
@@ -2729,50 +2890,61 @@ func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Pro
 		}
 		return
 	}
-	dv := v.file.Var(call.Callee.Prop)
-	if dv == nil {
-		v.add(at, end, fmt.Sprintf("%s.%s: no handler %q", e.Name, p.Name, call.Callee.Prop),
-			syntax.Suggest(call.Callee.Prop, handlerNames(v.file)))
-		return
-	}
-	if dv.Type.Kind != syntax.TypeFunc {
-		v.add(at, end,
-			fmt.Sprintf("%s.%s: %s.%s is a value, not a handler; declare it as %s func(...)",
-				e.Name, p.Name, call.Callee.ID, call.Callee.Prop, call.Callee.Prop), "")
-		return
-	}
-	if dv.Type.Result != nil {
-		v.add(at, end,
-			fmt.Sprintf("%s.%s: %s.%s returns a value; an event needs a function that returns nothing",
-				e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-	}
-	v.checkCallArgs(e, p.Name, call, dv.Type.Args, end, &ev)
 }
 
-// checkDataRef validates `bridge.name` against the declared variable and the
-// property it feeds.
-func (v *validator) checkDataRef(e *syntax.Element, pd *Prop, x *syntax.Ref, at, end syntax.Pos, free bool) {
-	dv := v.file.Var(x.Prop)
-	if dv == nil {
-		v.add(at, end,
-			fmt.Sprintf("%s.%s: no bridge variable %q", e.Name, pd.Name, x.Prop),
-			syntax.Suggest(x.Prop, varNames(v.file)))
+// visibleStores lists the stores a file may read: every global store plus the
+// local store declared in src.
+func visibleStores(f *syntax.File, src string) []syntax.DataStore {
+	out := make([]syntax.DataStore, 0, len(f.Stores))
+	for _, st := range f.Stores {
+		if st.Global || st.Src == src {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+// checkStoreRef validates `store.Name.field` against the store declaration and
+// the property it feeds.
+func (v *validator) checkStoreRef(e *syntax.Element, pd *Prop, x *syntax.Ref, at, end syntax.Pos, free bool) {
+	src := x.Src
+	if src == "" {
+		src = e.Src
+	}
+	if len(x.Path) == 0 {
+		v.add(at, end, fmt.Sprintf("%s.%s: a store is not a value; read store.%s.<field>", e.Name, pd.Name, x.Prop), "")
 		return
 	}
-	if dv.Type.Kind == syntax.TypeFunc {
-		v.add(at, end,
-			fmt.Sprintf("%s.%s: %s.%s is a handler; call it in an event such as onClick: bridge.%s(...)",
-				e.Name, pd.Name, x.ID, x.Prop, x.Prop), "")
+	st := v.file.Store(x.Prop)
+	if st == nil {
+		v.add(at, end, fmt.Sprintf("%s.%s: no store %q", e.Name, pd.Name, x.Prop),
+			syntax.Suggest(x.Prop, v.storeNames(src)))
 		return
 	}
-	ft := &dv.Type
-	if len(x.Path) > 0 {
-		field, sh, missing := resolveFieldPath(v.file, ft, x.Path)
-		if field == nil {
+	if !st.Global && st.Src != src {
+		v.add(at, end, fmt.Sprintf("%s.%s: store %q is local to %s; declare it in a .store.goi file to use it here",
+			e.Name, pd.Name, x.Prop, st.Src), "")
+		return
+	}
+	field := st.Field(x.Path[0])
+	if field == nil {
+		v.add(at, end, fmt.Sprintf("%s.%s: store %s has no field %q", e.Name, pd.Name, st.Name, x.Path[0]),
+			syntax.Suggest(x.Path[0], storeFieldNames(st)))
+		return
+	}
+	if field.Type.Kind == syntax.TypeFunc {
+		v.add(at, end, fmt.Sprintf("%s.%s: store.%s.%s is a handler; call it in an event such as onClick: store.%s.%s(...)",
+			e.Name, pd.Name, st.Name, field.Name, st.Name, field.Name), "")
+		return
+	}
+	ft := &field.Type
+	if len(x.Path) > 1 {
+		next, sh, missing := resolveFieldPath(v.file, ft, x.Path[1:])
+		if next == nil {
 			v.add(at, end, pathDiagnostic(x, ft, sh, missing), pathSuggestion(sh, missing))
 			return
 		}
-		ft = &field.Type
+		ft = &next.Type
 	}
 	switch ft.Kind {
 	case syntax.TypeFunc:
@@ -2781,7 +2953,7 @@ func (v *validator) checkDataRef(e *syntax.Element, pd *Prop, x *syntax.Ref, at,
 		return
 	case syntax.TypeSlice, syntax.TypeMap:
 		if pd == lenProp || free {
-			return // len and cap take a list; an index reads one entry
+			return
 		}
 		if pd.Type == TypeList && listSliceFits(*ft, pd.Elem) {
 			return
@@ -2854,7 +3026,7 @@ func isComparison(op string) bool {
 
 // typesFit reports whether a data field type can feed a property type. A string
 // may feed an enum and the other way round, as with id references.
-// listSliceFits reports whether a bridge slice can feed a list property: the
+// listSliceFits reports whether a store slice can feed a list property: the
 // slice's element type must be the list's element type. A coordinate list also
 // accepts a slice of two-number slices, which is how a GIS export writes pairs.
 func listSliceFits(t syntax.Type, elem ValueType) bool {
@@ -2890,7 +3062,7 @@ func typesFit(from, to ValueType) bool {
 		return from == TypeString || from == TypeNumber || from == TypeBool || from == TypeEnum
 	}
 	// A number can feed a string property: the runtime formats it, so
-	// `text: data.count` shows the count.
+	// `text: store.Auth.count` shows the count.
 	return from == TypeNumber && to == TypeString
 }
 

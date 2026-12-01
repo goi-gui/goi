@@ -52,7 +52,7 @@ func TestTypeDiagnostics(t *testing.T) {
 }
 
 func TestBridgeDeclarationsAreVisible(t *testing.T) {
-	f, diag := syntax.Parse([]byte(`bridge {
+	f, diag := syntax.Parse([]byte(`store Test {
 	onSave(fileName string)
 	getFileName() string
 	content string
@@ -62,19 +62,19 @@ Window { }`))
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	a := AnalyzeWithBridge(`import "fmt"
+	a := AnalyzeWithStores(`import "fmt"
 
 var example string
 
 func doSomething() {
-	fileName := bridge.getFileName()
-	bridge.onSave(fileName)
-	fmt.Println(bridge.content)
-}`, f.Vars, f.Shapes, f.Props)
+	fileName := store.Test.getFileName()
+	store.Test.onSave(fileName)
+	fmt.Println(store.Test.content)
+}`, f.Stores, f.Shapes, f.Props)
 	if ds := a.Diagnostics(); len(ds) != 0 {
 		t.Fatalf("bridge access did not type-check: %v", ds)
 	}
-	at := strings.LastIndex(a.code, "bridge.") + len("bridge.")
+	at := strings.LastIndex(a.code, "store.Test.") + len("store.Test.")
 	items := a.Complete(at)
 	labels := map[string]bool{}
 	for _, item := range items {
@@ -88,7 +88,7 @@ func doSomething() {
 }
 
 func TestBridgeListKeepsItsDeclaredType(t *testing.T) {
-	f, diag := syntax.Parse([]byte(`bridge {
+	f, diag := syntax.Parse([]byte(`store Test {
 	tickets []ticket
 }
 
@@ -102,9 +102,9 @@ Window { }`))
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	a := AnalyzeWithBridge(`func unread() int {
+	a := AnalyzeWithStores(`func unread() int {
 	n := 0
-	for _, t := range bridge.tickets {
+	for _, t := range store.Test.tickets {
 		if t.unread {
 			n++
 		}
@@ -112,7 +112,7 @@ Window { }`))
 		_ = t.title
 	}
 	return n
-}`, f.Vars, f.Shapes, f.Props)
+}`, f.Stores, f.Shapes, f.Props)
 	if ds := a.Diagnostics(); len(ds) != 0 {
 		t.Fatalf("a bridge list did not type-check as []ticket: %v", ds)
 	}
@@ -141,7 +141,7 @@ Window { }`))
 		t.Fatal(diag)
 	}
 	code := `func label() string { return props.title + fmt.Sprint(props.count) }`
-	a := AnalyzeWithBridge(code, f.Vars, f.Shapes, f.Props)
+	a := AnalyzeWithStores(code, f.Stores, f.Shapes, f.Props)
 	if ds := a.Diagnostics(); len(ds) != 0 {
 		t.Fatalf("props did not type-check: %v", ds)
 	}

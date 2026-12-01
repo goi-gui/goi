@@ -10,18 +10,18 @@ import (
 // TestScrollEventsReportPositionAndEdges covers the three handlers a chat or a
 // feed uses: every move, reaching the end and returning to the start.
 func TestScrollEventsReportPositionAndEdges(t *testing.T) {
-	tr := build(t, `bridge { items []string }
+	tr := build(t, `store Test { items []string }
 Window {
 	Column {
 		id:     page
 		scroll: true
 		height: 100
-		for _, item := range bridge.items {
+		for _, item := range store.Test.items {
 			Text { text: item height: 40 }
 		}
 	}
 }`)
-	tr.SetData("items", []string{"a", "b", "c", "d", "e"})
+	tr.SetStoreData("Test", "items", []string{"a", "b", "c", "d", "e"})
 	e := New(nil)
 	e.Layout(tr.Root, 300, 200)
 	page, _ := tr.ByID("page")
@@ -60,19 +60,19 @@ Window {
 // TestAutoScrollFollowsChat is the chat rule: follow content growth while the
 // reader is at the end, pause after a user scroll up, and resume at the bottom.
 func TestAutoScrollFollowsChat(t *testing.T) {
-	tr := build(t, `bridge { items []string }
+	tr := build(t, `store Test { items []string }
 Window {
 	Column {
 		id:     page
 		scroll: true
 		height: 100
-		for _, item := range bridge.items {
+		for _, item := range store.Test.items {
 			Text { text: item height: 40 }
 		}
 	}
 }`)
 	e := New(nil)
-	tr.SetData("items", []string{"1", "2", "3"})
+	tr.SetStoreData("Test", "items", []string{"1", "2", "3"})
 	e.Layout(tr.Root, 300, 200)
 	page, _ := tr.ByID("page")
 	b := page.Base()
@@ -85,7 +85,7 @@ Window {
 	}
 
 	// A new row keeps the end in view.
-	tr.SetData("items", []string{"1", "2", "3", "4", "5"})
+	tr.SetStoreData("Test", "items", []string{"1", "2", "3", "4", "5"})
 	e.Layout(tr.Root, 300, 200)
 	tr.ApplyAutoScroll()
 	tr.AdvanceTransitions(0.2)
@@ -95,7 +95,7 @@ Window {
 
 	// Reading history pauses the follow.
 	b.SetScrollOffsetForBy(tree.AxisY, 0, true)
-	tr.SetData("items", []string{"1", "2", "3", "4", "5", "6"})
+	tr.SetStoreData("Test", "items", []string{"1", "2", "3", "4", "5", "6"})
 	e.Layout(tr.Root, 300, 200)
 	tr.ApplyAutoScroll()
 	if got := b.ScrollOffset(); got != 0 {
@@ -104,7 +104,7 @@ Window {
 
 	// Returning to the bottom resumes it.
 	b.SetScrollOffsetForBy(tree.AxisY, b.ScrollMax(), true)
-	tr.SetData("items", []string{"1", "2", "3", "4", "5", "6", "7"})
+	tr.SetStoreData("Test", "items", []string{"1", "2", "3", "4", "5", "6", "7"})
 	e.Layout(tr.Root, 300, 200)
 	tr.ApplyAutoScroll()
 	tr.AdvanceTransitions(0.2)

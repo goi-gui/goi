@@ -9,15 +9,15 @@ type bridgeRow struct {
 	ID string `goi:"id"`
 }
 
-const bridgeUI = `bridge {
+const bridgeUI = `store Test {
 	rows []row
 	onOpen func(id string)
 }
 type row struct { id string }
 Window {
 	Column {
-		for _, row := range bridge.rows {
-			Button { id: open label: "open" onClick: bridge.onOpen(row.id) }
+		for _, row := range store.Test.rows {
+			Button { id: open label: "open" onClick: store.Test.onOpen(row.id) }
 		}
 	}
 }`
@@ -27,10 +27,10 @@ Window {
 func TestSetHandlerRunsOnClick(t *testing.T) {
 	_, w := reloadApp(t, bridgeUI)
 	var btn *Button
-	OnEach(w, "rows", func(b *Button, _ bridgeRow) { btn = b })
-	SetData(w, "rows", []bridgeRow{{ID: "42"}})
+	OnEachStore(w.Store("Test"), "rows", func(b *Button, _ bridgeRow) { btn = b })
+	w.Store("Test").SetData("rows", []bridgeRow{{ID: "42"}})
 	var got string
-	if err := SetHandler(w, "onOpen", func(id string) { got = id }); err != nil {
+	if err := w.Store("Test").SetHandler("onOpen", func(id string) { got = id }); err != nil {
 		t.Fatal(err)
 	}
 	btn.Click.Emit(ClickEvent{})
@@ -42,8 +42,8 @@ func TestSetHandlerRunsOnClick(t *testing.T) {
 func TestSetHandlerMissingIsReported(t *testing.T) {
 	_, w := reloadApp(t, bridgeUI)
 	var btn *Button
-	OnEach(w, "rows", func(b *Button, _ bridgeRow) { btn = b })
-	SetData(w, "rows", []bridgeRow{{ID: "42"}})
+	OnEachStore(w.Store("Test"), "rows", func(b *Button, _ bridgeRow) { btn = b })
+	w.Store("Test").SetData("rows", []bridgeRow{{ID: "42"}})
 	btn.Click.Emit(ClickEvent{})
 	if err := w.tree.Err(); err == nil || !strings.Contains(err.Error(), "no handler registered") {
 		t.Fatalf("err = %v", err)

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/setup"
@@ -368,7 +369,7 @@ func TestFragmentDataMergesIntoTheEntry(t *testing.T) {
 Window {
 	List { }
 }`,
-		"List.goi": `bridge {
+		"List.goi": `store Test {
 	rows []row
 }
 
@@ -377,7 +378,7 @@ type row struct {
 }
 
 Column {
-	for _, row := range bridge.rows {
+	for _, row := range store.Test.rows {
 		Text { text: row.title }
 	}
 }`,
@@ -386,7 +387,7 @@ Column {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr.SetData("rows", []map[string]any{{"title": "one"}, {"title": "two"}})
+	tr.SetStoreData("Test", "rows", []map[string]any{{"title": "one"}, {"title": "two"}})
 	tr.ApplyExpressions()
 	var texts []string
 	for _, n := range tr.All() {
@@ -582,11 +583,11 @@ Column {
 func TestPropCanCarryAList(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import List "./List.goi"
-bridge { rows []ticket }
+store Test { rows []ticket }
 type ticket struct { title string }
 Window {
 	Column {
-		List { rows: bridge.rows }
+		List { rows: store.Test.rows }
 	}
 }`,
 		"List.goi": `props { rows []ticket }
@@ -600,7 +601,7 @@ Column {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr.SetData("rows", []map[string]any{{"title": "one"}, {"title": "two"}})
+	tr.SetStoreData("Test", "rows", []map[string]any{{"title": "one"}, {"title": "two"}})
 	tr.ApplyExpressions()
 	var got []string
 	for _, n := range tr.All() {
@@ -618,10 +619,10 @@ Column {
 func TestPropCanCarryAHandler(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import Row "./Row.goi"
-bridge { onOpen func(id string) }
+store Test { onOpen func(id string) }
 Window {
 	Column {
-		Row { onOpen: bridge.onOpen }
+		Row { onOpen: store.Test.onOpen }
 	}
 }`,
 		"Row.goi": `props { onOpen func(id string) }
@@ -632,7 +633,7 @@ Text { id: row text: "row" onClick: props.onOpen("7") }`,
 		t.Fatal(err)
 	}
 	var got []string
-	if err := tr.SetHandler("onOpen", func(id string) { got = append(got, id) }); err != nil {
+	if err := tr.SetStoreHandler("Test.onOpen", func(id string) { got = append(got, id) }); err != nil {
 		t.Fatal(err)
 	}
 	n, ok := tr.ByID("row")
@@ -651,13 +652,13 @@ Text { id: row text: "row" onClick: props.onOpen("7") }`,
 func TestFragmentTakesAValueAndAHandler(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import Counter "./Counter.goi"
-bridge {
+store Test {
 	Step   int
 	onStep func(delta int)
 }
 Window {
 	Column {
-		Counter { Label: "Clicks" Count: bridge.Step OnStep: bridge.onStep }
+		Counter { Label: "Clicks" Count: store.Test.Step OnStep: store.Test.onStep }
 	}
 }`,
 		"Counter.goi": `props {
@@ -677,7 +678,7 @@ Card {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr.SetData("Step", 3)
+	tr.SetStoreData("Test", "Step", 3)
 	tr.ApplyExpressions()
 	label, ok := tr.ByID("label")
 	if !ok {
@@ -688,7 +689,7 @@ Card {
 	}
 
 	var got []int
-	if err := tr.SetHandler("onStep", func(d int) { got = append(got, d) }); err != nil {
+	if err := tr.SetStoreHandler("Test.onStep", func(d int) { got = append(got, d) }); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"plus", "minus"} {
@@ -703,7 +704,7 @@ Card {
 	}
 
 	// Go writes the value the fragment shows; the design follows.
-	tr.SetData("Step", 10)
+	tr.SetStoreData("Test", "Step", 10)
 	tr.ApplyExpressions()
 	if got := label.(*tree.Text).Text.Get(); got != "Clicks: 10" {
 		t.Fatalf("label after SetData = %q", got)
@@ -766,97 +767,36 @@ Window {
 // TestBridgeDuplicatesAcrossPagesMerge lets the entry and a fragment declare the
 // same bridge name with the same type: it is one value and one handler, so
 // SetData/SetHandler reach both pages.
-func TestBridgeDuplicatesAcrossPagesMerge(t *testing.T) {
+func TestStoreDuplicatesAcrossPages(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import Page "./Page.goi"
-bridge {
-	activePage string
-	onOpen func(id string)
-}
-Window {
-	Column {
-		Text { id: main text: bridge.activePage }
-		Page {}
-	}
-}`,
-		"Page.goi": `bridge {
-	activePage string
-	onOpen func(id string)
-}
-Column {
-	Text { id: page text: bridge.activePage }
-	Button { id: pageOpen label: "open" onClick: bridge.onOpen("page") }
-}`,
-	})
-	tr, err := load(t, dir, "Main.goi")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr.SetData("activePage", "Home")
-	tr.ApplyExpressions()
-	for _, id := range []string{"main", "page"} {
-		n, _ := tr.ByID(id)
-		if got := n.(*tree.Text).Text.Get(); got != "Home" {
-			t.Errorf("%s text = %q, want Home", id, got)
-		}
-	}
-	var opened string
-	if err := tr.SetHandler("onOpen", func(id string) { opened = id }); err != nil {
-		t.Fatal(err)
-	}
-	n, _ := tr.ByID("pageOpen")
-	n.(*tree.Button).Click.Emit(tree.ClickEvent{})
-	if opened != "page" {
-		t.Fatalf("handler got %q, want page", opened)
-	}
-}
-
-func TestBridgeDuplicateTypesMustMatch(t *testing.T) {
-	cases := []struct{ mainType, pageType, want string }{
-		{"string", "int", "bridge declaration"},
-		{"func(id string)", "func(id int)", "bridge declaration"},
-	}
-	for _, tc := range cases {
-		dir := design(t, map[string]string{
-			"Main.goi": `import Page "./Page.goi"
-bridge {
-	activePage ` + tc.mainType + `
-}
+store Test { activePage string }
 Window { Page {} }`,
-			"Page.goi": `bridge {
-	activePage ` + tc.pageType + `
-}
+		"Page.goi": `store Test { activePage string }
 Column { }`,
-		})
-		if _, err := load(t, dir, "Main.goi"); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s vs %s: err = %v", tc.mainType, tc.pageType, err)
-		}
+	})
+	if _, err := load(t, dir, "Main.goi"); err == nil || !strings.Contains(err.Error(), "already declared") {
+		t.Fatalf("duplicate store: err = %v", err)
 	}
 }
 
 func TestShapeDuplicatesAcrossPagesMerge(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import Page "./Page.goi"
-bridge {
-	rows []row
-}
-type row struct { id string }
 Window { Page {} }`,
-		"Page.goi": `bridge {
-	rows []row
-}
-type row struct { id string }
-Column {
-	for _, row := range bridge.rows {
+		"Page.goi": `Column {
+	for _, row := range store.Test.rows {
 		Text { text: row.id }
 	}
 }`,
+		"Test.store.goi": `store Test { rows []row }
+type row struct { id string }`,
 	})
 	tr, err := load(t, dir, "Main.goi")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr.SetData("rows", []map[string]any{{"id": "one"}, {"id": "two"}})
+	tr.SetStoreData("Test", "rows", []map[string]any{{"id": "one"}, {"id": "two"}})
 	tr.ApplyExpressions()
 	var texts []string
 	for _, n := range tr.All() {
@@ -872,10 +812,10 @@ Column {
 func TestShapeDuplicateFieldsMustMatch(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import Page "./Page.goi"
-bridge { rows []row }
+store Test { rows []row }
 type row struct { id string }
 Window { Page {} }`,
-		"Page.goi": `bridge { rows []row }
+		"Page.goi": `store Test { rows []row }
 type row struct { id int }
 Column { }`,
 	})
@@ -924,16 +864,16 @@ Column { Text { text: props.title } }`,
 // TestCopyValueKeepsFieldPath keeps the fields a bridge value is walked through
 // when an imported fragment's values are copied during expansion.
 func TestCopyValueKeepsFieldPath(t *testing.T) {
-	in := &syntax.Ref{ID: "bridge", Prop: "device", Path: []string{"Name"}}
+	in := &syntax.Ref{ID: "store", Prop: "Test", Path: []string{"device", "Name"}}
 	out, ok := copyValue(in).(*syntax.Ref)
 	if !ok {
 		t.Fatal("copyValue returned another value type")
 	}
-	if out.Text() != "bridge.device.Name" {
+	if out.Text() != "store.Test.device.Name" {
 		t.Fatalf("copy = %q", out.Text())
 	}
 	out.Path[0] = "Other"
-	if in.Path[0] != "Name" {
+	if in.Path[0] != "device" {
 		t.Fatal("copy shares the path slice with the original")
 	}
 }
@@ -945,13 +885,13 @@ func TestNestedPropBecomesANestedReference(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import Part "./Part.goi"
 
-bridge {
+store Test {
 	selectedDevice Device
 }
 
 type Device struct { Name string }
 
-Window { Part { device: bridge.selectedDevice } }`,
+Window { Part { device: store.Test.selectedDevice } }`,
 		"Part.goi": `props {
 	device Device
 }
@@ -978,7 +918,7 @@ Column { Text { text: props.device.Name } }`,
 			}
 		}
 	})
-	if got != "bridge.selectedDevice.Name" {
+	if got != "store.Test.selectedDevice.Name" {
 		t.Fatalf("text reference = %q", got)
 	}
 }
@@ -989,7 +929,7 @@ func TestWalkValueKeepsASetupName(t *testing.T) {
 	got, _, diag := walkValue(
 		&syntax.Ident{Val: "settings"},
 		&syntax.Ref{ID: "props", Prop: "device", Path: []string{"Name", "ID"}},
-		"Part.goi", "Main.goi", nil)
+		"Part.goi", "Main.goi", "Main.goi", nil)
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
@@ -1005,8 +945,8 @@ func TestWalkValueKeepsASetupName(t *testing.T) {
 func TestPropHandlerIsAValue(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import Part "./Part.goi"
-bridge { getTitle() string getRows() []string ready() bool }
-Window { Part { title: bridge.getTitle rows: bridge.getRows ready: bridge.ready } }`,
+store Test { getTitle() string getRows() []string ready() bool }
+Window { Part { title: store.Test.getTitle rows: store.Test.getRows ready: store.Test.ready } }`,
 		"Part.goi": `props { title() string rows() []string ready() bool }
 Column {
 	Text { id: title text: props.title() }
@@ -1022,13 +962,13 @@ Column {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("getTitle", func() string { return "T" }); err != nil {
+	if err := tr.SetStoreHandler("Test.getTitle", func() string { return "T" }); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("getRows", func() []string { return []string{"a"} }); err != nil {
+	if err := tr.SetStoreHandler("Test.getRows", func() []string { return []string{"a"} }); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("ready", func() bool { return true }); err != nil {
+	if err := tr.SetStoreHandler("Test.ready", func() bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	tr.RefreshLoops()
@@ -1057,8 +997,8 @@ Column {
 func TestSetupCallsAPropHandler(t *testing.T) {
 	dir := design(t, map[string]string{
 		"Main.goi": `import Part "./Part.goi"
-bridge { onPick(id string) string }
-Window { Part { onPick: bridge.onPick } }`,
+store Test { onPick(id string) string }
+Window { Part { onPick: store.Test.onPick } }`,
 		"Part.goi": `props { onPick func(id string) string }
 setup {
 	func label() string { return props.onPick("x") }
@@ -1069,7 +1009,7 @@ Column { Text { id: label text: label() } }`,
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1078,7 +1018,7 @@ Column { Text { id: label text: label() } }`,
 		t.Fatal(err)
 	}
 	scopes.Bind(tr)
-	if err := tr.SetHandler("onPick", func(id string) string { return "P:" + id }); err != nil {
+	if err := tr.SetStoreHandler("Test.onPick", func(id string) string { return "P:" + id }); err != nil {
 		t.Fatal(err)
 	}
 	tr.ApplyExpressions()
@@ -1119,7 +1059,7 @@ Column {
 	if _, vd := schema.ValidateEntry(b.File); !vd.Empty() {
 		t.Fatalf("validate: %v", vd.FormatFiles("Main.goi", b.Sources["Main.goi"], b.Sources))
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1167,7 +1107,7 @@ Column {
 	if _, vd := schema.ValidateEntry(b.File); !vd.Empty() {
 		t.Fatalf("validate: %v", vd.FormatFiles("Main.goi", b.Sources["Main.goi"], b.Sources))
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1217,5 +1157,60 @@ Window { Part { onPick: picked } }`,
 	dir = design(t, good)
 	if _, diag := Load(os.DirFS(dir), "Main.goi"); !diag.Empty() {
 		t.Fatalf("a matching handler was rejected: %v", diag)
+	}
+}
+
+// TestLoadStoreReadsAGlobalStore: a *.store.goi file has no root, and its store
+// is marked global so every page may read it.
+func TestLoadStoreReadsAGlobalStore(t *testing.T) {
+	fsys := fstest.MapFS{
+		"Auth.store.goi": {Data: []byte(`store Auth {
+	username string
+	login    func()
+}
+
+type Post struct { title string }`)},
+	}
+	b, diag := LoadStore(fsys, "Auth.store.goi")
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	if b.File == nil || len(b.File.Stores) != 1 {
+		t.Fatalf("stores = %+v", b.File)
+	}
+	st := b.File.Stores[0]
+	if st.Name != "Auth" || !st.Global || st.Src != "Auth.store.goi" {
+		t.Fatalf("store = %+v", st)
+	}
+	if len(b.File.Shapes) != 1 || b.File.Shapes[0].Name != "Post" {
+		t.Fatalf("shapes = %+v", b.File.Shapes)
+	}
+}
+
+// TestStoreFileNameMustMatch: the file name is part of the global store's
+// identity, so a mismatch is reported with both spellings.
+func TestStoreFileNameMustMatch(t *testing.T) {
+	fsys := fstest.MapFS{
+		"Auth.store.goi": {Data: []byte(`store Session { username string }`)},
+	}
+	_, diag := LoadStore(fsys, "Auth.store.goi")
+	if diag.Empty() || !strings.Contains(diag.FormatFiles("Auth.store.goi", nil, nil), "must match the file name") {
+		t.Fatalf("diag = %v", diag)
+	}
+}
+
+// TestLocalStoreIsNotVisibleFromAnotherFile: a store declared in a page is
+// visible to that page's elements, not to an imported fragment. A global
+// *.store.goi file is the way to share one.
+func TestLocalStoreIsNotVisibleFromAnotherFile(t *testing.T) {
+	dir := design(t, map[string]string{
+		"Main.goi": `import Page "./Page.goi"
+store Local { title string }
+Window { Page {} }`,
+		"Page.goi": `Column { Text { text: store.Local.title } }`,
+	})
+	_, err := load(t, dir, "Main.goi")
+	if err == nil || !strings.Contains(err.Error(), "local to Main.goi") {
+		t.Fatalf("err = %v, want a local-store diagnostic", err)
 	}
 }

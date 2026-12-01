@@ -11,10 +11,11 @@ import (
 	"github.com/goi-gui/goi/internal/syntax"
 )
 
-// Bridge is the Go side of the `bridge { ... }` contract: the handlers a design
-// declares by name and Go registers with Window.SetHandler. The registry lives
-// on the tree; a hot reload carries it over, and Bind runs again afterwards.
-type Bridge struct {
+// Handlers is the Go side of a `store { ... }` contract: the handlers a design
+// declares by name and Go registers with Store.SetHandler. Keys are qualified
+// as "Store.handler". The registry lives on the tree; a hot reload carries it
+// over, and Bind runs again afterwards.
+type Handlers struct {
 	handlers map[string]reflect.Value
 }
 
@@ -25,14 +26,14 @@ func (t *Tree) CarryHandlers(old *Tree) {
 	if t == nil || old == nil {
 		return
 	}
-	t.bridge.copyFrom(old.bridge)
+	t.handlers.copyFrom(old.handlers)
 }
 
 // Set registers fn for a handler name. A handler is any Go function; its
 // parameters are converted from the design's values when the event fires.
-func (b *Bridge) Set(name string, fn any) error {
+func (b *Handlers) Set(name string, fn any) error {
 	if b == nil {
-		return fmt.Errorf("goi: no bridge to register %q on", name)
+		return fmt.Errorf("goi: no store handler registry to register %q on", name)
 	}
 	if name == "" {
 		return fmt.Errorf("goi: a handler needs a name")
@@ -50,7 +51,7 @@ func (b *Bridge) Set(name string, fn any) error {
 
 // copyFrom keeps the handlers old registered, so a hot reload does not drop
 // one an app set outside Bind. Bind runs afterwards and may replace them.
-func (b *Bridge) copyFrom(old *Bridge) {
+func (b *Handlers) copyFrom(old *Handlers) {
 	if b == nil || old == nil {
 		return
 	}
@@ -64,7 +65,7 @@ func (b *Bridge) copyFrom(old *Bridge) {
 
 // HandlerRef is a handler an instance passed as a props value. The setup
 // program turns it into the typed function its props block declared, so setup
-// can call the same bridge handler the fragment's events call.
+// can call the same store handler the fragment's events call.
 type HandlerRef struct {
 	Call func([]any) (any, error)
 }
@@ -79,7 +80,7 @@ func (h HandlerRef) CallHandler(args []any) (any, error) {
 
 // Has reports whether a handler is registered under name, so an instance prop
 // that names it can be handed to setup as a HandlerRef.
-func (b *Bridge) Has(name string) bool {
+func (b *Handlers) Has(name string) bool {
 	if b == nil {
 		return false
 	}
@@ -88,14 +89,14 @@ func (b *Bridge) Has(name string) bool {
 }
 
 // Call invokes the handler registered for name with the event's arguments.
-func (b *Bridge) Call(name string, args []any) error {
+func (b *Handlers) Call(name string, args []any) error {
 	_, err := b.CallValue(name, args)
 	return err
 }
 
 // CallValue is Call for a setup function: it returns the handler's first
 // result, or the value before a final error. An event call ignores the result.
-func (b *Bridge) CallValue(name string, args []any) (any, error) {
+func (b *Handlers) CallValue(name string, args []any) (any, error) {
 	if b == nil {
 		return nil, fmt.Errorf("goi: no handler registered for %q", name)
 	}
@@ -112,7 +113,7 @@ func (b *Bridge) CallValue(name string, args []any) (any, error) {
 		}
 		in := make([]reflect.Value, fixed, fixed+1)
 		for i := 0; i < fixed; i++ {
-			v, err := bridgeArg(args[i], ft.In(i))
+			v, err := storeArg(args[i], ft.In(i))
 			if err != nil {
 				return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
 			}
@@ -120,7 +121,7 @@ func (b *Bridge) CallValue(name string, args []any) (any, error) {
 		}
 		rest := reflect.MakeSlice(ft.In(fixed), 0, len(args)-fixed)
 		for i := fixed; i < len(args); i++ {
-			v, err := bridgeArg(args[i], ft.In(fixed).Elem())
+			v, err := storeArg(args[i], ft.In(fixed).Elem())
 			if err != nil {
 				return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
 			}
@@ -133,7 +134,7 @@ func (b *Bridge) CallValue(name string, args []any) (any, error) {
 		}
 		in := make([]reflect.Value, len(args))
 		for i, a := range args {
-			v, err := bridgeArg(a, ft.In(i))
+			v, err := storeArg(a, ft.In(i))
 			if err != nil {
 				return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
 			}
@@ -163,14 +164,14 @@ func (b *Bridge) CallValue(name string, args []any) (any, error) {
 	}
 }
 
-// BridgeArg converts one design value to a Go parameter type, using the same
-// rules as a bridge handler. Setup calls use it for interpreted functions.
-func BridgeArg(v any, want reflect.Type) (reflect.Value, error) { return bridgeArg(v, want) }
+// StoreArg converts one design value to a Go parameter type, using the same
+// rules as a store handler. Setup calls use it for interpreted functions.
+func StoreArg(v any, want reflect.Type) (reflect.Value, error) { return storeArg(v, want) }
 
-// bridgeArg converts one design value to the Go parameter type. A number may
+// storeArg converts one design value to the Go parameter type. A number may
 // feed an int, a float or a string; the declaration promised a type but Go may
 // spell it more precisely.
-func bridgeArg(v any, want reflect.Type) (reflect.Value, error) {
+func storeArg(v any, want reflect.Type) (reflect.Value, error) {
 	if v == nil {
 		return reflect.Zero(want), nil
 	}
@@ -193,7 +194,7 @@ func bridgeArg(v any, want reflect.Type) (reflect.Value, error) {
 		if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
 			out := reflect.MakeSlice(want, 0, rv.Len())
 			for i := 0; i < rv.Len(); i++ {
-				v, err := bridgeArg(rv.Index(i).Interface(), want.Elem())
+				v, err := storeArg(rv.Index(i).Interface(), want.Elem())
 				if err != nil {
 					return reflect.Value{}, err
 				}
@@ -206,7 +207,7 @@ func bridgeArg(v any, want reflect.Type) (reflect.Value, error) {
 			out := reflect.MakeMapWithSize(want, rv.Len())
 			iter := rv.MapRange()
 			for iter.Next() {
-				v, err := bridgeArg(iter.Value().Interface(), want.Elem())
+				v, err := storeArg(iter.Value().Interface(), want.Elem())
 				if err != nil {
 					return reflect.Value{}, err
 				}
@@ -215,7 +216,7 @@ func bridgeArg(v any, want reflect.Type) (reflect.Value, error) {
 			return out, nil
 		}
 	case reflect.Struct:
-		return bridgeStructArg(v, rv, want)
+		return storeStructArg(v, rv, want)
 	}
 	if rv.Type().ConvertibleTo(want) {
 		switch want.Kind() {
@@ -233,10 +234,10 @@ func bridgeArg(v any, want reflect.Type) (reflect.Value, error) {
 	return reflect.Value{}, fmt.Errorf("%T cannot feed %s", v, want)
 }
 
-// bridgeStructArg fills a Go struct from a design row, which is a map keyed by
+// storeStructArg fills a Go struct from a design row, which is a map keyed by
 // the design's field names, or from another struct. A `goi` tag wins over the
 // Go name; matching is case-insensitive otherwise.
-func bridgeStructArg(v any, rv reflect.Value, want reflect.Type) (reflect.Value, error) {
+func storeStructArg(v any, rv reflect.Value, want reflect.Type) (reflect.Value, error) {
 	out := reflect.New(want).Elem()
 	if m, ok := v.(map[string]any); ok {
 		for i := 0; i < want.NumField(); i++ {
@@ -260,7 +261,7 @@ func bridgeStructArg(v any, rv reflect.Value, want reflect.Type) (reflect.Value,
 			if !ok {
 				continue
 			}
-			val, err := bridgeArg(raw, f.Type)
+			val, err := storeArg(raw, f.Type)
 			if err != nil {
 				return reflect.Value{}, fmt.Errorf("%s: %w", f.Name, err)
 			}
@@ -296,7 +297,7 @@ func bridgeStructArg(v any, rv reflect.Value, want reflect.Type) (reflect.Value,
 			if src < 0 {
 				continue
 			}
-			val, err := bridgeArg(rv.Field(src).Interface(), f.Type)
+			val, err := storeArg(rv.Field(src).Interface(), f.Type)
 			if err != nil {
 				return reflect.Value{}, fmt.Errorf("%s: %w", f.Name, err)
 			}
@@ -309,18 +310,18 @@ func bridgeStructArg(v any, rv reflect.Value, want reflect.Type) (reflect.Value,
 
 var errorType = reflect.TypeOf((*error)(nil)).Elem()
 
-// SetHandler registers the Go function a bridge handler name calls. Call it
-// through ui.SetHandler, usually from Window.Bind, which runs again after every
+// SetStoreHandler registers the Go function a store handler name calls. Call it
+// through Window.Store, usually from Window.Bind, which runs again after every
 // hot reload; a handler registered outside Bind is carried over too:
 //
 //	w.Bind(func(w *ui.Window) error {
-//		return ui.SetHandler(w, "onOpen", func(id string) { open(id) })
+//		return w.Store("Auth").SetHandler("onOpen", func(id string) { open(id) })
 //	})
-func (t *Tree) SetHandler(name string, fn any) error {
+func (t *Tree) SetStoreHandler(name string, fn any) error {
 	if t == nil {
 		return fmt.Errorf("goi: no tree to register %q on", name)
 	}
-	return t.bridge.Set(name, fn)
+	return t.handlers.Set(name, fn)
 }
 
 // bindEvent wires one event property to its handler call. The arguments are
@@ -348,11 +349,13 @@ func (t *Tree) bindEvent(b *NodeBase, name string, v syntax.Value) error {
 		if !t.setupHasFunc(src, scope, call.Callee.Prop) {
 			return fmt.Errorf("%s.%s: setup has no function %q", b.node.Kind(), name, call.Callee.Prop)
 		}
-	} else if call.Callee.ID != "bridge" && call.Callee.ID != "data" {
-		if !schema.NodeMethod(call.Callee.Prop) {
-			return fmt.Errorf("%s.%s: a handler call starts with bridge., or calls play, pause or stop on an id",
-				b.node.Kind(), name)
+	} else if call.Callee.ID == "store" {
+		if len(call.Callee.Path) != 1 {
+			return fmt.Errorf("%s.%s: %s is not a handler; write store.Name.handler(…)", b.node.Kind(), name, call.Callee.Text())
 		}
+	} else if !schema.NodeMethod(call.Callee.Prop) {
+		return fmt.Errorf("%s.%s: a handler call starts with store.Name., or calls play, pause or stop on an id",
+			b.node.Kind(), name)
 	}
 	switch name {
 	case "onClick":
@@ -366,31 +369,31 @@ func (t *Tree) bindEvent(b *NodeBase, name string, v syntax.Value) error {
 	case "onScrollToStart":
 		b.ScrollStart.On(func(struct{}) { t.fire(b, name, call, nil) })
 	case "onToggle":
-		c := bridgeComponent(b)
+		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onToggle", b.node.Kind())
 		}
 		c.Toggle.On(func(on bool) { t.fire(b, name, call, on) })
 	case "onChange":
-		c := bridgeComponent(b)
+		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onChange", b.node.Kind())
 		}
 		c.Change.On(func(v float64) { t.fire(b, name, call, v) })
 	case "onEdit":
-		c := bridgeComponent(b)
+		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onEdit", b.node.Kind())
 		}
 		c.Edit.On(func(s string) { t.fire(b, name, call, s) })
 	case "onSubmit":
-		c := bridgeComponent(b)
+		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onSubmit", b.node.Kind())
 		}
 		c.Submit.On(func(s string) { t.fire(b, name, call, s) })
 	case "onSelect":
-		c := bridgeComponent(b)
+		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onSelect", b.node.Kind())
 		}
@@ -461,7 +464,7 @@ func (t *Tree) bindEvent(b *NodeBase, name string, v syntax.Value) error {
 			g.MouseLeave.On(func(e MouseEvent) { t.fire(b, name, call, nil) })
 		}
 	case "onHover":
-		c := bridgeComponent(b)
+		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onHover", b.node.Kind())
 		}
@@ -472,8 +475,8 @@ func (t *Tree) bindEvent(b *NodeBase, name string, v syntax.Value) error {
 	return nil
 }
 
-// bridgeComponent returns the component state behind a node, or nil.
-func bridgeComponent(b *NodeBase) *Component {
+// componentOf returns the component state behind a node, or nil.
+func eventComponent(b *NodeBase) *Component {
 	h, ok := b.node.(interface{ M3() *Component })
 	if !ok {
 		return nil
@@ -488,7 +491,7 @@ func (t *Tree) fire(b *NodeBase, name string, call *syntax.Call, payload any) {
 	args := make([]any, len(call.Args))
 	callee := call.Name
 	if call.Callee != nil {
-		callee = call.Callee.Prop
+		callee = call.Callee.Text()
 	}
 	for i, a := range call.Args {
 		if id, ok := a.(*syntax.Ident); ok && id.Val == "event" {
@@ -505,14 +508,14 @@ func (t *Tree) fire(b *NodeBase, name string, call *syntax.Call, payload any) {
 		}
 		v, ok := c.eval(a, 0)
 		if !ok {
-			t.bridgeErr(fmt.Errorf("goi: %s.%s: cannot evaluate argument %d of %s", b.node.Kind(), name, i+1, callee))
+			t.storeErr(fmt.Errorf("goi: %s.%s: cannot evaluate argument %d of %s", b.node.Kind(), name, i+1, callee))
 			return
 		}
 		args[i] = v
 	}
 	if call.Callee == nil {
 		if _, found := t.setupCall(nodeSource(b), nodeScope(b), call.Name, args); !found {
-			t.bridgeErr(fmt.Errorf("goi: setup has no function %q", call.Name))
+			t.storeErr(fmt.Errorf("goi: setup has no function %q", call.Name))
 		}
 		return
 	}
@@ -526,17 +529,21 @@ func (t *Tree) fire(b *NodeBase, name string, call *syntax.Call, payload any) {
 			src, scope = nodeSource(b), nodeScope(b)
 		}
 		if _, found := t.setupCall(src, scope, call.Callee.Prop, args); !found {
-			t.bridgeErr(fmt.Errorf("goi: setup has no function %q", call.Callee.Prop))
+			t.storeErr(fmt.Errorf("goi: setup has no function %q", call.Callee.Prop))
 		}
 		return
 	}
-	if call.Callee.ID != "bridge" && call.Callee.ID != "data" {
-		t.callNodeMethodX(call.Callee.ID, call.Callee.Prop, args)
+	if call.Callee.ID == "store" {
+		if len(call.Callee.Path) != 1 {
+			t.storeErr(fmt.Errorf("goi: %s is not a store handler", call.Callee.Text()))
+			return
+		}
+		if err := t.handlers.Call(call.Callee.Prop+"."+call.Callee.Path[0], args); err != nil {
+			t.storeErr(err)
+		}
 		return
 	}
-	if err := t.bridge.Call(call.Callee.Prop, args); err != nil {
-		t.bridgeErr(err)
-	}
+	t.callNodeMethodX(call.Callee.ID, call.Callee.Prop, args)
 }
 
 // eventField reads one named field of an event payload.
@@ -570,7 +577,7 @@ func (t *Tree) callWindowMethod(method string, args []any) {
 	}
 	r := t.Root
 	if r == nil {
-		t.bridgeErr(fmt.Errorf("goi: window has no root to control"))
+		t.storeErr(fmt.Errorf("goi: window has no root to control"))
 		return
 	}
 	boolArg := func() (bool, bool) {
@@ -583,34 +590,34 @@ func (t *Tree) callWindowMethod(method string, args []any) {
 	switch method {
 	case "toggleMaximize":
 		if len(args) != 0 {
-			t.bridgeErr(fmt.Errorf("goi: window.toggleMaximize takes no arguments"))
+			t.storeErr(fmt.Errorf("goi: window.toggleMaximize takes no arguments"))
 			return
 		}
 		r.Maximized.Set(!r.Maximized.Get())
 	case "maximize":
 		b, ok := boolArg()
 		if !ok {
-			t.bridgeErr(fmt.Errorf("goi: window.maximize takes one bool"))
+			t.storeErr(fmt.Errorf("goi: window.maximize takes one bool"))
 			return
 		}
 		r.Maximized.Set(b)
 	case "minimize":
 		if len(args) != 0 {
-			t.bridgeErr(fmt.Errorf("goi: window.minimize takes no arguments"))
+			t.storeErr(fmt.Errorf("goi: window.minimize takes no arguments"))
 			return
 		}
 		r.Minimized.Set(true)
 	case "fullscreen":
 		b, ok := boolArg()
 		if !ok {
-			t.bridgeErr(fmt.Errorf("goi: window.fullscreen takes one bool"))
+			t.storeErr(fmt.Errorf("goi: window.fullscreen takes one bool"))
 			return
 		}
 		r.Fullscreen.Set(b)
 	case "close":
-		t.bridgeErr(fmt.Errorf("goi: window.close needs a live window"))
+		t.storeErr(fmt.Errorf("goi: window.close needs a live window"))
 	default:
-		t.bridgeErr(fmt.Errorf("goi: window has no method %q", method))
+		t.storeErr(fmt.Errorf("goi: window has no method %q", method))
 	}
 }
 
@@ -619,26 +626,26 @@ func (t *Tree) callWindowMethod(method string, args []any) {
 func (t *Tree) callNodeMethodX(id, method string, args []any) {
 	n, ok := t.ByID(id)
 	if !ok {
-		t.bridgeErr(fmt.Errorf("goi: no element with id %q", id))
+		t.storeErr(fmt.Errorf("goi: no element with id %q", id))
 		return
 	}
 	if p, ok := n.(*Popover); ok {
 		switch method {
 		case "show":
 			if len(args) != 1 {
-				t.bridgeErr(fmt.Errorf("goi: %s.show takes one bool", n.Kind()))
+				t.storeErr(fmt.Errorf("goi: %s.show takes one bool", n.Kind()))
 				return
 			}
 			on, ok := args[0].(bool)
 			if !ok {
-				t.bridgeErr(fmt.Errorf("goi: %s.show takes a bool", n.Kind()))
+				t.storeErr(fmt.Errorf("goi: %s.show takes a bool", n.Kind()))
 				return
 			}
 			p.Show(on)
 			return
 		case "toggle":
 			if len(args) != 0 {
-				t.bridgeErr(fmt.Errorf("goi: %s.toggle takes no arguments", n.Kind()))
+				t.storeErr(fmt.Errorf("goi: %s.toggle takes no arguments", n.Kind()))
 				return
 			}
 			p.Toggle()
@@ -650,7 +657,7 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 	if method == "autoScroll" || method == "autoScrollSmooth" {
 		on, ok := args[0].(bool)
 		if !ok {
-			t.bridgeErr(fmt.Errorf("goi: %s.%s takes a bool", n.Kind(), method))
+			t.storeErr(fmt.Errorf("goi: %s.%s takes a bool", n.Kind(), method))
 			return
 		}
 		if method == "autoScroll" {
@@ -659,7 +666,7 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 		}
 		d, ok := args[1].(time.Duration)
 		if !ok {
-			t.bridgeErr(fmt.Errorf("goi: %s.autoScrollSmooth takes a duration", n.Kind()))
+			t.storeErr(fmt.Errorf("goi: %s.autoScrollSmooth takes a duration", n.Kind()))
 			return
 		}
 		n.Base().AutoScrollSmooth(on, d)
@@ -667,7 +674,7 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 	}
 	if schema.ScrollMethod(method) {
 		if err := callScrollMethod(n.Base(), method, args); err != nil {
-			t.bridgeErr(err)
+			t.storeErr(err)
 		}
 		return
 	}
@@ -682,7 +689,7 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 		case *TextArea:
 			n.Clear()
 		default:
-			t.bridgeErr(fmt.Errorf("goi: %s has no clear", n.Kind()))
+			t.storeErr(fmt.Errorf("goi: %s has no clear", n.Kind()))
 		}
 		return
 	}
@@ -690,16 +697,16 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 	// a design can wire without a Go handler.
 	if method == "setObscureText" {
 		if len(args) != 1 {
-			t.bridgeErr(fmt.Errorf("goi: %s.setObscureText takes one bool", n.Kind()))
+			t.storeErr(fmt.Errorf("goi: %s.setObscureText takes one bool", n.Kind()))
 			return
 		}
 		v, ok := args[0].(bool)
 		if !ok {
-			t.bridgeErr(fmt.Errorf("goi: %s.setObscureText takes a bool", n.Kind()))
+			t.storeErr(fmt.Errorf("goi: %s.setObscureText takes a bool", n.Kind()))
 			return
 		}
 		if !n.Base().SetPropBool("obscureText", v) {
-			t.bridgeErr(fmt.Errorf("goi: %s has no obscureText to set", n.Kind()))
+			t.storeErr(fmt.Errorf("goi: %s has no obscureText to set", n.Kind()))
 		}
 		return
 	}
@@ -709,7 +716,7 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 		b := n.Base()
 		cur, has := b.PropValue("expanded")
 		if !has {
-			t.bridgeErr(fmt.Errorf("goi: %s has no expanded state to set", n.Kind()))
+			t.storeErr(fmt.Errorf("goi: %s has no expanded state to set", n.Kind()))
 			return
 		}
 		on, _ := cur.(bool)
@@ -719,12 +726,12 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 		case 1:
 			v, ok := args[0].(bool)
 			if !ok {
-				t.bridgeErr(fmt.Errorf("goi: %s.expand takes a bool", n.Kind()))
+				t.storeErr(fmt.Errorf("goi: %s.expand takes a bool", n.Kind()))
 				return
 			}
 			on = v
 		default:
-			t.bridgeErr(fmt.Errorf("goi: %s.expand takes no argument or one bool", n.Kind()))
+			t.storeErr(fmt.Errorf("goi: %s.expand takes no argument or one bool", n.Kind()))
 			return
 		}
 		b.SetPropBool("expanded", on)
@@ -734,12 +741,12 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 		if h := n.Base().hooks; h != nil && h.Media != nil && h.Media(n, method, args) {
 			return
 		}
-		t.bridgeErr(fmt.Errorf("goi: %s has no %s", n.Kind(), method))
+		t.storeErr(fmt.Errorf("goi: %s has no %s", n.Kind(), method))
 		return
 	}
 	tr, ok := n.(interface{ Transport(string) bool })
 	if !ok || !tr.Transport(method) {
-		t.bridgeErr(fmt.Errorf("goi: %s has no method %s", n.Kind(), method))
+		t.storeErr(fmt.Errorf("goi: %s has no method %s", n.Kind(), method))
 	}
 }
 
@@ -874,8 +881,8 @@ func callScrollMethod(b *NodeBase, method string, args []any) error {
 	return nil
 }
 
-// bridgeErr reports a handler problem to the app instead of killing the frame.
-func (t *Tree) bridgeErr(err error) {
+// storeErr reports a handler problem to the app instead of killing the frame.
+func (t *Tree) storeErr(err error) {
 	t.setErr(err)
 	if t.report != nil {
 		t.report(err)

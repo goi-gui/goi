@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const dataUI = `bridge {
+const dataUI = `store Test {
 	count float64
 	rows []row
 }
@@ -13,8 +13,8 @@ type row struct { title string, unread bool }
 Window {
 	Column {
 		id: list
-		Text { id: count text: bridge.count }
-		for _, r := range bridge.rows {
+		Text { id: count text: store.Test.count }
+		for _, r := range store.Test.rows {
 			ListItem {
 				id: rowTitle
 				label: r.title
@@ -45,8 +45,8 @@ func labels(w *Window) []string {
 func TestSetDataFillsRowsAndHooksEach(t *testing.T) {
 	_, w := reloadApp(t, dataUI)
 
-	SetData(w, "count", 2)
-	SetData(w, "rows", []dataRow{{Title: "a", Unread: true}, {Title: "b"}})
+	w.Store("Test").SetData("count", 2)
+	w.Store("Test").SetData("rows", []dataRow{{Title: "a", Unread: true}, {Title: "b"}})
 	w.tree.ApplyExpressions() // the frame loop does this before drawing
 
 	if got := strings.Join(labels(w), ","); got != "a,b" {
@@ -57,12 +57,12 @@ func TestSetDataFillsRowsAndHooksEach(t *testing.T) {
 	}
 
 	var clicked []string
-	OnEach[*ListItem, dataRow](w, "rows", func(row *ListItem, it dataRow) {
+	OnEachStore[*ListItem, dataRow](w.Store("Test"), "rows", func(row *ListItem, it dataRow) {
 		row.OnClick(func(ClickEvent) { clicked = append(clicked, it.Title) })
 	})
 
 	// Rows rebuilt later are hooked too.
-	SetData(w, "rows", []dataRow{{Title: "c"}})
+	w.Store("Test").SetData("rows", []dataRow{{Title: "c"}})
 	w.tree.ApplyExpressions()
 	list := MustByID[*Column](w, "list")
 	var row *ListItem
@@ -80,7 +80,7 @@ func TestSetDataFillsRowsAndHooksEach(t *testing.T) {
 	}
 
 	// An empty list removes every row.
-	SetData(w, "rows", nil)
+	w.Store("Test").SetData("rows", nil)
 	if got := len(labels(w)); got != 0 {
 		t.Fatalf("%d rows after an empty list", got)
 	}
@@ -89,10 +89,10 @@ func TestSetDataFillsRowsAndHooksEach(t *testing.T) {
 // TestSetDataReachesACondition covers the other half of the API: a bool variable
 // switches an if without any per-element wiring.
 func TestSetDataReachesACondition(t *testing.T) {
-	_, w := reloadApp(t, `bridge { loading bool }
+	_, w := reloadApp(t, `store Test { loading bool }
 Window {
 	Column {
-		if bridge.loading {
+		if store.Test.loading {
 			Text { id: spinner text: "wait" }
 		} else {
 			Text { id: ready text: "done" }
@@ -102,12 +102,12 @@ Window {
 	spinner := MustByID[*Text](w, "spinner")
 	ready := MustByID[*Text](w, "ready")
 
-	SetData(w, "loading", true)
+	w.Store("Test").SetData("loading", true)
 	w.tree.ApplyExpressions()
 	if !spinner.Base().Visible() || ready.Base().Visible() {
 		t.Fatal("loading did not pick the spinner arm")
 	}
-	SetData(w, "loading", false)
+	w.Store("Test").SetData("loading", false)
 	w.tree.ApplyExpressions()
 	if spinner.Base().Visible() || !ready.Base().Visible() {
 		t.Fatal("the else arm did not come back")

@@ -47,7 +47,7 @@ Nothing below `ui` imports `ui`, so there are no cycles. Only `render` and
 
 The AST is the parser's output and is never mutated: nodes keep a pointer to the
 `*syntax.Element` they came from so hot reload can compare literals. All runtime
-state — values, bounds, dirty flags and the `bridge` handler registry — lives in
+state — values, bounds, dirty flags and the `store` handler registry — lives in
 the tree.
 
 Validation returns diagnostics only. Instantiation reads the syntax AST directly

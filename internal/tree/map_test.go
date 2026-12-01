@@ -196,25 +196,25 @@ func TestPointAndPathCoordinates(t *testing.T) {
 }
 
 // TestListPropertiesReadBridgeSlices checks the shape an API demo needs: a
-// Geom's data and a Point's coordinate are filled from a bridge slice, not a
+// Geom's data and a Point's coordinate are filled from a store list, not a
 // literal, so the loop can build one polygon per API row.
 func TestListPropertiesReadBridgeSlices(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge {
+	tr, diag := BuildSource([]byte(`store Test {
 		Data   [][]float64
 		Marker []float64
 	}
 	Window {
 		Map {
 			width: 200 height: 200
-			Geom { id: g data: bridge.Data }
-			Point { id: p coordinate: bridge.Marker }
+			Geom { id: g data: store.Test.Data }
+			Point { id: p coordinate: store.Test.Marker }
 		}
 	}`), nil)
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	tr.SetData("Data", [][]float64{{28, 40}, {30, 40}, {30, 42}})
-	tr.SetData("Marker", []float64{29, 41})
+	tr.SetStoreData("Test", "Data", [][]float64{{28, 40}, {30, 40}, {30, 42}})
+	tr.SetStoreData("Test", "Marker", []float64{29, 41})
 	tr.ApplyExpressions()
 
 	g, _ := tr.ByID("g")
@@ -234,9 +234,9 @@ type testGeomData struct {
 }
 
 // TestGeomDataFromLoop covers the shape the map example uses: the polygon data
-// comes from a loop row's field, not from a bridge variable directly.
+// comes from a loop row's field, not from a store field directly.
 func TestGeomDataFromLoop(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge {
+	tr, diag := BuildSource([]byte(`store Test {
 		Geoms []GeomData
 	}
 	type GeomData struct {
@@ -245,7 +245,7 @@ func TestGeomDataFromLoop(t *testing.T) {
 	Window {
 		Map {
 			width: 200 height: 200
-			for _, g := range bridge.Geoms {
+			for _, g := range store.Test.Geoms {
 				Geom { data: g.Data }
 			}
 		}
@@ -253,7 +253,7 @@ func TestGeomDataFromLoop(t *testing.T) {
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	tr.SetData("Geoms", []testGeomData{{Data: [][]float64{{28, 40}, {30, 40}, {30, 42}}}})
+	tr.SetStoreData("Test", "Geoms", []testGeomData{{Data: [][]float64{{28, 40}, {30, 40}, {30, 42}}}})
 	tr.ApplyExpressions()
 	found := false
 	for _, n := range tr.All() {
@@ -280,13 +280,13 @@ type testItem struct {
 // loop was declared. Appending them at the end put them above a Point written
 // after the loop, so the marker disappeared under the polygons.
 func TestLoopRowsKeepTheirSourceOrder(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { Items []item }
+	tr, diag := BuildSource([]byte(`store Test { Items []item }
 	type item struct { Label string }
 	Window {
 		Column {
 			id: col
 			Text { text: "before" }
-			for _, it := range bridge.Items {
+			for _, it := range store.Test.Items {
 				Text { text: it.Label }
 			}
 			Text { text: "after" }
@@ -311,12 +311,12 @@ func TestLoopRowsKeepTheirSourceOrder(t *testing.T) {
 	if got := texts(); len(got) != 2 || got[0] != "before" || got[1] != "after" {
 		t.Fatalf("empty loop order = %v", got)
 	}
-	tr.SetData("Items", []testItem{{Label: "one"}})
+	tr.SetStoreData("Test", "Items", []testItem{{Label: "one"}})
 	tr.ApplyExpressions()
 	if got := texts(); len(got) != 3 || got[0] != "before" || got[1] != "one" || got[2] != "after" {
 		t.Fatalf("one row order = %v", got)
 	}
-	tr.SetData("Items", []testItem{{Label: "one"}, {Label: "two"}})
+	tr.SetStoreData("Test", "Items", []testItem{{Label: "one"}, {Label: "two"}})
 	tr.ApplyExpressions()
 	if got := texts(); len(got) != 4 || got[0] != "before" || got[1] != "one" || got[2] != "two" || got[3] != "after" {
 		t.Fatalf("two row order = %v", got)

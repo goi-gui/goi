@@ -12,7 +12,7 @@ type row struct {
 	Count  int
 }
 
-const eachUI = `bridge {
+const eachUI = `store Test {
 	rows []row
 	loading bool
 	count float64
@@ -21,7 +21,7 @@ type row struct { title string, unread bool, count float64 }
 Window {
 	Column {
 		id: list
-		for _, r := range bridge.rows {
+		for _, r := range store.Test.rows {
 			Text { id: title text: r.title }
 			Text { id: state text: r.unread ? "new" : "read" }
 		}
@@ -51,20 +51,20 @@ func TestEachBuildsOneRowPerItem(t *testing.T) {
 		t.Fatalf("texts = %v, want nothing before data arrives", got)
 	}
 
-	tr.SetData("rows", []row{{Title: "a", Unread: true}, {Title: "b"}})
+	tr.SetStoreData("Test", "rows", []row{{Title: "a", Unread: true}, {Title: "b"}})
 	tr.ApplyExpressions()
 	if got := fmt.Sprint(texts(tr)); got != "[a new b read]" {
 		t.Fatalf("texts = %s", got)
 	}
 
-	tr.SetData("rows", []row{{Title: "only"}})
+	tr.SetStoreData("Test", "rows", []row{{Title: "only"}})
 	tr.ApplyExpressions()
 	if got := fmt.Sprint(texts(tr)); got != "[only read]" {
 		t.Fatalf("after a shorter list: %s", got)
 	}
 
 	// An empty list removes every row instead of stacking them.
-	tr.SetData("rows", []row{})
+	tr.SetStoreData("Test", "rows", []row{})
 	tr.ApplyExpressions()
 	if got := fmt.Sprint(texts(tr)); got != "[]" {
 		t.Fatalf("after an empty list: %s", got)
@@ -78,18 +78,18 @@ func TestEachAcceptsAnySliceAndMap(t *testing.T) {
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	tr.SetData("rows", []map[string]any{{"title": "mapped", "unread": true}})
+	tr.SetStoreData("Test", "rows", []map[string]any{{"title": "mapped", "unread": true}})
 	tr.ApplyExpressions()
 	if got := fmt.Sprint(texts(tr)); got != "[mapped new]" {
 		t.Fatalf("map rows: %s", got)
 	}
-	tr.SetData("rows", nil)
+	tr.SetStoreData("Test", "rows", nil)
 	tr.ApplyExpressions()
 	if got := fmt.Sprint(texts(tr)); got != "[]" {
 		t.Fatalf("nil list: %s", got)
 	}
 	// A struct field without a tag is matched by its lower-case name.
-	tr.SetData("rows", []struct {
+	tr.SetStoreData("Test", "rows", []struct {
 		Hidden string
 		Title  string
 	}{{Hidden: "x", Title: "t"}})
@@ -102,17 +102,17 @@ func TestEachAcceptsAnySliceAndMap(t *testing.T) {
 // TestNestedEachWalksTheInnerList covers the grouped case: the outer variable is
 // still in scope inside the inner arm.
 func TestNestedEachWalksTheInnerList(t *testing.T) {
-	src := `bridge { groups []group }
+	src := `store Test { groups []group }
 type group struct { name string, items []item }
 type item struct { label string }
 Window {
 	Column {
 		id: list
-		for _, g := range bridge.groups {
+		for _, g := range store.Test.groups {
 			Text { text: g.name }
 			Column {
 				id: inner
-				for _, i := range bridge.groups {
+				for _, i := range store.Test.groups {
 					Text { text: i.name }
 				}
 			}
@@ -123,7 +123,7 @@ Window {
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	tr.SetData("groups", []map[string]any{{"name": "A"}, {"name": "B"}})
+	tr.SetStoreData("Test", "groups", []map[string]any{{"name": "A"}, {"name": "B"}})
 	tr.ApplyExpressions()
 	// Two outer rows, each with its own name and two inner rows: the inner
 	// block is rebuilt for every outer row, not left pointing at a dead parent.
@@ -157,13 +157,13 @@ func TestGoiTagNamesStructFields(t *testing.T) {
 	}
 
 	// The design reads the tagged name because the declarations say so.
-	tr, diag := BuildSource([]byte(`bridge { Users []User }
+	tr, diag := BuildSource([]byte(`store Test { Users []User }
 type User struct { fullName string }
-Window { Column { for _, u := range bridge.Users { Text { text: u.fullName } } } }`), nil)
+Window { Column { for _, u := range store.Test.Users { Text { text: u.fullName } } } }`), nil)
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	tr.SetData("Users", []user{u})
+	tr.SetStoreData("Test", "Users", []user{u})
 	tr.ApplyExpressions()
 	if got := fmt.Sprint(texts(tr)); got != "[Ada]" {
 		t.Fatalf("texts = %s, want the goi-tagged field", got)
@@ -175,25 +175,25 @@ Window { Column { for _, u := range bridge.Users { Text { text: u.fullName } } }
 // its zero value with a warning, while matching values are kept.
 func TestCarriedDataWarnsAndResetsOnTypeChange(t *testing.T) {
 	var warnings []string
-	tr, diag := BuildSource([]byte(`bridge {
+	tr, diag := BuildSource([]byte(`store Test {
 	count int
 	name  string
 	rows  []string
 }
-Window { Column { Text { text: formatf("%d %s", bridge.count, bridge.name) } } }`), &Hooks{
-		Data: map[string]any{"count": "seven", "name": "Kaan", "rows": []int{1, 2}},
+Window { Column { Text { text: formatf("%d %s", store.Test.count, store.Test.name) } } }`), &Hooks{
+		Data: map[string]any{"Test.count": "seven", "Test.name": "Kaan", "Test.rows": []int{1, 2}},
 		Warn: func(msg string) { warnings = append(warnings, msg) },
 	})
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	if got, _ := tr.Data("count"); got != float64(0) {
+	if got, _ := tr.Data("Test.count"); got != float64(0) {
 		t.Fatalf("count = %v, want the zero value", got)
 	}
-	if got, _ := tr.Data("name"); got != "Kaan" {
+	if got, _ := tr.Data("Test.name"); got != "Kaan" {
 		t.Fatalf("name = %v, want the carried value", got)
 	}
-	if got, _ := tr.Data("rows"); fmt.Sprint(got) != "[]" {
+	if got, _ := tr.Data("Test.rows"); fmt.Sprint(got) != "[]" {
 		t.Fatalf("rows = %v, want the empty zero value", got)
 	}
 	if len(warnings) != 2 {

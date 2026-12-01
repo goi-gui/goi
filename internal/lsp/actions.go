@@ -70,7 +70,7 @@ func (s *Server) codeActions(raw json.RawMessage) any {
 	if d == nil {
 		return []codeAction{}
 	}
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil || file.Root == nil {
 		return []codeAction{}
 	}

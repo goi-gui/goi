@@ -9,6 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/goi-gui/goi/internal/syntax"
 )
 
 // Server is one language server instance. It owns the open documents and the
@@ -33,6 +36,12 @@ type Server struct {
 	// zed records the client, which reads the LSP 3.18 snippet object rather
 	// than the older newText + insertTextFormat pair.
 	zed bool
+	// storeRoot and storeAt cache the global-store scan for a short moment, so
+	// one keystroke does not parse every *.store.goi file three times.
+	storeRoot   string
+	storeAt     time.Time
+	storeStores []syntax.DataStore
+	storeShapes []syntax.DataShape
 
 	shutdown bool
 }

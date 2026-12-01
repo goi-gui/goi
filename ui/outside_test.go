@@ -6,7 +6,7 @@ import (
 	"github.com/goi-gui/goi/internal/layout"
 )
 
-const outsideUI = `bridge {
+const outsideUI = `store Test {
 	onClose func()
 }
 
@@ -15,7 +15,7 @@ Window {
 		Popover {
 			id:             pop
 			show:           true
-			onClickOutside: bridge.onClose()
+			onClickOutside: store.Test.onClose()
 
 			Button { id: anchor label: "Open" }
 
@@ -34,7 +34,7 @@ Window {
 func TestClickOutsideFiresOnAPressOutsideTheSubtree(t *testing.T) {
 	_, win, in := inputFixture(t, outsideUI, 400, 300)
 	fired := 0
-	if err := SetHandler(win, "onClose", func() { fired++ }); err != nil {
+	if err := win.Store("Test").SetHandler("onClose", func() { fired++ }); err != nil {
 		t.Fatal(err)
 	}
 	pop := MustByID[*Popover](win, "pop")
@@ -79,7 +79,7 @@ func TestClickOutsideFiresOnAPressOutsideTheSubtree(t *testing.T) {
 // design still has the node, but nothing is showing, so there is nothing to
 // dismiss.
 func TestClickOutsideWaitsForThePanel(t *testing.T) {
-	_, win, in := inputFixture(t, `bridge {
+	_, win, in := inputFixture(t, `store Test {
 	open    bool
 	onClose func()
 }
@@ -88,8 +88,8 @@ Window {
 	Column {
 		Popover {
 			id:             pop
-			show:           bridge.open
-			onClickOutside: bridge.onClose()
+			show:           store.Test.open
+			onClickOutside: store.Test.onClose()
 
 			Button { label: "Open" }
 
@@ -98,7 +98,7 @@ Window {
 	}
 }`, 400, 300)
 	fired := 0
-	if err := SetHandler(win, "onClose", func() { fired++ }); err != nil {
+	if err := win.Store("Test").SetHandler("onClose", func() { fired++ }); err != nil {
 		t.Fatal(err)
 	}
 	pop := MustByID[*Popover](win, "pop")
@@ -111,7 +111,7 @@ Window {
 		t.Fatalf("a closed popover fired: %d", fired)
 	}
 
-	SetData(win, "open", true)
+	win.Store("Test").SetData("open", true)
 	win.tree.ApplyExpressions() // headless: the frame loop would do this
 	layout.New(textMeasurer{}).Layout(win.tree.Root, 400, 300)
 	in.MouseDown(360, 250, 0, false)

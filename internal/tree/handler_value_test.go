@@ -2,13 +2,13 @@ package tree
 
 import "testing"
 
-// TestBridgeArgsConvertComposite checks the conversions a handler parameter
+// TestStoreArgsConvertComposite checks the conversions a handler parameter
 // uses: a slice, a string-keyed map and a design row that becomes a Go struct.
-func TestBridgeArgsConvertComposite(t *testing.T) {
+func TestStoreArgsConvertComposite(t *testing.T) {
 	type row struct {
 		Name string `goi:"Name"`
 	}
-	b := &Bridge{}
+	b := &Handlers{}
 	var names []string
 	if err := b.Set("slice", func(v []string) { names = v }); err != nil {
 		t.Fatal(err)
@@ -43,24 +43,24 @@ func TestBridgeArgsConvertComposite(t *testing.T) {
 	}
 }
 
-// TestHandlerCallsAsValues: a bridge handler call feeds a property, a
+// TestHandlerCallsAsValues: a store handler call feeds a property, a
 // condition and a conditional, not only an event.
 func TestHandlerCallsAsValues(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { name() string open() bool }
+	tr, diag := BuildSource([]byte(`store Test { name() string open() bool }
 Window { Column {
-	Text { id: label text: bridge.name() }
-	if bridge.open() {
+	Text { id: label text: store.Test.name() }
+	if store.Test.open() {
 		Text { id: shown text: "x" }
 	}
-	Text { id: sized height: conditional { bridge.open(): 20 default: 10 } }
+	Text { id: sized height: conditional { store.Test.open(): 20 default: 10 } }
 } }`), nil)
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	if err := tr.SetHandler("name", func() string { return "Kaan" }); err != nil {
+	if err := tr.SetStoreHandler("Test.name", func() string { return "Kaan" }); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("open", func() bool { return true }); err != nil {
+	if err := tr.SetStoreHandler("Test.open", func() bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	tr.ApplyExpressions()
@@ -81,12 +81,12 @@ Window { Column {
 // TestHandlerRangeFillsAfterBind: a range over a handler call is built after
 // Bind registers the handler, because the tree is built before Bind runs.
 func TestHandlerRangeFillsAfterBind(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { rows() []string }
-Window { Column { for _, v := range bridge.rows() { Text { text: v } } } }`), nil)
+	tr, diag := BuildSource([]byte(`store Test { rows() []string }
+Window { Column { for _, v := range store.Test.rows() { Text { text: v } } } }`), nil)
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	if err := tr.SetHandler("rows", func() []string { return []string{"a", "b"} }); err != nil {
+	if err := tr.SetStoreHandler("Test.rows", func() []string { return []string{"a", "b"} }); err != nil {
 		t.Fatal(err)
 	}
 	tr.RefreshLoops()

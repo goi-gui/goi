@@ -89,11 +89,23 @@ type lazyScope struct {
 
 type template struct {
 	setup      syntax.Setup
-	vars       []syntax.DataVar
+	stores     []syntax.DataStore
 	shapes     []syntax.DataShape
 	values     map[string]bool
 	funcs      map[string]bool
 	funcValues map[string]bool
+}
+
+// storesVisible lists the stores a setup block may read: every global store
+// plus the local store of the file it was written in.
+func storesVisible(stores []syntax.DataStore, src string) []syntax.DataStore {
+	out := make([]syntax.DataStore, 0, len(stores))
+	for _, st := range stores {
+		if st.Global || st.Src == src {
+			out = append(out, st)
+		}
+	}
+	return out
 }
 
 func scopeKey(src, scope string) string { return src + "\x00" + scope }
@@ -114,13 +126,13 @@ type Scope struct {
 	version func() uint64
 	call    func(string, []any) (any, error)
 	// synced is the last DataVersion copied into the interpreted bridge.
-	synced    uint64
-	hasBridge bool
+	synced   uint64
+	hasStore bool
 	// propGet resolves this scope's props; setProps writes the generated props
 	// value before an interpreted call.
-	writesBridge bool
-	propGet      func() map[string]any
-	setProps     reflect.Value
+	writesStore bool
+	propGet     func() map[string]any
+	setProps    reflect.Value
 	// set writes a bridge assignment from setup back to the tree.
 	set   func(string, any)
 	flush reflect.Value
@@ -130,7 +142,7 @@ type Scope struct {
 // New registers every setup block and creates the shared machine. Compiling a
 // block waits for its first use; Err reports a broken one after the tree has
 // been built, and CompileAll checks them eagerly (goicheck).
-func New(setups []syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape) (*Registry, error) {
+func New(setups []syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape) (*Registry, error) {
 	r := &Registry{
 		m:         newMachine(),
 		scopes:    map[string]tree.SetupScope{},
@@ -156,14 +168,14 @@ func New(setups []syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape
 		if setupHooks(st.Code) {
 			r.hookSrc[st.Src] = true
 		}
-		if p, err := newProgram(st, vars, shapes, len(r.programs), r.m); err == nil {
+		if p, err := newProgram(st, stores, shapes, len(r.programs), r.m); err == nil {
 			r.programs[st.Src] = p
 			continue
 		}
 		values, _ := valueNames(st.Code)
 		funcs, _ := functionNames(st.Code)
 		funcValues, _ := functionValues(st.Code)
-		r.templates[st.Src] = &template{setup: st, vars: vars, shapes: shapes, values: values, funcs: funcs, funcValues: funcValues}
+		r.templates[st.Src] = &template{setup: st, stores: stores, shapes: shapes, values: values, funcs: funcs, funcValues: funcValues}
 	}
 	return r, nil
 }
@@ -218,17 +230,18 @@ func (r *Registry) CompileAll() error {
 	return r.err
 }
 
-func newScope(st syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape) (*Scope, error) {
+func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape) (*Scope, error) {
+	vis := storesVisible(stores, st.Src)
 	body, imports := gosetup.PrepareImports(st.Code)
 	i := interp.New(interp.Options{})
 	if err := useImports(i, imports, map[string]bool{}); err != nil {
 		return nil, evalError(st, err)
 	}
-	s := &Scope{i: i, hasBridge: len(vars) > 0, synced: ^uint64(0)}
+	s := &Scope{i: i, hasStore: len(vis) > 0, synced: ^uint64(0)}
 	i.Use(interp.Exports{
 		"goisetup/goisetup": {
-			"Data":        reflect.ValueOf(s.bridgeData),
-			"Call":        reflect.ValueOf(s.bridgeCall),
+			"Data":        reflect.ValueOf(s.storeData),
+			"Call":        reflect.ValueOf(s.storeCall),
 			"AsString":    reflect.ValueOf(asString),
 			"AsBool":      reflect.ValueOf(asBool),
 			"AsInt":       reflect.ValueOf(asInt),
@@ -241,8 +254,8 @@ func newScope(st syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape)
 	})
 	// The generated bridge and shape types come first: Yaegi rejects a setup
 	// function that names a shape declared after it, even though Go allows it.
-	src := gosetup.ImportBlock(imports) + gosetup.BridgePrelude(vars, st.Props) + "\n//line _.go:1\n" +
-		gosetup.BridgeDecls(vars, shapes, st.Props) + "\n//line " + st.Src + ":" + strconv.Itoa(st.Line) + "\n" + body
+	src := gosetup.ImportBlock(imports) + gosetup.StorePrelude(vis, st.Props) + "\n//line _.go:1\n" +
+		gosetup.StoreDecls(vis, shapes, st.Props) + "\n//line " + st.Src + ":" + strconv.Itoa(st.Line) + "\n" + body
 	if _, err := i.Eval(src); err != nil {
 		return nil, evalError(st, err)
 	}
@@ -256,7 +269,7 @@ func newScope(st syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape)
 	}
 	s.names, _ = declaredNames(body)
 	s.dataNames, _ = valueNames(body)
-	s.writesBridge = bridgeWrites(body)
+	s.writesStore = storeWrites(body)
 	s.stateful, _ = statefulFuncs(body)
 	return s, nil
 }
@@ -271,8 +284,8 @@ func (r *Registry) Bind(tr *tree.Tree) {
 	r.tr = tr
 	r.data = tr.Data
 	r.version = tr.DataVersion
-	r.call = tr.CallBridge
-	r.set = tr.SetData
+	r.call = tr.CallStoreHandler
+	r.set = tr.SetStoreValue
 	if r.m != nil {
 		r.m.data = r.data
 		r.m.version = r.version
@@ -298,10 +311,10 @@ func (r *Registry) bind(sc *Scope) {
 	sc.call = r.call
 	sc.set = r.set
 	sc.synced = ^uint64(0)
-	_ = sc.syncBridge()
+	_ = sc.syncStore()
 }
 
-func (s *Scope) bridgeValues() map[string]any {
+func (s *Scope) storeValues() map[string]any {
 	if s == nil || !s.flush.IsValid() {
 		return nil
 	}
@@ -317,7 +330,7 @@ func (s *Scope) flushLocal() {
 	if s == nil || s.set == nil {
 		return
 	}
-	after := s.bridgeValues()
+	after := s.storeValues()
 	if after == nil {
 		return
 	}
@@ -344,7 +357,7 @@ func (s *Scope) syncProps() {
 	s.setProps.Call([]reflect.Value{reflect.ValueOf(m)})
 }
 
-func (s *Scope) bridgeData(name string) (any, bool) {
+func (s *Scope) storeData(name string) (any, bool) {
 	if s == nil || s.data == nil {
 		return nil, false
 	}
@@ -352,21 +365,21 @@ func (s *Scope) bridgeData(name string) (any, bool) {
 	if !ok {
 		return nil, false
 	}
-	return bridgeDataValue(v), true
+	return storeDataValue(v), true
 }
 
-func (s *Scope) bridgeCall(name string, args ...any) (any, error) {
+func (s *Scope) storeCall(name string, args ...any) (any, error) {
 	if s == nil || s.call == nil {
-		return nil, fmt.Errorf("setup bridge is not bound to a window yet")
+		return nil, fmt.Errorf("setup store is not bound to a window yet")
 	}
 	s.flushLocal()
 	v, err := s.call(name, args)
-	_ = s.syncBridge()
-	return bridgeDataValue(v), err
+	_ = s.syncStore()
+	return storeDataValue(v), err
 }
 
-func (s *Scope) syncBridge() error {
-	if s == nil || !s.hasBridge || s.version == nil {
+func (s *Scope) syncStore() error {
+	if s == nil || !s.hasStore || s.version == nil {
 		return nil
 	}
 	v := s.version()
@@ -374,10 +387,10 @@ func (s *Scope) syncBridge() error {
 		return nil
 	}
 	s.synced = v
-	if _, err := s.i.Eval("(&bridge).goiSync()"); err != nil {
-		return fmt.Errorf("setup bridge: %w", err)
+	if _, err := s.i.Eval("(&store).goiSync()"); err != nil {
+		return fmt.Errorf("setup store: %w", err)
 	}
-	s.last = s.bridgeValues()
+	s.last = s.storeValues()
 	return nil
 }
 
@@ -552,7 +565,7 @@ func (r *Registry) baseFor(src string) *Scope {
 	if t == nil {
 		return nil
 	}
-	sc, err := newScope(t.setup, t.vars, t.shapes)
+	sc, err := newScope(t.setup, t.stores, t.shapes)
 	if err != nil {
 		r.fail(err)
 		return nil
@@ -642,7 +655,7 @@ func (l *lazyScope) materialize() (*Scope, error) {
 	if t == nil {
 		return nil, fmt.Errorf("%s: setup instance is no longer available", l.src)
 	}
-	sc, err := newScope(t.setup, t.vars, t.shapes)
+	sc, err := newScope(t.setup, t.stores, t.shapes)
 	if err != nil {
 		return nil, err
 	}
@@ -672,7 +685,7 @@ func (s *Scope) Value(name string) (any, bool) {
 		return v.Interface(), true
 	}
 	s.syncProps()
-	_ = s.syncBridge()
+	_ = s.syncStore()
 	v, err := s.i.Eval(name)
 	if err != nil || !v.IsValid() || !v.CanInterface() || v.Kind() == reflect.Func {
 		return nil, false
@@ -691,10 +704,10 @@ func (s *Scope) Call(name string, args []any) (result any, found bool, err error
 		return nil, false, nil
 	}
 	s.syncProps()
-	if err := s.syncBridge(); err != nil {
+	if err := s.syncStore(); err != nil {
 		return nil, true, err
 	}
-	if s.writesBridge {
+	if s.writesStore {
 		defer s.flushLocal()
 	}
 	fn, ok := s.fn(name)
@@ -717,7 +730,7 @@ func (s *Scope) Call(name string, args []any) (result any, found bool, err error
 		}
 		in := make([]reflect.Value, fixed, fixed+1)
 		for i := 0; i < fixed; i++ {
-			v, err := tree.BridgeArg(args[i], ft.In(i))
+			v, err := tree.StoreArg(args[i], ft.In(i))
 			if err != nil {
 				return nil, true, fmt.Errorf("setup %s argument %d: %w", name, i+1, err)
 			}
@@ -725,7 +738,7 @@ func (s *Scope) Call(name string, args []any) (result any, found bool, err error
 		}
 		rest := reflect.MakeSlice(ft.In(fixed), 0, len(args)-fixed)
 		for i := fixed; i < len(args); i++ {
-			v, err := tree.BridgeArg(args[i], ft.In(fixed).Elem())
+			v, err := tree.StoreArg(args[i], ft.In(fixed).Elem())
 			if err != nil {
 				return nil, true, fmt.Errorf("setup %s argument %d: %w", name, i+1, err)
 			}
@@ -739,7 +752,7 @@ func (s *Scope) Call(name string, args []any) (result any, found bool, err error
 		}
 		in := make([]reflect.Value, len(args))
 		for i, a := range args {
-			v, err := tree.BridgeArg(a, ft.In(i))
+			v, err := tree.StoreArg(a, ft.In(i))
 			if err != nil {
 				return nil, true, fmt.Errorf("setup %s argument %d: %w", name, i+1, err)
 			}
@@ -793,7 +806,7 @@ func (s *Scope) fn(name string) (reflect.Value, bool) {
 	if v, ok := s.funcs[name]; ok {
 		return v, true
 	}
-	_ = s.syncBridge()
+	_ = s.syncStore()
 	v, err := s.i.Eval(name)
 	if err != nil || !v.IsValid() || v.Kind() != reflect.Func || !v.CanInterface() {
 		return reflect.Value{}, false

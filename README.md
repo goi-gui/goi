@@ -23,8 +23,8 @@
 </p>
 
 goi describes a window in `.goi` files: elements, properties, ids, `if`/`else`
-and `for … range`. Go supplies the state and the handlers through a typed
-bridge. The same design runs on Linux (Wayland and X11), Windows and macOS,
+and `for … range`. Go supplies the state and the handlers through typed,
+named stores. The same design runs on Linux (Wayland and X11), Windows and macOS,
 drawn with WebGPU and hot-reloaded while you edit. The component set follows
 [Material 3 Expressive](https://m3.material.io/blog/building-with-m3-expressive):
 expressive colour, type, shape and motion, with light and dark schemes built
@@ -64,7 +64,7 @@ build tags and project layout.
 ```goi
 // assets/ui/Main.goi
 
-bridge {
+store App {
 	onSayHello func()
 }
 
@@ -82,25 +82,25 @@ Window {
 
 		Button {
 			label:   "Say hello"
-			onClick: bridge.onSayHello()
+			onClick: store.App.onSayHello()
 		}
 	}
 }
 ```
 
-Go supplies `onSayHello` with `ui.SetHandler` and finds the elements it needs by
-id. Hot reload updates the open window as the file changes; the
+Go supplies `onSayHello` with `w.Store("App").SetHandler` and finds the elements
+it needs by id. Hot reload updates the open window as the file changes; the
 [language guide](https://goi.kaanksc.com/syntax/) covers the rest.
 
 ## What you get
 
 - **Declarative designs.** Elements, properties, ids, `if`/`else`,
   `for … range`, imports and fragments, with diagnostics at `file:line:col`.
-  Any value can follow the window width, bridge data or hover/press/focus and
+  Any value can follow the window width, store data or hover/press/focus and
   control state, and those modifiers nest.
-- **Go state and events.** Typed `bridge` values, `ui.SetData`,
-  `ui.SetHandler`, `Prop[T]`, `Event[E]` and `ByID[T]`; state survives hot
-  reload.
+- **Go state and events.** Named stores with typed fields and handlers,
+  `window.Store`, `Store.SetData`, `Store.SetHandler`, `Store.Get[T]`, `Prop[T]`, `Event[E]` and
+  `ByID[T]`; state survives hot reload.
 - **Material 3 Expressive.** The M3 component set, light and dark schemes, seed
   themes, the M3 type scale and Material Symbols.
 - **Layout and media.** Flex layout, responsive breakpoints, scrolling and

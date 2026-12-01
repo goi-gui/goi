@@ -150,7 +150,7 @@ func (s *Server) references(raw json.RawMessage) any {
 	if !ok {
 		return nil
 	}
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil {
 		return nil
 	}
@@ -181,7 +181,7 @@ func (s *Server) prepareRename(raw json.RawMessage) any {
 	if !ok {
 		return nil
 	}
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil {
 		return nil
 	}
@@ -215,7 +215,7 @@ func (s *Server) rename(raw json.RawMessage) any {
 	if !ok {
 		return nil
 	}
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil {
 		return nil
 	}
@@ -248,7 +248,7 @@ func (s *Server) documentHighlight(raw json.RawMessage) any {
 	if !ok {
 		return nil
 	}
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil {
 		return nil
 	}
@@ -281,7 +281,7 @@ func (s *Server) documentLinks(raw json.RawMessage) any {
 	if d == nil {
 		return nil
 	}
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil {
 		return nil
 	}

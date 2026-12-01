@@ -27,7 +27,7 @@ Window { Text { id: label text: greet(name) } }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ Column { Text { id: inner text: name } }`)},
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ Window { Column {
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ Window { Column {
 // TestSetupReadsBridge covers the setup side of the bridge: a variable read and
 // a handler call, plus a return value from a handler.
 func TestSetupReadsBridge(t *testing.T) {
-	f, diag := syntax.ParseNamed([]byte(`bridge {
+	f, diag := syntax.ParseNamed([]byte(`store Test {
 	onSave(fileName string)
 	getFileName() string
 	content string
@@ -148,9 +148,9 @@ setup {
 	var seen string
 
 	func doSomething() {
-		fileName := bridge.getFileName()
-		bridge.onSave(fileName)
-		seen = bridge.content
+		fileName := store.Test.getFileName()
+		store.Test.onSave(fileName)
+		seen = store.Test.content
 	}
 }
 
@@ -158,7 +158,7 @@ Window { }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,12 +167,12 @@ Window { }`), "Main.goi")
 		t.Fatal(err)
 	}
 	scopes.Bind(tr)
-	tr.SetData("content", "hello")
+	tr.SetStoreData("Test", "content", "hello")
 	saved := ""
-	if err := tr.SetHandler("getFileName", func() string { return "notes.txt" }); err != nil {
+	if err := tr.SetStoreHandler("Test.getFileName", func() string { return "notes.txt" }); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("onSave", func(name string) { saved = name }); err != nil {
+	if err := tr.SetStoreHandler("Test.onSave", func(name string) { saved = name }); err != nil {
 		t.Fatal(err)
 	}
 	sc := scopes.For("Main.goi", "")
@@ -213,7 +213,7 @@ Column {
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ Column {
 // the design declares []ticket, so the rows arrive as ticket values with their
 // declared fields, not as any.
 func TestSetupBridgeListKeepsItsType(t *testing.T) {
-	f, diag := syntax.ParseNamed([]byte(`bridge {
+	f, diag := syntax.ParseNamed([]byte(`store Test {
 	tickets []ticket
 	labels  []string
 	scores  map[string]int
@@ -269,11 +269,11 @@ type ticket struct {
 }
 
 setup {
-	func count() int { return len(bridge.tickets) }
+	func count() int { return len(store.Test.tickets) }
 
 	func joined() string {
 		s := ""
-		for _, l := range bridge.labels {
+		for _, l := range store.Test.labels {
 			s += l
 		}
 		return s
@@ -281,7 +281,7 @@ setup {
 
 	func total() int {
 		n := 0
-		for _, v := range bridge.scores {
+		for _, v := range store.Test.scores {
 			n += v
 		}
 		return n
@@ -289,7 +289,7 @@ setup {
 
 	func unread() int {
 		n := 0
-		for _, t := range bridge.tickets {
+		for _, t := range store.Test.tickets {
 			if t.unread {
 				n++
 			}
@@ -300,7 +300,7 @@ setup {
 
 	func titles(prefix string) []string {
 		out := []string{}
-		for _, t := range bridge.tickets {
+		for _, t := range store.Test.tickets {
 			out = append(out, prefix+t.title)
 		}
 		return out
@@ -311,7 +311,7 @@ Window { Text { id: label text: formatf("%d", count()) } }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,12 +325,12 @@ Window { Text { id: label text: formatf("%d", count()) } }`), "Main.goi")
 		Tags   []string `goi:"tags"`
 		Unread bool     `goi:"unread"`
 	}
-	tr.SetData("tickets", []ticket{
+	tr.SetStoreData("Test", "tickets", []ticket{
 		{Title: "VPN", Tags: []string{"net"}, Unread: true},
 		{Title: "Printer", Unread: false},
 	})
-	tr.SetData("labels", []string{"a", "b"})
-	tr.SetData("scores", map[string]int{"x": 2, "y": 3})
+	tr.SetStoreData("Test", "labels", []string{"a", "b"})
+	tr.SetStoreData("Test", "scores", map[string]int{"x": 2, "y": 3})
 	sc := scopes.For("Main.goi", "")
 	if v, _, err := sc.Call("joined", nil); err != nil || v != "ab" {
 		t.Fatalf("joined = %v, %v", v, err)
@@ -357,7 +357,7 @@ Window { Text { id: label text: formatf("%d", count()) } }`), "Main.goi")
 // TestSetupBridgeListFallsBack covers the interpreter path: a method that reads
 // setup state keeps the file there, and the list is still typed.
 func TestSetupBridgeListFallsBack(t *testing.T) {
-	f, diag := syntax.ParseNamed([]byte(`bridge {
+	f, diag := syntax.ParseNamed([]byte(`store Test {
 	tickets []ticket
 }
 
@@ -372,9 +372,9 @@ setup {
 	func (c counter) Total() int { return c.n + seen }
 
 	func bump() { seen++ }
-	func count() int { return len(bridge.tickets) }
+	func count() int { return len(store.Test.tickets) }
 	func first() string {
-		for _, t := range bridge.tickets {
+		for _, t := range store.Test.tickets {
 			return t.title
 		}
 		return ""
@@ -385,7 +385,7 @@ Window { }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +394,7 @@ Window { }`), "Main.goi")
 		t.Fatal(err)
 	}
 	scopes.Bind(tr)
-	tr.SetData("tickets", []struct {
+	tr.SetStoreData("Test", "tickets", []struct {
 		Title string `goi:"title"`
 	}{{Title: "VPN"}})
 	sc := scopes.For("Main.goi", "")
@@ -431,7 +431,7 @@ Window { Text { id: label text: label() } }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +467,7 @@ Window { Text { id: label text: label() } }`), "Main.goi")
 // TestSetupBridgeFieldsIgnoreCase keeps a Go field named ID readable when the
 // design spells the shape field ID and the default mapping produces "iD".
 func TestSetupBridgeFieldsIgnoreCase(t *testing.T) {
-	f, diag := syntax.ParseNamed([]byte(`bridge {
+	f, diag := syntax.ParseNamed([]byte(`store Test {
 	users []User
 }
 
@@ -478,7 +478,7 @@ type User struct {
 
 setup {
 	func first() string {
-		for _, u := range bridge.users {
+		for _, u := range store.Test.users {
 			return u.ID + "/" + u.Name
 		}
 		return ""
@@ -489,7 +489,7 @@ Window { }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,7 +498,7 @@ Window { }`), "Main.goi")
 		t.Fatal(err)
 	}
 	scopes.Bind(tr)
-	tr.SetData("users", []struct {
+	tr.SetStoreData("Test", "users", []struct {
 		ID   string
 		Name string
 	}{{ID: "1", Name: "Ada"}})
@@ -506,7 +506,7 @@ Window { }`), "Main.goi")
 	if v, _, err := sc.Call("first", nil); err != nil || v != "1/Ada" {
 		t.Fatalf("first = %v, %v", v, err)
 	}
-	tr.SetData("users", []map[string]any{{"ID": "2", "Name": "Bob"}})
+	tr.SetStoreData("Test", "users", []map[string]any{{"ID": "2", "Name": "Bob"}})
 	if v, _, err := sc.Call("first", nil); err != nil || v != "2/Bob" {
 		t.Fatalf("first from a map = %v, %v", v, err)
 	}
@@ -515,7 +515,7 @@ Window { }`), "Main.goi")
 // TestSetupBridgeFieldsIgnoreCaseFallsBack covers the same matching through the
 // interpreter path.
 func TestSetupBridgeFieldsIgnoreCaseFallsBack(t *testing.T) {
-	f, diag := syntax.ParseNamed([]byte(`bridge {
+	f, diag := syntax.ParseNamed([]byte(`store Test {
 	users []User
 }
 
@@ -531,7 +531,7 @@ setup {
 	func (x T) Plus() int { return x.n + seen }
 
 	func first() string {
-		for _, u := range bridge.users {
+		for _, u := range store.Test.users {
 			return u.ID + "/" + u.Name
 		}
 		return ""
@@ -542,7 +542,7 @@ Window { }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +551,7 @@ Window { }`), "Main.goi")
 		t.Fatal(err)
 	}
 	scopes.Bind(tr)
-	tr.SetData("users", []struct {
+	tr.SetStoreData("Test", "users", []struct {
 		ID   string
 		Name string
 	}{{ID: "3", Name: "Grace"}})
@@ -581,7 +581,7 @@ Text { text: label() }`)},
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -627,7 +627,7 @@ Text { text: label() }`)},
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -653,8 +653,8 @@ Text { text: label() }`)},
 func TestSetupPropsFollowBridge(t *testing.T) {
 	fsys := fstest.MapFS{
 		"Main.goi": {Data: []byte(`import Part "./Part.goi"
-bridge { name string }
-Window { Part { title: bridge.name } }`)},
+store Test { name string }
+Window { Part { title: store.Test.name } }`)},
 		"Part.goi": {Data: []byte(`props { title string }
 setup {
 	func label() string { return props.title }
@@ -665,7 +665,7 @@ Text { text: label() }`)},
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -674,7 +674,7 @@ Text { text: label() }`)},
 		t.Fatal(err)
 	}
 	scopes.Bind(tr)
-	tr.SetData("name", "Zed")
+	tr.SetStoreData("Test", "name", "Zed")
 	tr.ApplyExpressions()
 	for _, n := range tr.All() {
 		if txt, ok := n.(*Text); ok {
@@ -692,9 +692,9 @@ Text { text: label() }`)},
 func TestSetupPropsKeepListTypes(t *testing.T) {
 	fsys := fstest.MapFS{
 		"Main.goi": {Data: []byte(`import Part "./Part.goi"
-bridge { users []User }
+store Test { users []User }
 type User struct { name string }
-Window { Part { users: bridge.users } }`)},
+Window { Part { users: store.Test.users } }`)},
 		"Part.goi": {Data: []byte(`props { users []User }
 setup {
 	func summary() string {
@@ -710,7 +710,7 @@ Text { text: summary() }`)},
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -719,7 +719,7 @@ Text { text: summary() }`)},
 		t.Fatal(err)
 	}
 	scopes.Bind(tr)
-	tr.SetData("users", []struct {
+	tr.SetStoreData("Test", "users", []struct {
 		Name string `goi:"name"`
 	}{{Name: "Ada"}, {Name: "Grace"}})
 	tr.ApplyExpressions()
@@ -763,7 +763,7 @@ Window {
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -829,7 +829,7 @@ Text { text: formatf("%d", count) }`)},
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -903,7 +903,7 @@ Window {
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -950,7 +950,7 @@ Column {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1007,7 +1007,7 @@ Column {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1050,7 +1050,7 @@ Text { text: formatf("%d", count) }`)},
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1107,7 +1107,7 @@ Text { text: formatf("%d", count) }`)},
 // TestSetupWritesBridgeValues lets setup assign a bridge variable, which must
 // reach the tree and every expression and loop that reads it.
 func TestSetupWritesBridgeValues(t *testing.T) {
-	f, diag := syntax.ParseNamed([]byte(`bridge {
+	f, diag := syntax.ParseNamed([]byte(`store Test {
 	myValue string
 	count   int
 	users   []User
@@ -1117,23 +1117,23 @@ type User struct { name string }
 
 setup {
 	func setIt() {
-		bridge.myValue = "Kaan"
-		bridge.count = 3
-		bridge.users = []User{{name: "Ada"}}
+		store.Test.myValue = "Kaan"
+		store.Test.count = 3
+		store.Test.users = []User{{name: "Ada"}}
 	}
 }
 
 Window { Column {
-	Text { id: value text: bridge.myValue }
-	Text { id: count text: formatf("%d", bridge.count) }
-	for _, u := range bridge.users {
+	Text { id: value text: store.Test.myValue }
+	Text { id: count text: formatf("%d", store.Test.count) }
+	for _, u := range store.Test.users {
 		Text { text: u.name }
 	}
 } }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1166,21 +1166,21 @@ Window { Column {
 // TestSetupWritesBridgeValuesFallsBack covers the same assignment through the
 // interpreter path.
 func TestSetupWritesBridgeValuesFallsBack(t *testing.T) {
-	f, diag := syntax.ParseNamed([]byte(`bridge { myValue string }
+	f, diag := syntax.ParseNamed([]byte(`store Test { myValue string }
 
 setup {
 	var seen int
 	type T struct{ n int }
 	func (x T) Plus() int { return x.n + seen }
 
-	func setIt() { bridge.myValue = "Kaan" }
+	func setIt() { store.Test.myValue = "Kaan" }
 }
 
-Window { Text { id: value text: bridge.myValue } }`), "Main.goi")
+Window { Text { id: value text: store.Test.myValue } }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1203,15 +1203,15 @@ Window { Text { id: value text: bridge.myValue } }`), "Main.goi")
 
 // TestSetupWritesBridgeFromMount covers the hook flush path.
 func TestSetupWritesBridgeFromMount(t *testing.T) {
-	f, diag := syntax.ParseNamed([]byte(`bridge { ready bool }
+	f, diag := syntax.ParseNamed([]byte(`store Test { ready bool }
 setup {
-	func onMount() { bridge.ready = true }
+	func onMount() { store.Test.ready = true }
 }
-Window { Text { id: value text: formatf("%v", bridge.ready) } }`), "Main.goi")
+Window { Text { id: value text: formatf("%v", store.Test.ready) } }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1241,7 +1241,7 @@ Window { Text { id: value text: formatf("%v", bridge.ready) } }`), "Main.goi")
 // bridge value and then calls a handler that writes different data. The
 // handler's data refresh must not overwrite the pending assignment.
 func TestSetupBridgeWriteSurvivesHandlerData(t *testing.T) {
-	f, diag := syntax.ParseNamed([]byte(`bridge {
+	f, diag := syntax.ParseNamed([]byte(`store Test {
 	loggedout bool
 	activePage string
 	onLogout func()
@@ -1249,16 +1249,16 @@ func TestSetupBridgeWriteSurvivesHandlerData(t *testing.T) {
 
 setup {
 	func logout() {
-		bridge.loggedout = true
-		bridge.onLogout()
+		store.Test.loggedout = true
+		store.Test.onLogout()
 	}
 }
 
-Window { Text { id: page text: bridge.activePage } }`), "Main.goi")
+Window { Text { id: page text: store.Test.activePage } }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	scopes, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	scopes, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1267,16 +1267,16 @@ Window { Text { id: page text: bridge.activePage } }`), "Main.goi")
 		t.Fatal(err)
 	}
 	scopes.Bind(tr)
-	if err := tr.SetHandler("onLogout", func() { tr.SetData("activePage", "auth") }); err != nil {
+	if err := tr.SetStoreHandler("Test.onLogout", func() { tr.SetStoreData("Test", "activePage", "auth") }); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := scopes.For("Main.goi", "").Call("logout", nil); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := tr.Data("loggedout"); v != true {
+	if v, _ := tr.Data("Test.loggedout"); v != true {
 		t.Fatalf("loggedout = %v", v)
 	}
-	if v, _ := tr.Data("activePage"); v != "auth" {
+	if v, _ := tr.Data("Test.activePage"); v != "auth" {
 		t.Fatalf("activePage = %v", v)
 	}
 }
@@ -1306,11 +1306,11 @@ func TestSetupScheduleRequestsAFrame(t *testing.T) {
 func TestSetupBareWordsDoNotMountAFile(t *testing.T) {
 	fsys := fstest.MapFS{
 		"Main.goi": {Data: []byte(`import Part "./Part.goi"
-bridge { page string }
-Window { switch bridge.page {
+Window { switch store.Test.page {
 	case "part":
 		Part {}
 } }`)},
+		"Test.store.goi": {Data: []byte(`store Test { page string }`)},
 		"Part.goi": {Data: []byte(`setup {
 	var mounted bool
 	func onMount() { mounted = true }
@@ -1325,7 +1325,7 @@ Column {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1363,7 +1363,7 @@ Column {
 	if got := mounted(); got != "false" {
 		t.Fatalf("hidden Part mounted: %s", got)
 	}
-	tr.SetData("page", "part")
+	tr.SetStoreData("Test", "page", "part")
 	tr.ApplyExpressions()
 	for i := 0; i < 10; i++ {
 		a.drainPosted()
@@ -1382,14 +1382,11 @@ Column {
 func TestSetupSlotDoesNotStealTheScopeRoot(t *testing.T) {
 	fsys := fstest.MapFS{
 		"Main.goi": {Data: []byte(`import Part "./Part.goi"
-bridge {
-	page  string
-	query string
-}
-Window { switch bridge.page {
+Window { switch store.Test.page {
 	case "part":
 		Part {}
 } }`)},
+		"Test.store.goi": {Data: []byte(`store Test { page string query string }`)},
 		"Part.goi": {Data: []byte(`setup {
 	var mounted bool
 	func onMount() { mounted = true }
@@ -1398,7 +1395,7 @@ Column {
 	SearchBar {
 		$trailing {
 			IconButton {
-				visible: bridge.query != ""
+				visible: store.Test.query != ""
 				icon:    clear
 			}
 		}
@@ -1409,7 +1406,7 @@ Column {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1445,7 +1442,7 @@ Column {
 	if got := mounted(); got != "false" {
 		t.Fatalf("hidden Part mounted: %s", got)
 	}
-	tr.SetData("page", "part")
+	tr.SetStoreData("Test", "page", "part")
 	drain()
 	if got := mounted(); got != "true" {
 		t.Fatalf("shown Part did not mount while its slot icon stayed hidden: %s", got)

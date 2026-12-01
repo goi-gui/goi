@@ -19,8 +19,11 @@ func Dump(f *File) string {
 	for _, pr := range f.Props {
 		fmt.Fprintf(&b, "props %s %s\n", pr.Name, pr.Type.String())
 	}
-	for _, v := range f.Vars {
-		fmt.Fprintf(&b, "bridge %s %s\n", v.Name, v.Type.String())
+	for _, st := range f.Stores {
+		fmt.Fprintf(&b, "store %s\n", st.Name)
+		for _, f := range st.Fields {
+			fmt.Fprintf(&b, "  %s %s\n", f.Name, f.Type.String())
+		}
 	}
 	for _, st := range f.Setups {
 		fmt.Fprintf(&b, "setup %q\n", st.Code)

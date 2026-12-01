@@ -12,9 +12,25 @@ import (
 // Parse parses src into a File. It always returns as many diagnostics as it can
 // find; File is nil when nothing parseable was produced (no root element).
 func Parse(src []byte) (*File, Diagnostics) {
+	return parse(src, "", false)
+}
+
+// ParseNamed is Parse with a source path, so diagnostics and imports can name
+// the file they came from.
+func ParseNamed(src []byte, name string) (*File, Diagnostics) {
+	return parse(src, name, false)
+}
+
+// ParseStore parses a `*.store.goi` file, which declares stores and shapes but
+// has no root element. A page still needs ParseNamed.
+func ParseStore(src []byte, name string) (*File, Diagnostics) {
+	return parse(src, name, true)
+}
+
+func parse(src []byte, name string, allowNoRoot bool) (*File, Diagnostics) {
 	lx := newLexer(src)
 	toks, diag := lx.run()
-	p := &parser{toks: toks, diag: diag, src: src}
+	p := &parser{toks: toks, diag: diag, src: src, allowNoRoot: allowNoRoot}
 	f := p.parseFile()
 	if f == nil {
 		return nil, p.diag
@@ -23,21 +39,17 @@ func Parse(src []byte) (*File, Diagnostics) {
 	for i := range f.Setups {
 		f.Setups[i].Props = f.Props
 	}
-	return f, p.diag
-}
-
-// ParseNamed is Parse with a source path, so diagnostics and imports can name
-// the file they came from.
-func ParseNamed(src []byte, name string) (*File, Diagnostics) {
-	f, diag := Parse(src)
-	if f != nil {
+	if name != "" {
 		f.Src = name
 		for i := range f.Setups {
 			f.Setups[i].Src = name
 		}
+		for i := range f.Stores {
+			f.Stores[i].Src = name
+		}
 		markSrc(f.Root, name)
 	}
-	return f, diag
+	return f, p.diag
 }
 
 // markSrc records the source file on every element, so a diagnostic can point
@@ -86,6 +98,8 @@ type parser struct {
 	diag Diagnostics
 	// slot records a `$children` marker, which makes the file a fragment.
 	slot bool
+	// allowNoRoot lets a `*.store.goi` file end after its declarations.
+	allowNoRoot bool
 	// caseDepth is non-zero inside a switch arm's member list, where `case` and
 	// `default` end the arm instead of starting a member.
 	caseDepth int
@@ -160,7 +174,7 @@ func (p *parser) sync() {
 
 func (p *parser) parseFile() *File {
 	f := &File{}
-	// The preamble: `import Alias "path"`, the `props` block, `bridge` and `type`
+	// The preamble: `import Alias "path"`, the `props` block, `store` and `type`
 	// may appear in any order before the root element.
 	for {
 		t := p.peek()
@@ -177,12 +191,14 @@ func (p *parser) parseFile() *File {
 			}
 		case t.text == "props":
 			p.parseProps(f)
-		case t.text == "data", t.text == "bridge":
-			// `data` is the original name; `bridge` says what the block is:
-			// the contract between Go and the design. Both parse alike.
-			p.parseData(f)
+		case t.text == "store":
+			p.parseStore(f)
 		case t.text == "type":
-			p.parseData(f)
+			p.parseShape(f)
+		case t.text == "bridge", t.text == "data":
+			p.errorf(t, fmt.Sprintf("'%s' has been replaced by 'store'; declare one store per file", t.text))
+			p.next()
+			p.sync()
 		case t.text == "setup":
 			p.parseSetup(f)
 		default:
@@ -196,6 +212,9 @@ func (p *parser) parseFile() *File {
 			p.parseTrailer()
 			return f
 		}
+	}
+	if p.peek().kind == tokEOF && p.allowNoRoot {
+		return f
 	}
 	root := p.parseElement()
 	if root == nil {
@@ -326,7 +345,7 @@ func (p *parser) parseField() (Field, bool) {
 	p.next()
 	f := Field{Name: name.text, NameAt: name.pos}
 	if p.peek().kind == tokLParen {
-		// A bridge handler written as a method: onSave(fileName string).
+		// A store handler written as a method: onSave(fileName string).
 		p.next()
 		args, ok := p.parseFuncArgs()
 		if !ok {
@@ -419,7 +438,7 @@ func (p *parser) parseType() (Type, bool) {
 }
 
 // parseOptionalResult reads a single return type after a func's parameter
-// list, but only when it sits on the same line: a shape or bridge field on the
+// list, but only when it sits on the same line: a shape or store field on the
 // next line is the next declaration, not a result.
 func (p *parser) parseOptionalResult() (Type, bool) {
 	t := p.peek()
@@ -535,41 +554,59 @@ func (p *parser) parseSetup(f *File) {
 	})
 }
 
-// parseData reads either the variables block (`bridge { loading bool }`, also
-// spelled `data { ... }`) or one row shape (`type ticket struct { title string }`).
-func (p *parser) parseData(f *File) {
-	kw := p.next() // "data", "bridge" or "type"
-	name := p.peek()
-	if name.kind == tokLBrace {
-		if kw.text == "bridge" || kw.text == "data" {
-			f.BridgeAt = kw.pos
-		}
-		p.next()
-		p.parseFields(&f.Vars, "variable")
-		return
+// parseStore reads `store Auth { username string }`. A file declares at most
+// one store; the parser reports a second one, and the schema reports it again so
+// an editor shows the mistake even after a partial parse.
+func (p *parser) parseStore(f *File) {
+	kw := p.next() // store
+	if len(f.Stores) > 0 {
+		p.errorf(kw, "a file may declare only one store")
 	}
+	name := p.peek()
 	if name.kind != tokIdent {
-		p.errorf(name, "expected '{' or a shape name after '"+kw.text+"'")
+		p.errorf(name, "expected a store name after 'store'")
 		p.sync()
 		return
 	}
 	p.next()
-	if kw.text == "type" {
-		// A shape reads like Go: `type Ticket struct { ... }`.
-		st := p.peek()
-		if st.kind != tokIdent || st.text != "struct" {
-			p.errorf(st, "expected 'struct' after the shape name")
-			p.sync()
-			return
-		}
-		p.next()
-		if p.peek().kind != tokLBrace {
-			p.errorf(p.peek(), "expected '{' after 'struct'")
-			p.sync()
-			return
-		}
-	} else if p.peek().kind != tokLBrace {
-		p.errorf(p.peek(), "expected '{' after the shape name")
+	if p.peek().kind != tokLBrace {
+		p.errorf(p.peek(), "expected '{' after the store name")
+		p.sync()
+		return
+	}
+	st := DataStore{Name: name.text, NameAt: name.pos}
+	if len(f.Stores) == 0 {
+		f.StoreAt = kw.pos
+	}
+	st.At = p.next().pos
+	p.parseFields(&st.Fields, "field")
+	if p.i > 0 && p.i-1 < len(p.toks) && p.toks[p.i-1].kind == tokRBrace {
+		st.Close = p.toks[p.i-1].pos
+	}
+	f.Stores = append(f.Stores, st)
+}
+
+// parseShape reads `type Ticket struct { title string }`, the row type a for
+// loop walks. The shape is the file's own; the asset loader merges the shapes of
+// every file a design reads.
+func (p *parser) parseShape(f *File) {
+	kw := p.next() // type
+	name := p.peek()
+	if name.kind != tokIdent {
+		p.errorf(name, "expected a shape name after 'type'")
+		p.sync()
+		return
+	}
+	p.next()
+	st := p.peek()
+	if st.kind != tokIdent || st.text != "struct" {
+		p.errorf(st, "expected 'struct' after the shape name")
+		p.sync()
+		return
+	}
+	p.next()
+	if p.peek().kind != tokLBrace {
+		p.errorf(p.peek(), "expected '{' after 'struct'")
 		p.sync()
 		return
 	}
@@ -582,6 +619,7 @@ func (p *parser) parseData(f *File) {
 		sh.Close = p.toks[p.i-1].pos
 	}
 	f.Shapes = append(f.Shapes, sh)
+	_ = kw
 }
 
 func (p *parser) parseElement() *Element {
@@ -840,9 +878,9 @@ func (p *parser) parseIfBlock() *Block {
 
 // parseForBlock reads Go's range loop forms:
 //
-//	for i, row := range bridge.rows { ... }
-//	for row := range bridge.rows { ... }   // the index, as in Go
-//	for _, row := range bridge.rows { ... }
+//	for i, row := range store.Auth.rows { ... }
+//	for row := range store.Auth.rows { ... }   // the index, as in Go
+//	for _, row := range store.Auth.rows { ... }
 //	for i := range 5 { ... }
 func (p *parser) parseForBlock() *Block {
 	kw := p.next() // for
@@ -906,7 +944,7 @@ func (p *parser) parseForBlock() *Block {
 
 // parseSwitchBlock reads Go's switch, with comma-separated case values:
 //
-//	switch bridge.job {
+//	switch store.Auth.job {
 //	case "swe", "eee":
 //		Text { text: "engineer" }
 //	default:
@@ -1720,7 +1758,7 @@ func (p *parser) parseRawGradient() (Value, bool) {
 }
 
 // parseModifier reads `responsive { base: 8, md: 16 }`,
-// `conditional { bridge.narrow: 20 default: 10 }` or
+// `conditional { store.Auth.narrow: 20 default: 10 }` or
 // `state { hover: #ff0000 active: #0000ff }`. A comma between entries is
 // optional, so a one-line block reads without punctuation.
 func (p *parser) parseModifier(kind ModifierKind) (Value, bool) {
@@ -2182,7 +2220,7 @@ func (p *parser) parseTerm() (Value, bool) {
 				ref.Path = append(ref.Path, field.text)
 			}
 			if p.peek().kind == tokLParen {
-				if len(ref.Path) > 0 {
+				if len(ref.Path) > 0 && !(ref.ID == "store" && len(ref.Path) == 1) {
 					p.errorf(p.peek(), "a call cannot follow a field: call the handler itself")
 					return nil, false
 				}
@@ -2267,7 +2305,7 @@ func (p *parser) parseBuiltin(name string, at Pos) (Value, bool) {
 	return call, true
 }
 
-// parseCall reads `bridge.onOpen(post.id, "now")`, the value of an event
+// parseCall reads `store.Auth.onOpen(post.id, "now")`, the value of an event
 // property.
 func (p *parser) parseCall(ref *Ref) (Value, bool) {
 	p.next() // '('

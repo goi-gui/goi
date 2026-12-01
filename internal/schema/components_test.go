@@ -301,7 +301,7 @@ func TestSplitButtonExpands(t *testing.T) {
 // them: an index is an int, a map's first name is its key, and a scalar list's
 // element can feed a handler that takes that type.
 func TestLoopVariablesCarryGoTypes(t *testing.T) {
-	const src = `bridge {
+	const src = `store Test {
 	channels []loopChannel
 	names    []string
 	scores   map[string]int
@@ -317,18 +317,18 @@ type loopChannel struct {
 
 Window {
 	Column {
-		for i, channel := range bridge.channels {
-			Button { label: channel.Name onClick: bridge.onIndex(i) }
+		for i, channel := range store.Test.channels {
+			Button { label: channel.Name onClick: store.Test.onIndex(i) }
 		}
-		for k, v := range bridge.scores {
-			Button { label: k onClick: bridge.onKey(k) }
-			Button { label: k onClick: bridge.onValue(v) }
+		for k, v := range store.Test.scores {
+			Button { label: k onClick: store.Test.onKey(k) }
+			Button { label: k onClick: store.Test.onValue(v) }
 		}
-		for _, name := range bridge.names {
-			Button { label: name onClick: bridge.onName(name) }
+		for _, name := range store.Test.names {
+			Button { label: name onClick: store.Test.onName(name) }
 		}
 		for i := range 4 {
-			Button { label: "n" onClick: bridge.onIndex(i) }
+			Button { label: "n" onClick: store.Test.onIndex(i) }
 		}
 	}
 }`
@@ -338,7 +338,7 @@ Window {
 
 	// The rule is a type, not a free pass: a row is not an int, and a string
 	// field cannot feed a number parameter.
-	bad := `bridge {
+	bad := `store Test {
 	channels []loopChannel
 	onIndex  func(index int)
 }
@@ -347,9 +347,9 @@ type loopChannel struct {
 }
 Window {
 	Column {
-		for i, channel := range bridge.channels {
-			Button { label: channel.Name onClick: bridge.onIndex(channel.Name) }
-			Button { label: channel.Name onClick: bridge.onIndex(i) }
+		for i, channel := range store.Test.channels {
+			Button { label: channel.Name onClick: store.Test.onIndex(channel.Name) }
+			Button { label: channel.Name onClick: store.Test.onIndex(i) }
 		}
 	}
 }`

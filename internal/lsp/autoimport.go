@@ -183,8 +183,8 @@ func importInsertAt(file *syntax.File, idx lineIndex, src []byte) (at int, blank
 	if len(file.Props) > 0 {
 		take(file.PropsAt)
 	}
-	if len(file.Vars) > 0 {
-		take(file.BridgeAt)
+	if len(file.Stores) > 0 {
+		take(file.StoreAt)
 	}
 	if len(file.Shapes) > 0 {
 		take(file.Shapes[0].NameAt)

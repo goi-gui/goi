@@ -71,7 +71,7 @@ type Chart struct {
 	Categories ListProp[string]
 
 	// sources are the ChartSeries children the design declared, detached from
-	// the tree but kept alive: their cells may read a bridge variable, and
+	// the tree but kept alive: their cells may read a store field, and
 	// syncData is what turns a changed cell into data. A chart filled from Go
 	// has none.
 	sources []*ChartSeries
@@ -169,7 +169,7 @@ func (s *ChartSeries) namedProps() []NamedProp {
 
 // adopt turns the ChartSeries children a design declared into the chart's data
 // and detaches them, so layout, paint and lookups never see them. The children
-// stay reachable through sources, because an item may be a bridge variable that
+// stay reachable through sources, because an item may be a store field that
 // changes after the build.
 func (c *Chart) adopt(t *Tree) error {
 	for _, k := range c.kids {

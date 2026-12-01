@@ -734,7 +734,7 @@ type ListProp[T comparable] struct {
 	val   []T
 	parse func([]syntax.Value) ([]T, error)
 	// onChange runs after a write that changed the items, which is how a chart
-	// whose series reads a bridge variable rebuilds its data.
+	// whose series reads a store field rebuilds its data.
 	onChange func()
 }
 

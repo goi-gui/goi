@@ -61,21 +61,36 @@ func Load(fsys fs.FS, name string) (*Bundle, syntax.Diagnostics) {
 	if !diag.Empty() {
 		return b, diag
 	}
-	// Data declarations are design-wide: Go sets them by name and any file may
-	// read them, so a fragment's `bridge { ... }` and shapes merge into the one
-	// file the tree sees. The entry file's own declarations are already there.
-	// A name may repeat across files; it is one declaration as long as its type
-	// is the same, so every page reads the value and handler SetData/SetHandler
-	// writes.
-	type bridgeDecl struct {
-		v   syntax.DataVar
-		src string
-	}
-	seen := make(map[string]bridgeDecl, len(expanded.Vars))
-	for _, v := range expanded.Vars {
-		if _, ok := seen[v.Name]; !ok {
-			seen[v.Name] = bridgeDecl{v: v, src: entry}
+	// Global stores live in `*.store.goi` files under the asset container and
+	// are visible to every file. Scan them before collecting the stores so the
+	// shape merge below sees their types too.
+	gdiag := l.loadGlobalStores()
+	diag = append(diag, gdiag...)
+	b.Files = l.order
+
+	// Stores keep the file they came from. A store declared in a page is local
+	// to that page; a `*.store.goi` store is global. The runtime and the schema
+	// use Src/Global to decide whether a reference is allowed.
+	expanded.Stores = nil
+	for _, name := range l.order {
+		for _, st := range l.files[name].Stores {
+			st.Src = name
+			expanded.Stores = append(expanded.Stores, st)
 		}
+	}
+	// A name is one store for the whole app. Two declarations would make
+	// `store.Name` and window.Store ambiguous, so both files are reported.
+	seenStores := make(map[string]syntax.DataStore, len(expanded.Stores))
+	for _, st := range expanded.Stores {
+		prev, ok := seenStores[st.Name]
+		if !ok {
+			seenStores[st.Name] = st
+			continue
+		}
+		diag = append(diag, syntax.Diagnostic{
+			Src: st.Src, Pos: st.NameAt, End: st.NameAt + syntax.Pos(len(st.Name)),
+			Message: fmt.Sprintf("store %q is already declared in %s", st.Name, prev.Src),
+		})
 	}
 	// Setups stay per file: their names are visible only to the elements
 	// written in that file, and the tree resolves them by Element.Src.
@@ -95,22 +110,6 @@ func Load(fsys fs.FS, name string) (*Bundle, syntax.Diagnostics) {
 	for _, name := range l.order {
 		if name == entry {
 			continue
-		}
-		for _, v := range l.files[name].Vars {
-			prev, ok := seen[v.Name]
-			if !ok {
-				expanded.Vars = append(expanded.Vars, v)
-				seen[v.Name] = bridgeDecl{v: v, src: name}
-				continue
-			}
-			if sameBridgeType(prev.v.Type, v.Type) {
-				continue
-			}
-			diag = append(diag, syntax.Diagnostic{
-				Src: name, Pos: v.NameAt, End: v.NameAt + syntax.Pos(len(v.Name)),
-				Message: fmt.Sprintf("bridge declaration %q is %s here, but %s in %s",
-					v.Name, v.Type.String(), prev.v.Type.String(), prev.src),
-			})
 		}
 		for _, sh := range l.files[name].Shapes {
 			prev, ok := seenShapes[sh.Name]
@@ -136,6 +135,153 @@ func Load(fsys fs.FS, name string) (*Bundle, syntax.Diagnostics) {
 	return b, nil
 }
 
+// LoadStore reads one `*.store.goi` file, for goicheck and the language server.
+// It returns the store and the shapes it declares, with the same file rules the
+// asset scan applies to every global store.
+func LoadStore(fsys fs.FS, name string) (*Bundle, syntax.Diagnostics) {
+	n := clean(name)
+	b := &Bundle{Sources: map[string][]byte{}}
+	src, err := fs.ReadFile(fsys, n)
+	if err != nil {
+		return b, syntax.Diagnostics{{Src: n, Message: describe(n, err)}}
+	}
+	b.Sources[n] = src
+	b.Files = []string{n}
+	f, diag := syntax.ParseStore(src, n)
+	if !diag.Empty() {
+		return b, diag
+	}
+	diag = checkStoreFile(f, n)
+	b.File = f
+	return b, diag
+}
+
+// ScanStores lists every global store and shape under an asset container. The
+// language server uses it to complete store names without loading a page.
+func ScanStores(fsys fs.FS) (stores []syntax.DataStore, shapes []syntax.DataShape, diag syntax.Diagnostics) {
+	seen := map[string]bool{}
+	walkErr := fs.WalkDir(fsys, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(name, ".store.goi") {
+			return nil
+		}
+		b, d := LoadStore(fsys, name)
+		if !d.Empty() {
+			diag = append(diag, d...)
+			return nil
+		}
+		if b.File == nil {
+			return nil
+		}
+		for _, st := range b.File.Stores {
+			if seen[st.Name] {
+				continue
+			}
+			seen[st.Name] = true
+			stores = append(stores, st)
+		}
+		shapes = append(shapes, b.File.Shapes...)
+		return nil
+	})
+	if walkErr != nil {
+		diag = append(diag, syntax.Diagnostic{Message: walkErr.Error()})
+	}
+	return stores, shapes, diag
+}
+
+// checkStoreFile enforces the rules a `*.store.goi` file follows: one store,
+// a name that matches the file, no root, props, setup or imports, and its
+// store marked global.
+func checkStoreFile(f *syntax.File, name string) syntax.Diagnostics {
+	var diag syntax.Diagnostics
+	if f == nil {
+		return syntax.Diagnostics{{Src: name, Message: name + ": file not found"}}
+	}
+	want := strings.TrimSuffix(path.Base(name), ".store.goi")
+	if len(f.Stores) == 0 {
+		diag = append(diag, syntax.Diagnostic{
+			Src: name, Pos: 0, End: 1,
+			Message: fmt.Sprintf("a .store.goi file must declare one store, but %s declares none", path.Base(name)),
+		})
+	}
+	if len(f.Stores) > 1 {
+		diag = append(diag, syntax.Diagnostic{
+			Src: name, Pos: f.Stores[1].NameAt, End: f.Stores[1].NameAt + syntax.Pos(len(f.Stores[1].Name)),
+			Message: "a .store.goi file declares one store",
+		})
+	}
+	for i := range f.Stores {
+		st := &f.Stores[i]
+		if st.Name != want {
+			diag = append(diag, syntax.Diagnostic{
+				Src: name, Pos: st.NameAt, End: st.NameAt + syntax.Pos(len(st.Name)),
+				Message: fmt.Sprintf("store %q must match the file name; rename the store to %q or the file to %s.store.goi",
+					st.Name, want, st.Name),
+			})
+		}
+		st.Src = name
+		st.Global = true
+	}
+	if f.Root != nil {
+		diag = append(diag, syntax.Diagnostic{
+			Src: name, Pos: f.Root.NameAt, End: f.Root.Open + 1,
+			Message: "a .store.goi file declares a store, not a window",
+		})
+	}
+	if len(f.Props) > 0 {
+		diag = append(diag, syntax.Diagnostic{
+			Src: name, Pos: f.PropsAt, End: f.PropsAt + syntax.Pos(len("props")),
+			Message: "a .store.goi file cannot declare props",
+		})
+	}
+	if len(f.Setups) > 0 {
+		diag = append(diag, syntax.Diagnostic{
+			Src: name, Pos: f.Setups[0].At, End: f.Setups[0].At + syntax.Pos(len("setup")),
+			Message: "a .store.goi file cannot declare a setup block",
+		})
+	}
+	if len(f.Imports) > 0 {
+		diag = append(diag, syntax.Diagnostic{
+			Src: name, Pos: f.Imports[0].At, End: f.Imports[0].At + syntax.Pos(len("import")),
+			Message: "a .store.goi file is global and does not import; declare its type shapes in the same file",
+		})
+	}
+	return diag
+}
+
+// loadGlobalStores reads every `*.store.goi` file under the asset container and
+// registers its store for the whole app. A store file is a declaration file: it
+// may hold type shapes and one store, but no root, props or setup.
+func (l *loader) loadGlobalStores() syntax.Diagnostics {
+	var diag syntax.Diagnostics
+	walkErr := fs.WalkDir(l.fsys, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(name, ".store.goi") {
+			return nil
+		}
+		if _, seen := l.files[name]; seen {
+			return nil
+		}
+		src, readErr := fs.ReadFile(l.fsys, name)
+		if readErr != nil {
+			diag = append(diag, syntax.Diagnostic{Src: name, Message: describe(name, readErr)})
+			return nil
+		}
+		l.sources[name] = src
+		f, pdiag := syntax.ParseStore(src, name)
+		if !pdiag.Empty() {
+			diag = append(diag, pdiag...)
+			return nil
+		}
+		l.files[name] = f
+		l.order = append(l.order, name)
+		diag = append(diag, checkStoreFile(f, name)...)
+		return nil
+	})
+	if walkErr != nil {
+		diag = append(diag, syntax.Diagnostic{Message: walkErr.Error()})
+	}
+	return diag
+}
+
 // sameShape reports whether two row-type declarations are the same shape: the
 // same fields in the same order, with the same types.
 func sameShape(a, b syntax.DataShape) bool {
@@ -143,17 +289,17 @@ func sameShape(a, b syntax.DataShape) bool {
 		return false
 	}
 	for i := range a.Fields {
-		if a.Fields[i].Name != b.Fields[i].Name || !sameBridgeType(a.Fields[i].Type, b.Fields[i].Type) {
+		if a.Fields[i].Name != b.Fields[i].Name || !sameFieldType(a.Fields[i].Type, b.Fields[i].Type) {
 			return false
 		}
 	}
 	return true
 }
 
-// sameBridgeType reports whether two bridge declarations have the same type.
+// sameFieldType reports whether two declared field types are the same.
 // Parameter names on a handler do not matter; the arity and each parameter type
 // do.
-func sameBridgeType(a, b syntax.Type) bool {
+func sameFieldType(a, b syntax.Type) bool {
 	if a.Kind != b.Kind {
 		return false
 	}
@@ -164,25 +310,25 @@ func sameBridgeType(a, b syntax.Type) bool {
 		if a.Elem == nil || b.Elem == nil {
 			return a.Elem == b.Elem
 		}
-		return sameBridgeType(*a.Elem, *b.Elem)
+		return sameFieldType(*a.Elem, *b.Elem)
 	case syntax.TypeMap:
 		if a.Name != b.Name || a.Elem == nil || b.Elem == nil {
 			return a.Name == b.Name && a.Elem == b.Elem
 		}
-		return sameBridgeType(*a.Elem, *b.Elem)
+		return sameFieldType(*a.Elem, *b.Elem)
 	case syntax.TypeFunc:
 		if len(a.Args) != len(b.Args) {
 			return false
 		}
 		for i := range a.Args {
-			if !sameBridgeType(a.Args[i].Type, b.Args[i].Type) {
+			if !sameFieldType(a.Args[i].Type, b.Args[i].Type) {
 				return false
 			}
 		}
 		if a.Result == nil || b.Result == nil {
 			return a.Result == b.Result
 		}
-		return sameBridgeType(*a.Result, *b.Result)
+		return sameFieldType(*a.Result, *b.Result)
 	}
 	return false
 }
@@ -233,6 +379,12 @@ func (l *loader) parse(name string, stack []string) (*syntax.File, syntax.Diagno
 		}
 		taken[imp.Alias] = imp.AliasAt
 		target, ok := resolve(name, imp.Path)
+		if ok && strings.HasSuffix(target, ".store.goi") {
+			return nil, syntax.Diagnostics{{
+				Pos: imp.At, End: imp.At + syntax.Pos(len("import")), Src: name,
+				Message: fmt.Sprintf("%s is a global store file and is not imported; every file already sees it", imp.Path),
+			}}
+		}
 		if !ok {
 			return nil, syntax.Diagnostics{{
 				Pos:     imp.At,
@@ -330,7 +482,7 @@ func (l *loader) instantiateFile(f *syntax.File, name string, stack []string) (*
 	// tell a fragment from an entry point; the imports are consumed and
 	// deliberately dropped.
 	return &syntax.File{
-		Src: name, Props: f.Props, Vars: f.Vars, Shapes: f.Shapes,
+		Src: name, Props: f.Props, Shapes: f.Shapes,
 		Fragment: f.Fragment, Root: root,
 	}, nil
 }
@@ -340,22 +492,30 @@ func (l *loader) instantiateFile(f *syntax.File, name string, stack []string) (*
 // in a Window. A file that is not a fragment comes back unchanged.
 //
 // A slice, a map and a handler have no zero literal, so a preview stands them in
-// with a bridge variable of the same type. Nothing is registered at runtime, so
-// clicking a previewed button reports "no handler" instead of panicking.
+// with one synthetic global store of the same type. Nothing is registered at
+// runtime, so clicking a previewed button reports "no handler" instead of
+// panicking.
 func Preview(f *syntax.File) (*syntax.File, syntax.Diagnostics) {
 	if f == nil || f.Root == nil || len(f.Props) == 0 {
 		return f, nil
 	}
 	props := propValues(f, nil)
 	out := *f
+	// Pick a store name the design cannot have used.
+	name := "GoiPreview"
+	for out.Store(name) != nil {
+		name += "_"
+	}
+	var fields []syntax.Field
 	for _, pr := range f.Props {
 		if pr.Type.Kind == syntax.TypeScalar {
 			continue
 		}
-		props[pr.Name] = &syntax.Ref{ID: "bridge", Prop: pr.Name}
-		if out.Var(pr.Name) == nil {
-			out.Vars = append(out.Vars, syntax.Field(pr))
-		}
+		props[pr.Name] = &syntax.Ref{ID: "store", Prop: name, Path: []string{pr.Name}}
+		fields = append(fields, syntax.Field(pr))
+	}
+	if len(fields) > 0 {
+		out.Stores = append(out.Stores, syntax.DataStore{Name: name, Fields: fields, Global: true})
 	}
 	root := copyElement(f.Root)
 	if diag := substitute(root, props, f.Src, &out, f.Src, ""); !diag.Empty() {
@@ -372,7 +532,7 @@ func Preview(f *syntax.File) (*syntax.File, syntax.Diagnostics) {
 }
 
 // checkHandlerProps compares a handler prop with the function the instance
-// passes. A bridge handler or a setup function must have the exact signature the
+// passes. A store handler or a setup function must have the exact signature the
 // fragment declared; the checker after expansion only sees the calls, so a
 // mismatched return type could otherwise slip through.
 func checkHandlerProps(f *syntax.File, passed map[string]syntax.Value, caller *syntax.File, call *syntax.Element) syntax.Diagnostics {
@@ -398,21 +558,25 @@ func checkHandlerProps(f *syntax.File, passed map[string]syntax.Value, caller *s
 		var label string
 		switch v := val.(type) {
 		case *syntax.Ref:
-			if v.ID != "bridge" && v.ID != "data" {
+			if v.ID != "store" || len(v.Path) != 1 {
 				diag = append(diag, propDiagnostic(f, call, val, pr,
 					fmt.Sprintf("props.%s needs a handler with %s, got %s", pr.Name, pr.Type.String(), v.Text())))
 				continue
 			}
-			dv := caller.Var(v.Prop)
-			if dv == nil {
+			st := caller.Store(v.Prop)
+			if st == nil {
 				diag = append(diag, propDiagnostic(f, call, val, pr,
-					fmt.Sprintf("props.%s needs a handler with %s, but bridge has no %q", pr.Name, pr.Type.String(), v.Prop)))
+					fmt.Sprintf("props.%s needs a handler with %s, but store %q is not visible here", pr.Name, pr.Type.String(), v.Prop)))
 				continue
 			}
-			label = v.Prop
-			if dv.Type.Kind == syntax.TypeFunc {
-				actual = &dv.Type
+			field := st.Field(v.Path[0])
+			if field == nil || field.Type.Kind != syntax.TypeFunc {
+				diag = append(diag, propDiagnostic(f, call, val, pr,
+					fmt.Sprintf("props.%s needs a handler with %s, but store %s has no handler %q", pr.Name, pr.Type.String(), v.Prop, v.Path[0])))
+				continue
 			}
+			label = v.Prop + "." + field.Name
+			actual = &field.Type
 		case *syntax.Ident:
 			label = v.Val
 			actual = funcs[v.Val]
@@ -951,16 +1115,17 @@ func walkMembers(members []syntax.Member, props map[string]syntax.Value, from st
 }
 
 // walkValue turns `props.device.Name` into the caller's value followed by the
-// same fields: a bridge reference keeps its own path, and a setup value becomes
+// same fields: a store reference keeps its own path, and a setup value becomes
 // a reference to the name the caller wrote.
-func walkValue(got syntax.Value, x *syntax.Ref, src, from string, diag syntax.Diagnostics) (syntax.Value, bool, syntax.Diagnostics) {
+func walkValue(got syntax.Value, x *syntax.Ref, src, from, callerSrc string, diag syntax.Diagnostics) (syntax.Value, bool, syntax.Diagnostics) {
 	switch g := got.(type) {
 	case *syntax.Ref:
 		out := copyValue(g).(*syntax.Ref)
 		out.Path = append(out.Path, x.Path...)
+		out.Src = callerSrc
 		return out, true, diag
 	case *syntax.Ident:
-		ref := &syntax.Ref{At: g.At, ID: g.Val, Prop: x.Path[0], Path: append([]string(nil), x.Path[1:]...)}
+		ref := &syntax.Ref{At: g.At, ID: g.Val, Prop: x.Path[0], Path: append([]string(nil), x.Path[1:]...), Src: callerSrc}
 		return ref, true, diag
 	}
 	diag = append(diag, syntax.Diagnostic{
@@ -1003,9 +1168,13 @@ func substValue(v syntax.Value, props map[string]syntax.Value, src, from, caller
 		// Copy: the value belongs to the caller (or to the fragment's default),
 		// and the expansion rewrites ids and references in place.
 		if len(x.Path) > 0 {
-			return walkValue(got, x, src, from, diag)
+			return walkValue(got, x, src, from, callerSrc, diag)
 		}
-		return copyValue(got), true, diag
+		out := copyValue(got)
+		if r, ok := out.(*syntax.Ref); ok && r.Src == "" {
+			r.Src = callerSrc
+		}
+		return out, true, diag
 	case *syntax.Call:
 		callee := x.Callee
 		changed := false
@@ -1025,15 +1194,16 @@ func substValue(v syntax.Value, props map[string]syntax.Value, src, from, caller
 			}
 			switch g := got.(type) {
 			case *syntax.Ref:
-				if g.ID != "bridge" && g.ID != "data" {
+				if g.ID != "store" || len(g.Path) != 1 {
 					diag = append(diag, syntax.Diagnostic{
 						Pos:     x.At,
 						End:     x.At + syntax.Pos(len("props.")+len(callee.Prop)),
 						Src:     src,
-						Message: fmt.Sprintf("props.%s is a handler; the instance must pass bridge.onSomething or a setup function", callee.Prop),
+						Message: fmt.Sprintf("props.%s is a handler; the instance must pass store.Name.handler or a setup function", callee.Prop),
 					})
 					return x, false, diag
 				}
+				g.Src = callerSrc
 				callee = g
 				changed = true
 			case *syntax.Ident:
@@ -1046,7 +1216,7 @@ func substValue(v syntax.Value, props map[string]syntax.Value, src, from, caller
 					Pos:     x.At,
 					End:     x.At + syntax.Pos(len("props.")+len(callee.Prop)),
 					Src:     src,
-					Message: fmt.Sprintf("props.%s is a handler; the instance must pass bridge.onSomething or a setup function", callee.Prop),
+					Message: fmt.Sprintf("props.%s is a handler; the instance must pass store.Name.handler or a setup function", callee.Prop),
 				})
 				return x, false, diag
 			}
@@ -1220,7 +1390,7 @@ func copyValue(v syntax.Value) syntax.Value {
 	case *syntax.String:
 		return &syntax.String{At: x.At, Val: x.Val}
 	case *syntax.Ref:
-		return &syntax.Ref{At: x.At, ID: x.ID, Prop: x.Prop, Path: append([]string(nil), x.Path...), Alpha: x.Alpha, HasAlpha: x.HasAlpha}
+		return &syntax.Ref{At: x.At, ID: x.ID, Prop: x.Prop, Path: append([]string(nil), x.Path...), Src: x.Src, Alpha: x.Alpha, HasAlpha: x.HasAlpha}
 	case *syntax.Map:
 		out := &syntax.Map{At: x.At, Entries: make([]syntax.MapEntry, len(x.Entries))}
 		for i, entry := range x.Entries {
@@ -1243,7 +1413,7 @@ func copyValue(v syntax.Value) syntax.Value {
 		}
 		var callee *syntax.Ref
 		if x.Callee != nil {
-			callee = &syntax.Ref{At: x.Callee.At, ID: x.Callee.ID, Prop: x.Callee.Prop, Path: append([]string(nil), x.Callee.Path...), Alpha: x.Callee.Alpha, HasAlpha: x.Callee.HasAlpha}
+			callee = &syntax.Ref{At: x.Callee.At, ID: x.Callee.ID, Prop: x.Callee.Prop, Path: append([]string(nil), x.Callee.Path...), Src: x.Callee.Src, Alpha: x.Callee.Alpha, HasAlpha: x.Callee.HasAlpha}
 		}
 		return &syntax.Call{At: x.At, Callee: callee, Name: x.Name, Args: args, CallerSrc: x.CallerSrc, CallerScope: x.CallerScope}
 	}

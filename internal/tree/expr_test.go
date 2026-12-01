@@ -300,26 +300,26 @@ func TestExpressionPassAllocationBudget(t *testing.T) {
 // TestModuloExpression drives `i % 2 == 0` from a bridge value: the remainder
 // changes the condition without rebuilding the tree.
 func TestModuloExpression(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { n float64 }
+	tr, diag := BuildSource([]byte(`store Test { n float64 }
 Window {
 		Column {
-			Rectangle { id: even visible: bridge.n % 2 == 0 width: 10 height: 10 }
+			Rectangle { id: even visible: store.Test.n % 2 == 0 width: 10 height: 10 }
 		}
 	}`), nil)
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	tr.SetData("n", 4.0)
+	tr.SetStoreData("Test", "n", 4.0)
 	tr.ApplyExpressions()
 	if !tr.ids["even"].Base().Visible() {
 		t.Fatal("4 is even but the rectangle is hidden")
 	}
-	tr.SetData("n", 5.0)
+	tr.SetStoreData("Test", "n", 5.0)
 	tr.ApplyExpressions()
 	if tr.ids["even"].Base().Visible() {
 		t.Fatal("5 is odd but the rectangle is visible")
 	}
-	tr.SetData("n", 0.0)
+	tr.SetStoreData("Test", "n", 0.0)
 	tr.ApplyExpressions()
 	if !tr.ids["even"].Base().Visible() {
 		t.Fatal("0 is even but the rectangle is hidden")

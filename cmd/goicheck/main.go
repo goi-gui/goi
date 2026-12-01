@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/goi-gui/goi/internal/asset"
 	"github.com/goi-gui/goi/internal/layout"
@@ -85,6 +86,21 @@ func main() {
 		// goi://ui/Foo.goi, so that directory is the container. A loose file
 		// outside one resolves imports next to itself.
 		dir, name := container(file)
+		if strings.HasSuffix(name, ".store.goi") {
+			b, diag := asset.LoadStore(os.DirFS(dir), name)
+			if !diag.Empty() {
+				fmt.Fprintln(os.Stderr, diag.FormatFiles(name, b.Sources[name], b.Sources))
+				fail = true
+				continue
+			}
+			if _, diag := schema.ValidateStore(b.File); !diag.Empty() {
+				fmt.Fprintln(os.Stderr, diag.FormatFiles(name, b.Sources[name], b.Sources))
+				fail = true
+				continue
+			}
+			fmt.Printf("%s: ok (store, %d files)\n", file, len(b.Files))
+			continue
+		}
 		b, diag := asset.Load(os.DirFS(dir), name)
 		if !diag.Empty() {
 			fmt.Fprintln(os.Stderr, diag.FormatFiles(name, b.Sources[name], b.Sources))
@@ -121,7 +137,7 @@ func main() {
 				Members: []syntax.Member{body.Root}}
 			b.File = &preview
 		}
-		setups, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+		setups, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", file, err)
 			fail = true

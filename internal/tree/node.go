@@ -31,7 +31,7 @@ type Hooks struct {
 	// Marked is called when a node becomes dirty, with the strongest kind.
 	Marked func(DirtyKind)
 	// Error receives a problem that only shows up while running, such as a
-	// bridge handler that was never registered. The frame keeps going.
+	// store handler that was never registered. The frame keeps going.
 	Error func(error)
 	// Media runs one playback method a design called on an Audio or Video by id.
 	// The players live in the ui layer, so the tree forwards the request and
@@ -50,7 +50,7 @@ type Hooks struct {
 	// values.
 	Data map[string]any
 	// Warn receives a recoverable problem, such as a carried data value whose
-	// type no longer matches its bridge declaration.
+	// type no longer matches its store field.
 	Warn func(string)
 	// Setup returns the interpreted scope of one design file and fragment
 	// instance, or nil when it declares no setup block.

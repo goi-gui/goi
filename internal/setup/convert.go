@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-// bridgeDataValue turns a Go value into rows the interpreted converters read:
+// storeDataValue turns a Go value into rows the interpreted converters read:
 // a struct becomes a map of its design fields, a slice becomes []any and a
 // string-keyed map keeps its keys. Scalars pass through. The generated code for
 // a bridge declaration then builds the typed value it declared.
-func bridgeDataValue(v any) any {
+func storeDataValue(v any) any {
 	if v == nil {
 		return nil
 	}
@@ -37,7 +37,7 @@ func bridgeDataValue(v any) any {
 				continue
 			}
 			if name := bridgeFieldName(f); name != "" {
-				m[name] = bridgeDataValue(rv.Field(i).Interface())
+				m[name] = storeDataValue(rv.Field(i).Interface())
 			}
 		}
 		return m
@@ -47,7 +47,7 @@ func bridgeDataValue(v any) any {
 		}
 		out := make([]any, rv.Len())
 		for i := range out {
-			out[i] = bridgeDataValue(rv.Index(i).Interface())
+			out[i] = storeDataValue(rv.Index(i).Interface())
 		}
 		return out
 	case reflect.Map:
@@ -57,7 +57,7 @@ func bridgeDataValue(v any) any {
 		m := make(map[string]any, rv.Len())
 		iter := rv.MapRange()
 		for iter.Next() {
-			m[iter.Key().String()] = bridgeDataValue(iter.Value().Interface())
+			m[iter.Key().String()] = storeDataValue(iter.Value().Interface())
 		}
 		return m
 	}

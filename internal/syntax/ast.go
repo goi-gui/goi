@@ -18,7 +18,7 @@ type Pos int
 func (p Pos) Pos() Pos { return p }
 
 // File is a parsed .goi file. Exactly one root element, after an optional
-// preamble of `import`, `props`, `bridge` and `type` declarations.
+// preamble of `import`, `props`, `store` and `type` declarations.
 type File struct {
 	// Src is the path the file was read from, for diagnostics. Empty for a file
 	// parsed from memory.
@@ -28,9 +28,10 @@ type File struct {
 	// Props declares the values a fragment expects from its instance. A file
 	// with props is a fragment: its root may be any element, not just Window.
 	Props []Prop
-	// Vars is the `bridge { ... }` block: the app's variables, which Go sets and
-	// a design reads in conditions, values and for loops.
-	Vars []DataVar
+	// Stores is the app's named stores. A file declares at most one; the asset
+	// loader merges the stores of every file it reads plus the global
+	// `*.store.goi` files into the tree it builds.
+	Stores []DataStore
 	// Setups holds the `setup { ... }` blocks, one per file. Code is the Go
 	// source between the braces, kept verbatim for the interpreter.
 	Setups []Setup
@@ -43,9 +44,9 @@ type File struct {
 	// Comments lists every comment in source order. The parser keeps them only
 	// for the formatter; nothing downstream reads them.
 	Comments []Comment
-	// PropsAt and BridgeAt are the positions of the `props` and `bridge`
+	// PropsAt and StoreAt are the positions of the `props` and `store`
 	// keywords, so a comment before the block stays outside it.
-	PropsAt, BridgeAt Pos
+	PropsAt, StoreAt Pos
 }
 
 // Comment is one `// …` or `/* … */` with its span in the source.
@@ -124,7 +125,7 @@ type Type struct {
 	// Elem is the slice element type or the map value type.
 	Elem *Type
 	// Args are a func's parameters, and Result is its single return type, if
-	// any. A bridge handler may return a value that setup code reads.
+	// any. A store handler may return a value that setup code reads.
 	Args   []Field
 	Result *Type
 	// Variadic marks a func parameter written `...T`; the type itself is T.
@@ -183,7 +184,7 @@ func (t *Type) String() string {
 	return t.Name
 }
 
-// Field is one declaration: a bridge variable, a props entry, a shape field or
+// Field is one declaration: a store field, a props entry, a shape field or
 // a handler parameter. The four are aliases of this type, so one parser, one
 // validator and one completion path serve all of them.
 type Field struct {
@@ -194,14 +195,24 @@ type Field struct {
 	At Pos
 }
 
-// DataVar is one variable in `bridge { title string }`.
-type DataVar = Field
-
 // DataField is one field of a shape, or a handler parameter.
 type DataField = Field
 
 // Prop is one entry of a fragment's `props { title string }` block.
 type Prop = Field
+
+// DataStore is `store Auth { username string }`, the values and handlers one
+// named store exposes. Src is the file that declared it, and Global marks a
+// `*.store.goi` store every file may read.
+type DataStore struct {
+	Name   string
+	NameAt Pos
+	Fields []Field
+	// At is the opening brace, Close the closing one.
+	At, Close Pos
+	Src       string
+	Global    bool
+}
 
 // DataShape is `type ticket struct { title string }`, the row type a for loop walks.
 type DataShape struct {
@@ -225,14 +236,40 @@ func (f *File) Shape(name string) *DataShape {
 	return nil
 }
 
-// Var returns the named variable, or nil.
-func (f *File) Var(name string) *DataVar {
+// Store returns the named store, or nil.
+func (f *File) Store(name string) *DataStore {
 	if f == nil {
 		return nil
 	}
-	for i := range f.Vars {
-		if f.Vars[i].Name == name {
-			return &f.Vars[i]
+	for i := range f.Stores {
+		if f.Stores[i].Name == name {
+			return &f.Stores[i]
+		}
+	}
+	return nil
+}
+
+// StoreFor returns the store a file may read: the named global store, or the
+// local store declared in src. A local store from another file is not visible.
+func (f *File) StoreFor(name, src string) *DataStore {
+	st := f.Store(name)
+	if st == nil {
+		return nil
+	}
+	if st.Global || st.Src == src {
+		return st
+	}
+	return nil
+}
+
+// Field returns the named field of the store, or nil.
+func (s *DataStore) Field(name string) *Field {
+	if s == nil {
+		return nil
+	}
+	for i := range s.Fields {
+		if s.Fields[i].Name == name {
+			return &s.Fields[i]
 		}
 	}
 	return nil
@@ -631,7 +668,7 @@ const (
 	// ModifierResponsive is `responsive { base: 8, md: 16 }`: the value follows
 	// the window width.
 	ModifierResponsive ModifierKind = iota
-	// ModifierConditional is `conditional { bridge.narrow: 10 }`: the first
+	// ModifierConditional is `conditional { store.Auth.narrow: 10 }`: the first
 	// true condition picks the value.
 	ModifierConditional
 	// ModifierState is `state { hover: #ff0000 }`: the value follows the
@@ -681,14 +718,18 @@ type Percent struct {
 }
 
 // Ref is `id.property`, a read of another element's property. Path carries the
-// fields a shape value is walked through, so `bridge.device.Name` keeps reading
-// the shape row the bridge holds.
+// fields a shape value is walked through, so `store.Auth.device.Name` keeps reading
+// the shape row the store holds.
 type Ref struct {
 	At   Pos
 	ID   string
 	Prop string
 	// Path is every field after Prop, in the order written.
 	Path []string
+	// Src is the file the reference was written in. The loader sets it on a
+	// value substituted for a fragment's prop, so a store local to the caller
+	// stays visible where the instance wrote it.
+	Src string
 	// Alpha is a colour reference's `/ 0-100` opacity, and HasAlpha tells 0
 	// apart from "no suffix". Only theme and customColor references use it.
 	Alpha    float64
@@ -696,7 +737,7 @@ type Ref struct {
 }
 
 // Index is `map[key]` or `list[i]`, a read of one entry of a value the design
-// already names. The map is a string-keyed one, as a bridge map is.
+// already names. The map is a string-keyed one, as a store map is.
 type Index struct {
 	At   Pos
 	Base Value
@@ -723,14 +764,14 @@ func (*SlotRef) Kind() ValueKind { return SlotRefKind }
 // Pos implements Value.
 func (s *SlotRef) Pos() Pos { return s.At }
 
-// Call is a function call: `bridge.onOpen(post.id)` as the whole value of an
+// Call is a function call: `store.Auth.onOpen(post.id)` as the whole value of an
 // event property, or a builtin such as `formatf("%d items", count)` in a value.
 // A handler call's arguments are evaluated when the event fires.
 type Call struct {
 	At     Pos
 	Callee *Ref
 	// Name is the bare function name for a builtin call (`formatf`), and empty
-	// when Callee names a bridge handler.
+	// when Callee names a store handler.
 	Name string
 	Args []Value
 	// CallerSrc and CallerScope mark a call substituted for a fragment's
@@ -845,7 +886,7 @@ func (m *Map) Pos() Pos     { return m.At }
 func (p *Percent) Pos() Pos { return p.At }
 func (r *Ref) Pos() Pos     { return r.At }
 
-// Text is the reference as written: `bridge.selectedDevice.Name`.
+// Text is the reference as written: `store.Auth.selectedDevice.Name`.
 func (r *Ref) Text() string {
 	out := r.ID + "." + r.Prop
 	for _, f := range r.Path {

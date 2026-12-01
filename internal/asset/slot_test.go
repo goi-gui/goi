@@ -148,8 +148,16 @@ Column {
 		t.Fatalf("the preview is not valid: %v", diag)
 	}
 	for _, name := range []string{"Rows", "Labels", "OnStep"} {
-		if p.Var(name) == nil {
-			t.Fatalf("the preview has no stand-in bridge variable %q", name)
+		found := false
+		for _, st := range p.Stores {
+			for _, f := range st.Fields {
+				if f.Name == name {
+					found = true
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("the preview has no stand-in store field %q", name)
 		}
 	}
 }

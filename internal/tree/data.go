@@ -49,9 +49,9 @@ type eachBlock struct {
 	// with `_` or did not write them.
 	key, val string
 	// rng is the value the loop walks, evaluated on every fill so it follows a
-	// bridge write.
+	// store write.
 	rng syntax.Value
-	// listName is the bridge variable a loop walks, when it walks one, so
+	// listName is the store field a loop walks, when it walks one, so
 	// OnEach can hook the rows it builds.
 	listName string
 	src      string
@@ -89,7 +89,7 @@ func (t *Tree) DataValues() map[string]any {
 }
 
 // DataVersion increments on every SetData, so a setup scope can refresh only
-// when the bridge values actually changed.
+// when the store values actually changed.
 func (t *Tree) DataVersion() uint64 {
 	if t == nil {
 		return 0
@@ -97,16 +97,27 @@ func (t *Tree) DataVersion() uint64 {
 	return t.dataVersion
 }
 
-// SetData stores a value for `data.name` and rebuilds the blocks that walk it.
-// A design reads it through `data.name`, a condition or an expression, so a set
-// reaches the screen on the next frame.
+// SetStoreValue writes a qualified "Store.field" key, which is how setup code
+// flushes the store fields it assigned.
+func (t *Tree) SetStoreValue(key string, v any) {
+	store, field, ok := strings.Cut(key, ".")
+	if !ok {
+		return
+	}
+	t.SetStoreData(store, field, v)
+}
+
+// SetStoreData stores a value for `store.Name.field` and rebuilds the blocks
+// that walk it. A design reads it through the store reference, a condition or
+// an expression, so a set reaches the screen on the next frame.
 //
-// The value of a list variable is any slice; its elements may be structs (fields
+// The value of a list field is any slice; its elements may be structs (fields
 // are matched by `json` tag, then by name, ignoring case) or map[string]any.
-func (t *Tree) SetData(name string, v any) {
+func (t *Tree) SetStoreData(store, field string, v any) {
 	if t == nil {
 		return
 	}
+	name := store + "." + field
 	if t.vars == nil {
 		t.vars = map[string]any{}
 	}
@@ -123,14 +134,14 @@ func (t *Tree) SetData(name string, v any) {
 	}
 }
 
-// walks reports whether the loop's range expression reads the bridge variable
-// name, so setting that variable rebuilds this loop. It looks inside a call, so
-// `range len(bridge.rows)` follows the list it counts.
+// walks reports whether the loop's range expression reads the store field key,
+// so setting that field rebuilds this loop. It looks inside a call, so
+// `range len(store.Auth.rows)` follows the list it counts.
 func (eb *eachBlock) walks(name string) bool {
-	return eb.src == name || mentions(eb.rng, name)
+	return mentions(eb.rng, name)
 }
 
-// refers reports whether a SetData of name changes which rows this loop builds.
+// refers reports whether a store write to name changes which rows this loop builds.
 // The range is the obvious case. A continue or break also depends on the
 // conditions around it, so only those conditions count: an ordinary expression
 // in the body can update in place and keep its transition running.
@@ -216,12 +227,12 @@ func hasControl(members []syntax.Member) bool {
 	return false
 }
 
-// mentions reports whether v reads the bridge or data variable name, however
+// mentions reports whether v reads the qualified store field key, however
 // deeply the reference is nested.
 func mentions(v syntax.Value, name string) bool {
 	switch x := v.(type) {
 	case *syntax.Ref:
-		return (x.ID == "bridge" || x.ID == "data") && x.Prop == name
+		return x.ID == "store" && len(x.Path) > 0 && x.Prop+"."+x.Path[0] == name
 	case *syntax.Index:
 		return mentions(x.Base, name) || mentions(x.Key, name)
 	case *syntax.Call:
@@ -258,13 +269,13 @@ func mentions(v syntax.Value, name string) bool {
 	return false
 }
 
-// Data returns the current value of a data variable.
+// Data returns the current value of a qualified store field.
 func (t *Tree) Data(name string) (any, bool) {
 	v, ok := t.vars[name]
 	return v, ok
 }
 
-// OnEach registers fn for every row built from `data.name`. The first element of
+// OnEach registers fn for every row built from a qualified store field key.
 // the row arm is passed along with the item, so an app can attach a handler to
 // the row it just made; the hook runs again for each rebuilt row.
 func (t *Tree) OnEach(data string, fn func(Node, any)) {
@@ -278,7 +289,7 @@ func (t *Tree) OnEach(data string, fn func(Node, any)) {
 	// Rows that already exist are hooked now, so registering after the first
 	// fill still works.
 	for _, eb := range append([]*eachBlock(nil), t.eachs...) {
-		if eb.src == data && t.live(eb.parent) {
+		if eb.listName == data && t.live(eb.parent) {
 			t.fillEach(eb)
 		}
 	}
@@ -309,8 +320,8 @@ func (t *Tree) buildFor(blk *syntax.Block, parent *NodeBase, hooks *Hooks) error
 	if len(blk.Branches) > 0 {
 		eb.arm = blk.Branches[0].Members
 	}
-	if ref, ok := blk.Range.(*syntax.Ref); ok && (ref.ID == "bridge" || ref.ID == "data") {
-		eb.listName = ref.Prop
+	if ref, ok := blk.Range.(*syntax.Ref); ok && ref.ID == "store" && len(ref.Path) > 0 {
+		eb.listName = ref.Prop + "." + strings.Join(ref.Path, ".")
 	}
 	t.eachs = append(t.eachs, eb)
 	t.fillEach(eb)
@@ -422,9 +433,16 @@ func (t *Tree) rangeValue(eb *eachBlock) (any, bool) {
 	}
 	if ref, ok := eb.rng.(*syntax.Ref); ok {
 		switch ref.ID {
-		case "bridge", "data":
-			if v, ok := t.vars[ref.Prop]; ok {
-				return rawPath(v, ref.Path)
+		case "store":
+			src := ref.Src
+			if src == "" {
+				src = eb.src
+			}
+			if len(ref.Path) == 0 || t.storeFor(ref.Prop, src) == nil {
+				return nil, false
+			}
+			if v, ok := t.vars[ref.Prop+"."+ref.Path[0]]; ok {
+				return rawPath(v, ref.Path[1:])
 			}
 			return nil, false
 		case "props":
@@ -773,7 +791,7 @@ func dataValue(item any, field string) (any, bool) {
 		if !ok {
 			return nil, false
 		}
-		return normalizeData(v)
+		return normalizeField(v)
 	}
 	rv := reflect.ValueOf(item)
 	for rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
@@ -791,7 +809,7 @@ func dataValue(item any, field string) (any, bool) {
 				continue
 			}
 			if fieldMatches(dataFieldName(f), field) {
-				return normalizeData(rv.Field(i).Interface())
+				return normalizeField(rv.Field(i).Interface())
 			}
 		}
 	case reflect.Map:
@@ -802,7 +820,7 @@ func dataValue(item any, field string) (any, bool) {
 		if !ok {
 			return nil, false
 		}
-		return normalizeData(got)
+		return normalizeField(got)
 	}
 	return nil, false
 }
@@ -954,6 +972,19 @@ func scopeValue(sc *scope, name, field string) (any, bool) {
 // normalizeData turns a data variable into the type the expression engine uses.
 // A list becomes a list value, so a list property can read it (a coordinate
 // list from an API); the loop path does not use this, it walks the raw slice.
+// normalizeField keeps a list or a map raw, because a loop has to walk it and
+// a shape row inside it is not an expression value on its own. Scalars go
+// through normalizeData.
+func normalizeField(v any) (any, bool) {
+	if _, ok := sliceItems(v); ok {
+		return v, true
+	}
+	if _, ok := mapItems(v); ok {
+		return v, true
+	}
+	return normalizeData(v)
+}
+
 func normalizeData(v any) (any, bool) {
 	if items, isList := sliceItems(v); isList {
 		out := make([]any, len(items))
@@ -971,7 +1002,7 @@ func normalizeData(v any) (any, bool) {
 	return normalize(v)
 }
 
-// valueFits reports whether v can feed a bridge variable declared as t. The
+// valueFits reports whether v can feed a store field declared as t. The
 // design type is a declaration rather than a Go type identity, so the check
 // uses the value's Go kind and recurses into a list's element type.
 func valueFits(v any, t syntax.Type) bool {
@@ -1058,7 +1089,7 @@ func isNumericName(name string) bool {
 }
 
 // RefreshLoops rebuilds every range block after handlers are registered. A
-// range over a bridge handler cannot be evaluated while the tree is built,
+// range over a store handler cannot be evaluated while the tree is built,
 // because Bind runs after it; the first refresh fills those loops with the
 // values the handlers return.
 func (t *Tree) RefreshLoops() {
@@ -1077,13 +1108,13 @@ func (t *Tree) RefreshLoops() {
 	}
 }
 
-// callsHandler reports whether a range names a bridge handler call, which is
-// the only kind of range that has to wait for Bind. A range over bridge data or
-// a setup value was already filled while the tree was built.
+// callsHandler reports whether a range names a store handler call, which is the
+// only kind of range that has to wait for Bind. A range over store data or a
+// setup value was already filled while the tree was built.
 func callsHandler(v syntax.Value) bool {
 	switch x := v.(type) {
 	case *syntax.Call:
-		if x.Callee != nil && (x.Callee.ID == "bridge" || x.Callee.ID == "data") {
+		if x.Callee != nil && x.Callee.ID == "store" {
 			return true
 		}
 		for _, a := range x.Args {

@@ -48,18 +48,18 @@ func TestRoleColorsFollowTheScheme(t *testing.T) {
 // change, and an empty arm must clear the colour rather than leave the other
 // arm's role behind.
 func TestExpressionColorRole(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { i float64 }
+	tr, diag := BuildSource([]byte(`store Test { i float64 }
 Window {
 	Column {
-		Rectangle { id: first  background: bridge.i == 0 ? theme.primary : "" }
-		Rectangle { id: second background: bridge.i == 1 ? theme.primary : "" }
+		Rectangle { id: first  background: store.Test.i == 0 ? theme.primary : "" }
+		Rectangle { id: second background: store.Test.i == 1 ? theme.primary : "" }
 		Rectangle { id: picked background: app.dark ? theme.primary : customColor.brand }
 	}
 }`), nil)
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	tr.SetData("i", 1)
+	tr.SetStoreData("Test", "i", 1)
 	light := m3.Light().Colors
 	tr.ApplyExpressions()
 	lookup := func(name string) (uint32, bool) {
@@ -101,17 +101,17 @@ Window {
 // expression can produce: a quoted gradient must paint a gradient rather than be
 // mistaken for a role name, and a CSS keyword must paint its colour.
 func TestExpressionGradientAndKeyword(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge { on bool }
+	tr, diag := BuildSource([]byte(`store Test { on bool }
 Window {
 	Column {
-		Rectangle { id: grad background: bridge.on ? "linear-gradient(90deg, #ff0000, #0000ff)" : "" }
-		Rectangle { id: kw   background: bridge.on ? "tomato" : "" }
+		Rectangle { id: grad background: store.Test.on ? "linear-gradient(90deg, #ff0000, #0000ff)" : "" }
+		Rectangle { id: kw   background: store.Test.on ? "tomato" : "" }
 	}
 }`), nil)
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	tr.SetData("on", true)
+	tr.SetStoreData("Test", "on", true)
 	tr.ApplyExpressions()
 
 	grad := tr.ids["grad"].Base()
@@ -124,7 +124,7 @@ Window {
 	if got := tr.ids["kw"].Base().Background(); got != 0xFF6347FF {
 		t.Fatalf("keyword = %08x, want tomato", got)
 	}
-	tr.SetData("on", false)
+	tr.SetStoreData("Test", "on", false)
 	tr.ApplyExpressions()
 	if g := tr.ids["grad"].Base().Gradient("background"); g != nil {
 		t.Fatal("the cleared arm kept its gradient")

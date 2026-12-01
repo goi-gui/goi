@@ -156,10 +156,10 @@ func TestIfBlockTogglesItsArm(t *testing.T) {
 // A switch shows the first arm holding a value equal to its subject, and falls
 // back to default when none does.
 func TestSwitchPicksItsArm(t *testing.T) {
-	src := `bridge { job string }
+	src := `store Test { job string }
 Window {
 	Column {
-		switch bridge.job {
+		switch store.Test.job {
 		case "swe", "eee", "fe":
 			Text { id: eng text: "engineer" }
 		case "teacher":
@@ -201,7 +201,7 @@ Window {
 		"teacher": "teach",
 		"doctor":  "other",
 	} {
-		tr.SetData("job", job)
+		tr.SetStoreData("Test", "job", job)
 		if got := shown(); got != want {
 			t.Fatalf("%q showed %q, want %q", job, got, want)
 		}

@@ -39,7 +39,7 @@ func isExpression(v syntax.Value) bool {
 		// `nil` clears an inherited property through the same write path.
 		return true
 	case *syntax.Call:
-		// A builtin, setup call, bridge handler or props handler returns a
+		// A builtin, setup call, store handler or props handler returns a
 		// value; an event call is bound separately and never reaches here.
 		return true
 	case *syntax.List:
@@ -275,7 +275,7 @@ func (b *NodeBase) writeNumber(name string, f float64) {
 // exprLiteral turns a resolved value back into the literal the property writer
 // reads: a number, a string, a bool, a colour, a colour role, or a list of them.
 func exprLiteral(v any) (syntax.Value, bool) {
-	// A bridge slice or a fixed coordinate array is a list value for a list
+	// A store list or a fixed coordinate array is a list value for a list
 	// property, which is how a design walks API coordinates into a Geom.
 	if items, ok := sliceItems(v); ok {
 		out := make([]syntax.Value, len(items))
@@ -776,7 +776,7 @@ func (c *evalCtx) eval(v syntax.Value, percent float64) (any, bool) {
 				}
 				return v, true
 			}
-			if x.Callee.ID == "bridge" || x.Callee.ID == "data" {
+			if x.Callee.ID == "store" && len(x.Callee.Path) == 1 {
 				args := make([]any, len(x.Args))
 				for i, a := range x.Args {
 					v, ok := c.eval(a, percent)
@@ -785,9 +785,9 @@ func (c *evalCtx) eval(v syntax.Value, percent float64) (any, bool) {
 					}
 					args[i] = v
 				}
-				v, err := c.tree.CallBridge(x.Callee.Prop, args)
+				v, err := c.tree.CallStoreHandler(x.Callee.Prop+"."+x.Callee.Path[0], args)
 				if err != nil {
-					c.tree.bridgeErr(err)
+					c.tree.storeErr(err)
 					return nil, false
 				}
 				if n, ok := normalizeData(v); ok {
@@ -802,7 +802,7 @@ func (c *evalCtx) eval(v syntax.Value, percent float64) (any, bool) {
 		}
 		return c.evalBuiltin(x, percent)
 	case *syntax.List:
-		// Each item is an ordinary value, so a list can mix a bridge variable
+		// Each item is an ordinary value, so a list can mix a store field
 		// with a literal and a colour role.
 		out := make([]any, len(x.Items))
 		for i, it := range x.Items {
@@ -1060,7 +1060,7 @@ func (c *evalCtx) evalTranslate(call *syntax.Call, percent float64) (any, bool) 
 }
 
 // evalLenCall is len and cap. A design list is not a value anywhere else, so the
-// argument is read raw: a bridge variable, a props value or a loop variable.
+// argument is read raw: a store field, a props value or a loop variable.
 func (c *evalCtx) evalLenCall(call *syntax.Call) (any, bool) {
 	if len(call.Args) != 1 {
 		return nil, false
@@ -1142,11 +1142,19 @@ func (c *evalCtx) rawValue(v syntax.Value) (any, bool) {
 		return c.eval(v, 0)
 	}
 	switch ref.ID {
-	case "bridge", "data":
-		if c.tree != nil {
-			if got, ok := c.tree.vars[ref.Prop]; ok {
-				return rawPath(got, ref.Path)
-			}
+	case "store":
+		if c.tree == nil || len(ref.Path) == 0 {
+			return nil, false
+		}
+		src := ref.Src
+		if src == "" {
+			src = c.src
+		}
+		if c.tree.storeFor(ref.Prop, src) == nil {
+			return nil, false
+		}
+		if got, ok := c.tree.vars[ref.Prop+"."+ref.Path[0]]; ok {
+			return rawPath(got, ref.Path[1:])
 		}
 		return nil, false
 	case "props":
@@ -1370,14 +1378,28 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 			return dataPath(v, r.Path)
 		}
 	}
-	if r.ID == "data" || r.ID == "bridge" {
-		if v, ok := c.tree.vars[r.Prop]; ok {
-			if len(r.Path) > 0 {
-				return dataPath(v, r.Path)
-			}
-			return normalizeData(v)
+	if r.ID == "store" {
+		src := r.Src
+		if src == "" {
+			src = c.src
 		}
-		return nil, false
+		if len(r.Path) == 0 || c.tree.storeFor(r.Prop, src) == nil {
+			return nil, false
+		}
+		v, ok := c.tree.vars[r.Prop+"."+r.Path[0]]
+		if !ok {
+			return nil, false
+		}
+		if len(r.Path) > 1 {
+			return dataPath(v, r.Path[1:])
+		}
+		if _, ok := sliceItems(v); ok {
+			return v, true
+		}
+		if _, ok := mapItems(v); ok {
+			return v, true
+		}
+		return normalizeData(v)
 	}
 	if v, ok := c.tree.setupValue(c.src, c.scopeID, r.ID); ok {
 		if v, ok := dataValue(v, r.Prop); ok {

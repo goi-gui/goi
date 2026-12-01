@@ -27,20 +27,6 @@ setup {
 	func toggle() { show = !show }
 }
 
-bridge {
-	users []User
-	count int
-	onOpen(title string)
-	getTitle() string
-}
-
-type User struct {
-	ID    string
-	name  string
-	score int
-	tags  []string
-}
-
 Window {
 	Column {
 		Button { label: "toggle" onClick: toggle() }
@@ -66,8 +52,21 @@ Window {
 
 		Text { id: enum role: titleLarge text: "x" }
 
-		Text { id: users text: formatf("%d", len(bridge.users)) }
+		Text { id: users text: formatf("%d", len(store.Test.users)) }
 	}
+}`)},
+		"Test.store.goi": {Data: []byte(`store Test {
+	users []User
+	count int
+	onOpen(title string)
+	getTitle() string
+}
+
+type User struct {
+	ID    string
+	name  string
+	score int
+	tags  []string
 }`)},
 		"Part.goi": {Data: []byte(`props { title string count int show bool }
 
@@ -96,21 +95,21 @@ setup {
 	}
 
 	func first() string {
-		if len(bridge.users) == 0 {
+		if len(store.Test.users) == 0 {
 			return ""
 		}
-		return bridge.users[0].name
+		return store.Test.users[0].name
 	}
 
 	func firstID() string {
-		if len(bridge.users) == 0 {
+		if len(store.Test.users) == 0 {
 			return ""
 		}
-		return bridge.users[0].ID
+		return store.Test.users[0].ID
 	}
 
 	func callHandler() {
-		bridge.onOpen(bridge.getTitle())
+		store.Test.onOpen(store.Test.getTitle())
 	}
 }
 
@@ -126,7 +125,7 @@ Column {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Vars, b.File.Shapes)
+	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,15 +224,15 @@ Column {
 		Score int
 		Tags  []string
 	}
-	tr.SetData("users", []appUser{
+	tr.SetStoreData("Test", "users", []appUser{
 		{ID: "u1", Name: "Ada", Score: 7, Tags: []string{"x", "y"}},
 	})
-	tr.SetData("count", 3)
+	tr.SetStoreData("Test", "count", 3)
 	opened := ""
-	if err := tr.SetHandler("getTitle", func() string { return "hello" }); err != nil {
+	if err := tr.SetStoreHandler("Test.getTitle", func() string { return "hello" }); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("onOpen", func(title string) { opened = title }); err != nil {
+	if err := tr.SetStoreHandler("Test.onOpen", func(title string) { opened = title }); err != nil {
 		t.Fatal(err)
 	}
 	if v, _, err := part().Call("first", nil); err != nil || v != "Ada" {

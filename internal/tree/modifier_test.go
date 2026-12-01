@@ -106,24 +106,24 @@ func TestPaddingAxisShorthands(t *testing.T) {
 // favourite button take a colour while their condition holds, and return to
 // their variant colours when it stops holding.
 func TestConditionalColorsRevert(t *testing.T) {
-	tr := buildModifier(t, `bridge { on bool }
+	tr := buildModifier(t, `store Test { on bool }
 Window {
 	Column {
 		Chip {
 			id:         chip
-			background: conditional { bridge.on: theme.primaryContainer }
+			background: conditional { store.Test.on: theme.primaryContainer }
 		}
 		IconButton {
 			id:        star
 			icon:      favorite
-			iconColor: conditional { bridge.on: red }
+			iconColor: conditional { store.Test.on: red }
 		}
 	}
 }`)
 	chip := tr.ids["chip"].Base()
 	star := tr.ids["star"].(*IconButton)
 	resolve := func(string) (uint32, bool) { return 0x224466FF, true }
-	tr.SetData("on", true)
+	tr.SetStoreData("Test", "on", true)
 	tr.ApplyExpressions()
 	tr.ResolveColors(resolve)
 	if got := chip.colorRoleFor("background"); got != "theme:primaryContainer" {
@@ -133,7 +133,7 @@ Window {
 		t.Fatalf("favourite icon colour = %08x", got)
 	}
 
-	tr.SetData("on", false)
+	tr.SetStoreData("Test", "on", false)
 	tr.ApplyExpressions()
 	tr.ResolveColors(resolve)
 	if got := chip.colorRoleFor("background"); got != "" {
@@ -237,15 +237,15 @@ func TestStateCoversRotateScaleAndShadow(t *testing.T) {
 // TestLoopVariableColor is the shopping swatch: a colour column from the bridge
 // is a value, not an enum word, so `background: c` has to become an expression.
 func TestLoopVariableColor(t *testing.T) {
-	tr := buildModifier(t, `bridge { colors []color }
+	tr := buildModifier(t, `store Test { colors []color }
 Window {
 	Column {
-		for _, c := range bridge.colors {
+		for _, c := range store.Test.colors {
 			Rectangle { background: c width: 10 height: 10 }
 		}
 	}
 }`)
-	tr.SetData("colors", []uint32{0x112233FF})
+	tr.SetStoreData("Test", "colors", []uint32{0x112233FF})
 	tr.ApplyExpressions()
 	for _, n := range tr.All() {
 		if r, ok := n.(*Rectangle); ok {
@@ -286,11 +286,11 @@ func TestLoopContinueBreak(t *testing.T) {
 // lists, skipped by index with continue. Changing the selected index rebuilds
 // the outer loop because its body reads the variable.
 func TestNestedListLoop(t *testing.T) {
-	tr := buildModifier(t, `bridge { images [][]string selected int }
+	tr := buildModifier(t, `store Test { images [][]string selected int }
 Window {
 	Column {
-		for i, list := range bridge.images {
-			if i != bridge.selected { continue }
+		for i, list := range store.Test.images {
+			if i != store.Test.selected { continue }
 			for _, path := range list {
 				Text { text: path }
 			}
@@ -298,13 +298,13 @@ Window {
 	}
 }`)
 	images := [][]string{{"a", "b"}, {"c", "d"}}
-	tr.SetData("images", images)
-	tr.SetData("selected", 1)
+	tr.SetStoreData("Test", "images", images)
+	tr.SetStoreData("Test", "selected", 1)
 	tr.ApplyExpressions()
 	if got := texts(tr); len(got) != 2 || got[0] != "c" || got[1] != "d" {
 		t.Fatalf("selected 1 = %v, want [c d]", got)
 	}
-	tr.SetData("selected", 0)
+	tr.SetStoreData("Test", "selected", 0)
 	tr.ApplyExpressions()
 	if got := texts(tr); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Fatalf("selected 0 = %v, want [a b]", got)
@@ -316,24 +316,24 @@ Window {
 // removes the row that owned the old inner loop; the old registration must not
 // refill it and append a second set of images.
 func TestNestedLoopDoesNotDuplicate(t *testing.T) {
-	tr := buildModifier(t, `bridge { images [][]string selected int }
+	tr := buildModifier(t, `store Test { images [][]string selected int }
 Window {
 	Column {
-		for i, list := range bridge.images {
-			if i != bridge.selected { continue }
+		for i, list := range store.Test.images {
+			if i != store.Test.selected { continue }
 			for j, path := range list {
-				Text { text: path height: bridge.selected == j ? 500 : 200 }
+				Text { text: path height: store.Test.selected == j ? 500 : 200 }
 			}
 		}
 	}
 }`)
-	tr.SetData("images", [][]string{{"a", "b", "c"}, {"d", "e", "f"}})
-	tr.SetData("selected", 0)
+	tr.SetStoreData("Test", "images", [][]string{{"a", "b", "c"}, {"d", "e", "f"}})
+	tr.SetStoreData("Test", "selected", 0)
 	tr.ApplyExpressions()
 	if got := len(texts(tr)); got != 3 {
 		t.Fatalf("selected 0 has %d texts, want 3", got)
 	}
-	tr.SetData("selected", 1)
+	tr.SetStoreData("Test", "selected", 1)
 	tr.ApplyExpressions()
 	got := texts(tr)
 	if len(got) != 3 || got[0] != "d" || got[1] != "e" || got[2] != "f" {
@@ -346,26 +346,26 @@ Window {
 // Its row is still gone, so moving to the next outer iteration must not fill
 // that old loop alongside the new one.
 func TestNestedEmptyLoopDoesNotFillLater(t *testing.T) {
-	tr := buildModifier(t, `bridge { groups [][]string items []string selected int }
+	tr := buildModifier(t, `store Test { groups [][]string items []string selected int }
 Window {
 	Column {
-		for i, group := range bridge.groups {
-			if i != bridge.selected { continue }
-			for _, item := range bridge.items {
-				if bridge.selected == 0 { continue }
+		for i, group := range store.Test.groups {
+			if i != store.Test.selected { continue }
+			for _, item := range store.Test.items {
+				if store.Test.selected == 0 { continue }
 				Text { text: item }
 			}
 		}
 	}
 }`)
-	tr.SetData("groups", [][]string{{"x"}, {"y"}})
-	tr.SetData("items", []string{"a", "b"})
-	tr.SetData("selected", 0)
+	tr.SetStoreData("Test", "groups", [][]string{{"x"}, {"y"}})
+	tr.SetStoreData("Test", "items", []string{"a", "b"})
+	tr.SetStoreData("Test", "selected", 0)
 	tr.ApplyExpressions()
 	if got := len(texts(tr)); got != 0 {
 		t.Fatalf("selected 0 has %d texts, want 0", got)
 	}
-	tr.SetData("selected", 1)
+	tr.SetStoreData("Test", "selected", 1)
 	tr.ApplyExpressions()
 	if got := texts(tr); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Fatalf("selected 1 = %v, want [a b]", got)
@@ -449,7 +449,7 @@ func TestStateModifierControlStates(t *testing.T) {
 // TestNestedModifiers combines responsive, conditional and state in the two
 // orders the language allows.
 func TestNestedModifiers(t *testing.T) {
-	tr := buildModifier(t, `bridge { on bool }
+	tr := buildModifier(t, `store Test { on bool }
 Window {
 	Rectangle {
 		id:         box
@@ -464,7 +464,7 @@ Window {
 	Rectangle {
 		id:         second
 		background: conditional {
-			bridge.on: state { default: #111111ff hover: #222222ff }
+			store.Test.on: state { default: #111111ff hover: #222222ff }
 			default:   #333333ff
 		}
 	}
@@ -493,7 +493,7 @@ Window {
 	if got := second.Background(); got != 0x333333FF {
 		t.Fatalf("conditional default = %08x", got)
 	}
-	tr.SetData("on", true)
+	tr.SetStoreData("Test", "on", true)
 	read(800)
 	if got := second.Background(); got != 0x111111FF {
 		t.Fatalf("conditional state default = %08x", got)
@@ -507,7 +507,7 @@ Window {
 
 // TestStateRefReadsTheTargetState reads the state a modifier key would match
 // from a child, which is what lets a container drive its own hover or focus
-// look without a bridge variable.
+// look without a store field.
 func TestStateRefReadsTheTargetState(t *testing.T) {
 	tr := buildModifier(t, `Window {
 		Column {
@@ -597,15 +597,15 @@ func TestStateRefReadsTheTargetState(t *testing.T) {
 // TestListWithLoopVariable: a string in a list may read a loop variable, so the
 // list is evaluated per frame instead of written once.
 func TestListWithLoopVariable(t *testing.T) {
-	tr := buildModifier(t, `bridge { labels []string }
+	tr := buildModifier(t, `store Test { labels []string }
 Window {
 	Column {
-		for _, label := range bridge.labels {
+		for _, label := range store.Test.labels {
 			BarChart { categories: [label, "rest"] }
 		}
 	}
 }`)
-	tr.SetData("labels", []string{"Jan"})
+	tr.SetStoreData("Test", "labels", []string{"Jan"})
 	tr.ApplyExpressions()
 	var got []string
 	for _, n := range tr.All() {

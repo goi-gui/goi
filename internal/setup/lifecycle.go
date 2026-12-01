@@ -185,7 +185,7 @@ func (p *programInstance) callHook(name string) error {
 		return nil
 	}
 	p.sync()
-	if p.p.writesBridge {
+	if p.p.writesStore {
 		defer p.p.flushLocal()
 	}
 	var callErr error
@@ -226,10 +226,10 @@ func (s *Scope) callHook(name string) error {
 		return err
 	}
 	s.syncProps()
-	if err := s.syncBridge(); err != nil {
+	if err := s.syncStore(); err != nil {
 		return err
 	}
-	if s.writesBridge {
+	if s.writesStore {
 		defer s.flushLocal()
 	}
 	var callErr error
@@ -277,7 +277,7 @@ func (r *Registry) propGetter(scope string) func() map[string]any {
 				out[name] = v // a handler keeps its call, not a map of fields
 				continue
 			}
-			out[name] = bridgeDataValue(v)
+			out[name] = storeDataValue(v)
 		}
 		return out
 	}

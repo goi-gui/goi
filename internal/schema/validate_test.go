@@ -45,8 +45,8 @@ func TestStringsNeedQuotes(t *testing.T) {
 		`Window { title: "Counter" }`,
 		`setup { var greeting = "hi" }
 Window { Text { text: greeting } }`,
-		`bridge { labels []string }
-Window { Column { for _, label := range bridge.labels { Text { text: label } } } }`,
+		`store Test { labels []string }
+Window { Column { for _, label := range store.Test.labels { Text { text: label } } } }`,
 		`Window { Icon { icon: home } }`,
 		`Window { Icon { icon: "home" } }`,
 		`Window { theme: dark }`,
@@ -56,11 +56,11 @@ Window { Column { for _, label := range bridge.labels { Text { text: label } } }
 		`Window { Text { decoration: underline overline } }`,
 		`Window { Breadcrumb { separator: chevron_right } }`,
 		`Window { BarChart { categories: ["Direct", "Search"] } }`,
-		`bridge { onPick func(name string) }
-Window { Button { onClick: bridge.onPick("x") } }`,
-		`bridge { onPick func(name string) }
+		`store Test { onPick func(name string) }
+Window { Button { onClick: store.Test.onPick("x") } }`,
+		`store Test { onPick func(name string) }
 setup { var name = "x" }
-Window { Button { onClick: bridge.onPick(name) } }`,
+Window { Button { onClick: store.Test.onPick(name) } }`,
 	}
 	for _, src := range good {
 		if _, diag := validate(t, src); !diag.Empty() {
@@ -76,8 +76,8 @@ Window { Button { onClick: bridge.onPick(name) } }`,
 		`Window { BarChart { categories: ["Direct", Search] } }`: "not a variable",
 		`Window { Table { TableColumn { key: name } } }`:         "not a variable",
 		`Window { Map { center: Paris } }`:                       "not a variable",
-		`bridge { onPick func(name string) }
-Window { Button { onClick: bridge.onPick(Save) } }`: "not a variable",
+		`store Test { onPick func(name string) }
+Window { Button { onClick: store.Test.onPick(Save) } }`: "not a variable",
 	}
 	for src, want := range bad {
 		_, diag := validate(t, src)
@@ -476,11 +476,11 @@ func TestSwitchBlockValidation(t *testing.T) {
 	good := []string{
 		"Window {\n\tColumn {\n\t\tswitch app.os {\n\t\tcase \"linux\", \"darwin\":\n\t\t\tText { text: \"unix\" }\n\t\tdefault:\n\t\t\tText { text: \"other\" }\n\t\t}\n\t}\n}",
 		"Window {\n\tColumn {\n\t\tswitch window.width > 900 ? \"wide\" : \"narrow\" {\n\t\tcase \"wide\":\n\t\t\tText { text: \"a\" }\n\t\t}\n\t}\n}",
-		"Window {\n\tColumn {\n\t\tfor _, row := range bridge.rows {\n\t\t\tswitch row.title {\n\t\t\tcase \"a\":\n\t\t\t\tText { text: row.title }\n\t\t\t}\n\t\t}\n\t}\n}",
+		"Window {\n\tColumn {\n\t\tfor _, row := range store.Test.rows {\n\t\t\tswitch row.title {\n\t\t\tcase \"a\":\n\t\t\t\tText { text: row.title }\n\t\t\t}\n\t\t}\n\t}\n}",
 	}
 	for _, src := range good {
-		full := "bridge { rows []row }\ntype row struct { title string }\n"
-		if !strings.Contains(src, "bridge.rows") {
+		full := "store Test { rows []row }\ntype row struct { title string }\n"
+		if !strings.Contains(src, "store.Test.rows") {
 			full = ""
 		}
 		if _, diag := validate(t, full+src); !diag.Empty() {
@@ -501,7 +501,7 @@ func TestBuiltinCallInANumberProperty(t *testing.T) {
 		}
 	}
 	// A handler call is still not a number.
-	src := "bridge {\nonOpen func()\n}\nWindow {\n\tRectangle { width: bridge.onOpen() }\n}"
+	src := "store Test {\nonOpen func()\n}\nWindow {\n\tRectangle { width: store.Test.onOpen() }\n}"
 	if _, diag := validate(t, src); diag.Empty() {
 		t.Error("a handler call was accepted as a width")
 	}
@@ -531,7 +531,7 @@ func TestBlockSamplesAreTheShippedDocs(t *testing.T) {
 	// them is checked with them prepended.
 	var prelude string
 	for _, b := range blocks {
-		if strings.HasPrefix(strings.TrimSpace(b[1]), "bridge {") || strings.HasPrefix(strings.TrimSpace(b[1]), "data {") {
+		if strings.HasPrefix(strings.TrimSpace(b[1]), "store ") {
 			prelude = b[1]
 			break
 		}
@@ -584,7 +584,7 @@ Window { Column { gap: pair(1) } }`
 // type decide whether its call can feed a number property. The call is not a
 // handler just because it is a call.
 func TestSetupFunctionCallFeedsANumber(t *testing.T) {
-	good := `bridge {
+	good := `store Test {
 	usage    uint
 	capacity uint
 }
@@ -595,7 +595,7 @@ setup {
 	}
 }
 
-Window { Column { LinearProgress { value: percent(bridge.usage, bridge.capacity) } } }`
+Window { Column { LinearProgress { value: percent(store.Test.usage, store.Test.capacity) } } }`
 	if _, diag := validate(t, good); !diag.Empty() {
 		t.Fatalf("a float64 setup result was rejected: %v", diag.Format("<src>", []byte(good)))
 	}
@@ -611,24 +611,23 @@ Window { Column { LinearProgress { value: label() } } }`
 }
 
 // TestDataValidation checks the declarations and the two references a design can
-// make: `bridge.name` and a loop variable's field.
+// make: `store.Test.name` and a loop variable's field.
 func TestDataValidation(t *testing.T) {
 	bad := map[string]string{
-		"bridge { rows []nope }\nWindow { }":                                     "unknown type",
-		"bridge { rows list }\nWindow { }":                                       "unknown type",
-		"bridge { data bool }\nWindow { }":                                       "is a reserved name",
-		"bridge { rows bool }\nbridge { rows int }\nWindow { }":                  "duplicate bridge variable",
-		"bridge { rows []row }\ntype row struct { a string, a int }\nWindow { }": "repeats the field",
-		"bridge { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, r := range bridge.rows {\n\t\t\tText { text: r.nope }\n\t\t}\n\t}\n}":                           "has no field",
-		"bridge { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, r := range bridge.rows {\n\t\t\tCheckbox { checked: r.a }\n\t\t}\n\t}\n}":                       "is string, not bool",
-		"bridge { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, r := range bridge.missing {\n\t\t\tText { text: r.a }\n\t\t}\n\t}\n}":                           "no bridge variable",
-		"bridge { rows bool }\nWindow {\n\tColumn {\n\t\tfor _, r := range bridge.rows {\n\t\t\tText { text: \"x\" }\n\t\t}\n\t}\n}":                                                           "cannot range over",
-		"bridge { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tText { text: bridge.rows }\n\t}\n}":                                                                    "walk it with for",
-		"bridge { flag bool }\nWindow {\n\tColumn {\n\t\tText { text: bridge.flag }\n\t}\n}":                                                                                                   "is bool, not string",
-		"bridge { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, r := range bridge.rows {\n\t\t\tif r.a {\n\t\t\t\tText { text: \"x\" }\n\t\t\t}\n\t\t}\n\t}\n}": "is string, not bool",
-		"bridge { device Row }\ntype Row struct { name string }\nWindow {\n\tColumn {\n\t\tText { text: bridge.device.Nope }\n\t}\n}":                                                          "has no field",
-		"bridge { device Row }\ntype Row struct { name string }\nWindow {\n\tColumn {\n\t\tfor _, x := range bridge.device.name {\n\t\t\tText { text: x }\n\t\t}\n\t}\n}":                      "cannot range over",
-		"bridge { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, app := range bridge.rows {\n\t\t\tText { text: app.a }\n\t\t}\n\t}\n}":                          "reserved name",
+		"store Test { rows []nope }\nWindow { }":                                     "unknown type",
+		"store Test { rows list }\nWindow { }":                                       "unknown type",
+		"store Test { data bool }\nWindow { }":                                       "is a reserved name",
+		"store Test { rows []row }\ntype row struct { a string, a int }\nWindow { }": "repeats the field",
+		"store Test { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, r := range store.Test.rows {\n\t\t\tText { text: r.nope }\n\t\t}\n\t}\n}":                           "has no field",
+		"store Test { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, r := range store.Test.rows {\n\t\t\tCheckbox { checked: r.a }\n\t\t}\n\t}\n}":                       "is string, not bool",
+		"store Test { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, r := range store.Test.missing {\n\t\t\tText { text: r.a }\n\t\t}\n\t}\n}":                           "has no field",
+		"store Test { rows bool }\nWindow {\n\tColumn {\n\t\tfor _, r := range store.Test.rows {\n\t\t\tText { text: \"x\" }\n\t\t}\n\t}\n}":                                                           "cannot range over",
+		"store Test { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tText { text: store.Test.rows }\n\t}\n}":                                                                    "walk it with for",
+		"store Test { flag bool }\nWindow {\n\tColumn {\n\t\tText { text: store.Test.flag }\n\t}\n}":                                                                                                   "is bool, not string",
+		"store Test { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, r := range store.Test.rows {\n\t\t\tif r.a {\n\t\t\t\tText { text: \"x\" }\n\t\t\t}\n\t\t}\n\t}\n}": "is string, not bool",
+		"store Test { device Row }\ntype Row struct { name string }\nWindow {\n\tColumn {\n\t\tText { text: store.Test.device.Nope }\n\t}\n}":                                                          "has no field",
+		"store Test { device Row }\ntype Row struct { name string }\nWindow {\n\tColumn {\n\t\tfor _, x := range store.Test.device.name {\n\t\t\tText { text: x }\n\t\t}\n\t}\n}":                      "cannot range over",
+		"store Test { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor _, app := range store.Test.rows {\n\t\t\tText { text: app.a }\n\t\t}\n\t}\n}":                          "reserved name",
 	}
 	for src, want := range bad {
 		_, diag := validate(t, src)
@@ -642,11 +641,11 @@ func TestDataValidation(t *testing.T) {
 	}
 
 	good := []string{
-		"bridge { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor i, r := range bridge.rows {\n\t\t\tText { text: r.a }\n\t\t\tText { text: formatf(\"%d\", i) }\n\t\t}\n\t}\n}",
-		"bridge { flag bool }\nWindow {\n\tColumn {\n\t\tif bridge.flag {\n\t\t\tText { text: \"on\" }\n\t\t}\n\t}\n}",
-		"bridge { count int }\nWindow {\n\tColumn {\n\t\tText { text: formatf(\"%d items\", bridge.count) }\n\t}\n}",
-		"bridge { temps map[string]float64 }\nWindow {\n\tColumn {\n\t\tText { text: formatf(\"%.1f\", bridge.temps[\"cpu\"]) }\n\t\tLinearProgress { value: bridge.temps[\"cpu\"] }\n\t}\n}",
-		"bridge { device Row }\ntype Row struct { name string\n apps []App }\ntype App struct { name string }\nWindow {\n\tColumn {\n\t\tText { text: bridge.device.name }\n\t\tText { text: formatf(\"%d\", len(bridge.device.apps)) }\n\t\tfor _, installed := range bridge.device.apps {\n\t\t\tText { text: installed.name }\n\t\t}\n\t}\n}",
+		"store Test { rows []row }\ntype row struct { a string }\nWindow {\n\tColumn {\n\t\tfor i, r := range store.Test.rows {\n\t\t\tText { text: r.a }\n\t\t\tText { text: formatf(\"%d\", i) }\n\t\t}\n\t}\n}",
+		"store Test { flag bool }\nWindow {\n\tColumn {\n\t\tif store.Test.flag {\n\t\t\tText { text: \"on\" }\n\t\t}\n\t}\n}",
+		"store Test { count int }\nWindow {\n\tColumn {\n\t\tText { text: formatf(\"%d items\", store.Test.count) }\n\t}\n}",
+		"store Test { temps map[string]float64 }\nWindow {\n\tColumn {\n\t\tText { text: formatf(\"%.1f\", store.Test.temps[\"cpu\"]) }\n\t\tLinearProgress { value: store.Test.temps[\"cpu\"] }\n\t}\n}",
+		"store Test { device Row }\ntype Row struct { name string\n apps []App }\ntype App struct { name string }\nWindow {\n\tColumn {\n\t\tText { text: store.Test.device.name }\n\t\tText { text: formatf(\"%d\", len(store.Test.device.apps)) }\n\t\tfor _, installed := range store.Test.device.apps {\n\t\t\tText { text: installed.name }\n\t\t}\n\t}\n}",
 		"props { device Row }\ntype Row struct { name string\n apps []App }\ntype App struct { name string }\nColumn {\n\tText { text: props.device.name }\n\tText { text: formatf(\"%d\", len(props.device.apps)) }\n\tfor _, installed := range props.device.apps {\n\t\tText { text: installed.name }\n\t}\n}",
 	}
 	for _, src := range good {
@@ -660,10 +659,10 @@ func TestDataValidation(t *testing.T) {
 // the handler calls an event property accepts.
 func TestBridgeEvents(t *testing.T) {
 	good := []string{
-		"bridge { rows []row\n onOpen func(id string) }\ntype row struct { id string }\nWindow {\n\tColumn {\n\t\tfor _, row := range bridge.rows {\n\t\t\tButton { label: \"x\" onClick: bridge.onOpen(row.id) }\n\t\t}\n\t}\n}",
-		"bridge { onToggle func(on bool) }\nWindow {\n\tColumn {\n\t\tCheckbox { label: \"x\" onToggle: bridge.onToggle(event) }\n\t}\n}",
-		"bridge { onVolume func(v float64) }\nWindow {\n\tColumn {\n\t\tSlider { onChange: bridge.onVolume(event) }\n\t}\n}",
-		"bridge { onOpen func(id string) }\nWindow {\n\tColumn {\n\t\tButton { label: \"x\" onClick: bridge.onOpen(\"42\") }\n\t}\n}",
+		"store Test { rows []row\n onOpen func(id string) }\ntype row struct { id string }\nWindow {\n\tColumn {\n\t\tfor _, row := range store.Test.rows {\n\t\t\tButton { label: \"x\" onClick: store.Test.onOpen(row.id) }\n\t\t}\n\t}\n}",
+		"store Test { onToggle func(on bool) }\nWindow {\n\tColumn {\n\t\tCheckbox { label: \"x\" onToggle: store.Test.onToggle(event) }\n\t}\n}",
+		"store Test { onVolume func(v float64) }\nWindow {\n\tColumn {\n\t\tSlider { onChange: store.Test.onVolume(event) }\n\t}\n}",
+		"store Test { onOpen func(id string) }\nWindow {\n\tColumn {\n\t\tButton { label: \"x\" onClick: store.Test.onOpen(\"42\") }\n\t}\n}",
 	}
 	for _, src := range good {
 		if _, diag := validate(t, src); !diag.Empty() {
@@ -672,14 +671,14 @@ func TestBridgeEvents(t *testing.T) {
 	}
 
 	bad := map[string]string{
-		"bridge { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: bridge.nope(\"1\") }\n}":                                                                                                      "no handler",
-		"bridge { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: bridge.onOpen() }\n}":                                                                                                         "takes 1 argument",
-		"bridge { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: bridge.onOpen(1) }\n}":                                                                                                        "expects a string",
-		"bridge { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: \"x\" }\n}":                                                                                                                   "handler call",
-		"bridge { count int }\nWindow {\n\tButton { label: \"x\" onClick: bridge.count }\n}":                                                                                                                         "expects a handler call",
-		"bridge { onOpen func(id string) }\nWindow {\n\tCheckbox { label: \"x\" onToggle: bridge.onOpen(event) }\n}":                                                                                                 "carries bool",
-		"bridge { onToggle func(on bool) }\nWindow {\n\tCheckbox { label: \"x\" onToggle: bridge.onToggle(\"x\") }\n}":                                                                                               "expects true or false",
-		"bridge { rows []row\n onOpen func(id string) }\ntype row struct { id string }\nWindow {\n\tfor _, row := range bridge.rows {\n\t\tButton { label: \"x\" onClick: bridge.onOpen(row.id) }\n\t}\n}\ndata { }": "",
+		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.nope(\"1\") }\n}":                                                                                                                "no handler",
+		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.onOpen() }\n}":                                                                                                                   "takes 1 argument",
+		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.onOpen(1) }\n}":                                                                                                                  "expects a string",
+		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: \"x\" }\n}":                                                                                                                                 "handler call",
+		"store Test { count int }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.count }\n}":                                                                                                                                   "expects a handler call",
+		"store Test { onOpen func(id string) }\nWindow {\n\tCheckbox { label: \"x\" onToggle: store.Test.onOpen(event) }\n}":                                                                                                           "carries bool",
+		"store Test { onToggle func(on bool) }\nWindow {\n\tCheckbox { label: \"x\" onToggle: store.Test.onToggle(\"x\") }\n}":                                                                                                         "expects true or false",
+		"store Test { rows []row\n onOpen func(id string) }\ntype row struct { id string }\nWindow {\n\tfor _, row := range store.Test.rows {\n\t\tButton { label: \"x\" onClick: store.Test.onOpen(row.id) }\n\t}\n}\nstore Test { }": "",
 	}
 	for src, want := range bad {
 		if want == "" {
@@ -997,8 +996,8 @@ func TestStateRefValidation(t *testing.T) {
 		`Window { Column { id: card Text { visible: card.parent.state.hover } } }`,
 		`Window { Column { Text { text: conditional { parent.state.hover: "over" default: "off" } } } }`,
 		`Window { Column { id: card Text { visible: conditional { card.state.pressed: true } } } }`,
-		`bridge { onHover func(hover bool) }
-Window { Column { Button { onClick: bridge.onHover(parent.state.hover) } } }`,
+		`store Test { onHover func(hover bool) }
+Window { Column { Button { onClick: store.Test.onHover(parent.state.hover) } } }`,
 	}
 	for _, src := range good {
 		if _, diag := validate(t, src); !diag.Empty() {
@@ -1039,8 +1038,8 @@ func TestStateModifierValidation(t *testing.T) {
 	good := []string{
 		`Window { Rectangle { background: state { default: red hover: blue active: green } } }`,
 		`Window { Column { gap: responsive { base: 4 sm: state { hover: 8 } } } }`,
-		`bridge { wide bool }
-Window { Column { gap: conditional { bridge.wide: state { default: 8 hover: 12 } default: 4 } } }`,
+		`store Test { wide bool }
+Window { Column { gap: conditional { store.Test.wide: state { default: 8 hover: 12 } default: 4 } } }`,
 	}
 	for _, src := range good {
 		if _, diag := validate(t, src); !diag.Empty() {
@@ -1052,7 +1051,7 @@ Window { Column { gap: conditional { bridge.wide: state { default: 8 hover: 12 }
 // TestScrollEventFields checks the three scroll handlers: the payload fields
 // feed the declared handler parameters, and a typo is a diagnostic.
 func TestScrollEventFields(t *testing.T) {
-	good := `bridge {
+	good := `store Test {
 		onMoved func(x float64, y float64, maxY float64, progress float64, byUser bool)
 		onEnd func()
 		onStart func()
@@ -1061,22 +1060,22 @@ func TestScrollEventFields(t *testing.T) {
 		Column {
 			id:              page
 			scroll:          true
-			onScroll:        bridge.onMoved(event.x, event.y, event.maxY, event.progress, event.byUser)
-			onScrollToEnd:   bridge.onEnd()
-			onScrollToStart: bridge.onStart()
+			onScroll:        store.Test.onMoved(event.x, event.y, event.maxY, event.progress, event.byUser)
+			onScrollToEnd:   store.Test.onEnd()
+			onScrollToStart: store.Test.onStart()
 		}
 	}`
 	if _, diag := validate(t, good); !diag.Empty() {
 		t.Fatalf("scroll handlers rejected: %v", diag)
 	}
-	bad := `bridge { onMoved func(x float64) }
-	Window { Column { scroll: true onScroll: bridge.onMoved(event.z) } }`
+	bad := `store Test { onMoved func(x float64) }
+	Window { Column { scroll: true onScroll: store.Test.onMoved(event.z) } }`
 	if _, diag := validate(t, bad); diag.Empty() || !strings.Contains(diag.Format("x", []byte(bad)), "no field") {
 		t.Fatalf("typo field: %v", diag)
 	}
 	// Any element can scroll, so Text takes the events too.
-	if _, diag := validate(t, `bridge { onEnd func() }
-Window { Text { text: "x" onScrollToEnd: bridge.onEnd() } }`); !diag.Empty() {
+	if _, diag := validate(t, `store Test { onEnd func() }
+Window { Text { text: "x" onScrollToEnd: store.Test.onEnd() } }`); !diag.Empty() {
 		t.Fatalf("Text scroll event: %v", diag)
 	}
 }
@@ -1129,25 +1128,25 @@ Window { Column { for i := range count() { Text { text: formatf("%d", i) } } } }
 Window { Button { onClick: fire() } }`,
 		`setup { var f = func(n int) int { return n } }
 Window { Text { text: f(1) } }`,
-		`bridge { s() string }
-Window { Text { text: bridge.s() } }`,
-		`bridge { ok() bool }
-Window { Column { if bridge.ok() { Text { text: "x" } } } }`,
-		`bridge { ok() bool }
-Window { Column { height: conditional { bridge.ok(): 10 default: 20 } } }`,
-		`bridge { rows() []string }
-Window { Column { for _, v := range bridge.rows() { Text { text: v } } } }`,
-		`bridge { fire() }
-Window { Button { onClick: bridge.fire() } }`,
-		`bridge { status() string }
-Window { Column { scroll: bridge.status() == "active" } }`,
-		`bridge { list []string take(xs []string) }
-Window { Button { onClick: bridge.take(bridge.list) } }`,
+		`store Test { s() string }
+Window { Text { text: store.Test.s() } }`,
+		`store Test { ok() bool }
+Window { Column { if store.Test.ok() { Text { text: "x" } } } }`,
+		`store Test { ok() bool }
+Window { Column { height: conditional { store.Test.ok(): 10 default: 20 } } }`,
+		`store Test { rows() []string }
+Window { Column { for _, v := range store.Test.rows() { Text { text: v } } } }`,
+		`store Test { fire() }
+Window { Button { onClick: store.Test.fire() } }`,
+		`store Test { status() string }
+Window { Column { scroll: store.Test.status() == "active" } }`,
+		`store Test { list []string take(xs []string) }
+Window { Button { onClick: store.Test.take(store.Test.list) } }`,
 		`type Row struct { Name string }
-bridge { rows []Row take(row Row) }
-Window { Column { for _, row := range bridge.rows { Button { onClick: bridge.take(row) } } } }`,
-		`bridge { all(ids ...string) }
-Window { Button { onClick: bridge.all("a", "b") } }`,
+store Test { rows []Row take(row Row) }
+Window { Column { for _, row := range store.Test.rows { Button { onClick: store.Test.take(row) } } } }`,
+		`store Test { all(ids ...string) }
+Window { Button { onClick: store.Test.all("a", "b") } }`,
 		`props { s() string }
 Window { Text { text: props.s() } }`,
 		`props { ok() bool }
@@ -1172,18 +1171,18 @@ Window { Column { height: conditional { s(): 10 } } }`, "not bool"},
 Window { Button { onClick: n() } }`, "event needs a function that returns nothing"},
 		{`setup { func s() string { return "x" } }
 Window { Column { for _, v := range s() { Text { text: v } } } }`, "ranges over"},
-		{`bridge { ok() bool }
-Window { Text { text: bridge.ok() } }`, "returns bool, not string"},
-		{`bridge { s() string }
-Window { Column { if bridge.s() { Text { text: "x" } } } }`, "not bool; compare it"},
-		{`bridge { s() string }
-Window { Column { height: conditional { bridge.s(): 10 } } }`, "not bool"},
-		{`bridge { s() string }
-Window { Button { onClick: bridge.s() } }`, "event needs a function that returns nothing"},
-		{`bridge { name string }
-Window { Button { onClick: bridge.name() } }`, "is a value, not a handler"},
-		{`bridge { s() string }
-Window { Column { for _, v := range bridge.s() { Text { text: v } } } }`, "ranges over"},
+		{`store Test { ok() bool }
+Window { Text { text: store.Test.ok() } }`, "returns bool, not string"},
+		{`store Test { s() string }
+Window { Column { if store.Test.s() { Text { text: "x" } } } }`, "not bool; compare it"},
+		{`store Test { s() string }
+Window { Column { height: conditional { store.Test.s(): 10 } } }`, "not bool"},
+		{`store Test { s() string }
+Window { Button { onClick: store.Test.s() } }`, "event needs a function that returns nothing"},
+		{`store Test { name string }
+Window { Button { onClick: store.Test.name() } }`, "is a value, not a handler"},
+		{`store Test { s() string }
+Window { Column { for _, v := range store.Test.s() { Text { text: v } } } }`, "ranges over"},
 		{`props { ok() bool }
 Window { Text { text: props.ok() } }`, "returns bool, not string"},
 		{`props { s() string }

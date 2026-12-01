@@ -23,7 +23,7 @@ func (t *Tree) setupScope(src, scope string) SetupScope {
 }
 
 // setupValue resolves a setup variable. A struct keeps its shape so a later
-// field access can read it; scalars use the same normalization as bridge data.
+// field access can read it; scalars use the same normalization as store data.
 func (t *Tree) setupValue(src, scope, name string) (any, bool) {
 	if t != nil && t.setupHas != nil {
 		if value, _ := t.setupHas(src, name); !value {
@@ -68,7 +68,7 @@ func (t *Tree) setupCall(src, scope, name string, args []any) (any, bool) {
 		return nil, false
 	}
 	if err != nil {
-		t.bridgeErr(err)
+		t.storeErr(err)
 		return nil, true
 	}
 	if n, ok := normalizeData(v); ok {
@@ -77,13 +77,13 @@ func (t *Tree) setupCall(src, scope, name string, args []any) (any, bool) {
 	return v, true
 }
 
-// CallBridge invokes a Go bridge handler and returns its value, which is how a
-// setup function reaches a handler such as getFileName().
-func (t *Tree) CallBridge(name string, args []any) (any, error) {
-	if t == nil || t.bridge == nil {
-		return nil, fmt.Errorf("goi: no bridge to call %q on", name)
+// CallStoreHandler invokes a Go store handler and returns its value, which is
+// how a setup function reaches a handler such as getFileName().
+func (t *Tree) CallStoreHandler(name string, args []any) (any, error) {
+	if t == nil || t.handlers == nil {
+		return nil, fmt.Errorf("goi: no store handler registry to call %q on", name)
 	}
-	return t.bridge.CallValue(name, args)
+	return t.handlers.CallValue(name, args)
 }
 
 func nodeScope(b *NodeBase) string {
@@ -101,7 +101,7 @@ func nodeSource(b *NodeBase) string {
 }
 
 // InstanceProps resolves the props a fragment instance passed, in the caller's
-// context. A prop may name a loop variable or a bridge value, so it is read
+// context. A prop may name a loop variable or a store value, so it is read
 // when setup asks rather than once at build.
 func (t *Tree) InstanceProps(scope string) map[string]any {
 	if t == nil || scope == "" {
@@ -115,12 +115,14 @@ func (t *Tree) InstanceProps(scope string) map[string]any {
 	for name, ip := range b.instanceProps {
 		// A handler prop is a handler reference, not a value; hand setup a
 		// callable so `props.onOpen(…)` works there too.
-		if r, ok := ip.Value.(*syntax.Ref); ok && (r.ID == "bridge" || r.ID == "data") && t.bridge.Has(r.Prop) {
-			handler := r.Prop
-			out[name] = HandlerRef{Call: func(args []any) (any, error) {
-				return t.CallBridge(handler, args)
-			}}
-			continue
+		if r, ok := ip.Value.(*syntax.Ref); ok && r.ID == "store" && len(r.Path) == 1 {
+			if fld := t.storeField(r.Prop + "." + r.Path[0]); fld != nil && fld.Type.Kind == syntax.TypeFunc {
+				handler := r.Prop + "." + r.Path[0]
+				out[name] = HandlerRef{Call: func(args []any) (any, error) {
+					return t.CallStoreHandler(handler, args)
+				}}
+				continue
+			}
 		}
 		if id, ok := ip.Value.(*syntax.Ident); ok && t.setupHasFunc(ip.Src, ip.Scope, id.Val) {
 			fn, src, scope := id.Val, ip.Src, ip.Scope
@@ -135,7 +137,7 @@ func (t *Tree) InstanceProps(scope string) map[string]any {
 		}
 		c := evalCtx{tree: t, sc: b.scope, src: ip.Src, scopeID: scope}
 		// A bridge list is read raw, so setup can turn its struct rows into the
-		// shape types the way it does for a bridge variable.
+		// shape types the way it does for a store field.
 		if v, ok := c.rawValue(ip.Value); ok {
 			out[name] = v
 		}

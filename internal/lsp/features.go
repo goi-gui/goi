@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/goi-gui/goi/internal/asset"
 	"github.com/goi-gui/goi/internal/componentdef"
@@ -33,17 +34,70 @@ type diagnostic struct {
 	Message  string `json:"message"`
 }
 
+// parseDoc parses an open document. A `*.store.goi` file has no root element,
+// so it uses the store parser; every other file is a page or fragment.
+func (s *Server) parseDoc(d *document) (*syntax.File, syntax.Diagnostics) {
+	if d == nil {
+		return nil, nil
+	}
+	if strings.HasSuffix(d.path, ".store.goi") {
+		return syntax.ParseStore([]byte(d.text), filepath.Base(d.path))
+	}
+	f, diag := syntax.Parse(d.text)
+	if f == nil || s == nil {
+		return f, diag
+	}
+	// The open page may be incomplete while the editor types, so the stores are
+	// scanned on their own instead of loading the whole design.
+	stores, shapes := s.globalStores(d)
+	for _, st := range stores {
+		if f.Store(st.Name) == nil {
+			f.Stores = append(f.Stores, st)
+		}
+	}
+	for _, sh := range shapes {
+		if f.Shape(sh.Name) == nil {
+			f.Shapes = append(f.Shapes, sh)
+		}
+	}
+	return f, diag
+}
+
+// globalStores scans the *.store.goi files under the document's container. A
+// short cache keeps one keystroke from repeating the walk for every completion
+// path; a new or edited store shows up within the cache window.
+func (s *Server) globalStores(d *document) ([]syntax.DataStore, []syntax.DataShape) {
+	fsys, _ := s.designOverlay(d)
+	if s.storeRoot == fsys.dir && time.Since(s.storeAt) < 300*time.Millisecond {
+		return s.storeStores, s.storeShapes
+	}
+	stores, shapes, _ := asset.ScanStores(fsys)
+	s.storeRoot, s.storeAt = fsys.dir, time.Now()
+	s.storeStores, s.storeShapes = stores, shapes
+	return stores, shapes
+}
+
 // validate parses and validates one open document, publishing diagnostics to
 // every file they point at (a broken import is reported in the fragment, not in
 // the entry file).
 func (s *Server) validate(d *document) {
 	idx := newLineIndex(d.text)
-	if _, diag := syntax.Parse(d.text); !diag.Empty() {
+	if _, diag := s.parseDoc(d); !diag.Empty() {
 		s.publish(d.uri, convertDiags(idx, diag))
 		return
 	}
 
 	fsys, name := s.designOverlay(d)
+	if strings.HasSuffix(name, ".store.goi") {
+		bundle, diag := asset.LoadStore(fsys, name)
+		if !diag.Empty() {
+			s.publishDiagSet(d, idx, diag, bundle)
+			return
+		}
+		_, vdiag := schema.ValidateStore(bundle.File)
+		s.publishDiagSet(d, idx, vdiag, bundle)
+		return
+	}
 	bundle, diag := asset.Load(fsys, name)
 	if !diag.Empty() {
 		// The bundle carries the sources it managed to read, so each diagnostic
@@ -208,11 +262,20 @@ func (s *Server) completion(raw json.RawMessage) any {
 		line = line[i+1:]
 	}
 
-	file, _ := syntax.Parse(d.text)
+	file, _ := s.parseDoc(d)
 	// A comment is prose: it names no element and no property, so completion
 	// there would only insert words into the note.
 	if insideComment(d.text, off) {
 		return completionList{}
+	}
+	if strings.HasSuffix(d.path, ".store.goi") {
+		// A store file has no element tree. It only accepts declarations and
+		// the types of its fields.
+		if inDeclBlock(d.text, off) {
+			items := declTypeItems(file, d.text, off)
+			return completionList{Items: items}
+		}
+		return completionList{Items: declItems()}
 	}
 	// A setup body is Go, not design syntax: hand it to the Go scope instead
 	// of offering elements and properties.
@@ -381,7 +444,7 @@ func indentSnippet(snippet, indent string) string {
 }
 
 // inDeclBlock reports whether off sits inside a top-level declaration block
-// (`props`, `bridge`, `data` or `type Name struct`), tracked by braces so an
+// (`props`, `store` or `type Name struct`), tracked by braces so an
 // element body that happens to contain the word does not count.
 func inDeclBlock(src []byte, off int) bool {
 	prevWord := func(pos int) (string, int) {
@@ -406,7 +469,7 @@ func inDeclBlock(src []byte, off int) bool {
 			}
 			word, j := prevWord(i - 1)
 			switch word {
-			case "props", "bridge", "data":
+			case "props", "store":
 				return true
 			case "struct":
 				// `type Name struct {` — skip struct and the shape name.
@@ -414,10 +477,11 @@ func inDeclBlock(src []byte, off int) bool {
 				word, _ = prevWord(j)
 				return word == "type"
 			}
-			// `type Name {` while the writer has not typed `struct` yet.
+			// `type Name {` while the writer has not typed `struct` yet, or
+			// `store Name {` before the block's fields.
 			if word != "" {
 				word, _ = prevWord(j)
-				return word == "type"
+				return word == "type" || word == "store"
 			}
 			return false
 		}
@@ -492,7 +556,7 @@ func builtinItems() []completionResult {
 	// The plain insertion is what a client without snippets gets; the snippet
 	// puts the caret inside the call's first argument.
 	entries := []entry{
-		{"formatf", `formatf("")`, `formatf("$0")`, `formatf("%d items", bridge.Count) — build a string with Go's fmt verbs: ` + "`%d`" + ` counts, ` + "`%s`" + ` text, ` + "`%v`" + ` any value, ` + "`%0.2f`" + ` money.`},
+		{"formatf", `formatf("")`, `formatf("$0")`, `formatf("%d items", store.Auth.Count) — build a string with Go's fmt verbs: ` + "`%d`" + ` counts, ` + "`%s`" + ` text, ` + "`%v`" + ` any value, ` + "`%0.2f`" + ` money.`},
 		{"t", `t("")`, `t("$0")`, `t("settings.theme") — a translation from the design's i18n folder. A nested key uses dots, and later arguments fill the entry's verbs: ` + "`t(\"welcome_with_name\", \"Kaan\")`" + `.`},
 		{"len", "len()", "len($0)", "len(x) — the length of a string, a list or a map. A list is a value here, unlike anywhere else."},
 		{"cap", "cap()", "cap($0)", "cap(x) — a design list has no spare capacity, so this is its length."},
@@ -556,7 +620,7 @@ func insideFor(file *syntax.File, off int) bool {
 }
 
 func blockItems(file *syntax.File) []completionResult {
-	list := "bridge.rows"
+	list := "store.Auth.rows"
 	if lists := listVars(file); len(lists) > 0 {
 		list = lists[0]
 	}
@@ -637,16 +701,21 @@ func namedSlotDoc(name string) string {
 		"previews on its own, and `len(" + name + ")` is zero."
 }
 
-// listVars lists every collection a design can range over: bridge variables and
+// listVars lists every collection a design can range over: store fields and
 // props whose type is a slice, written as the reference a loop takes.
 func listVars(file *syntax.File) []string {
 	if file == nil {
 		return nil
 	}
 	var out []string
-	for _, dv := range file.Vars {
-		if dv.Type.Kind == syntax.TypeSlice {
-			out = append(out, "bridge."+dv.Name)
+	for _, st := range file.Stores {
+		if !st.Global && st.Src != file.Src {
+			continue
+		}
+		for _, f := range st.Fields {
+			if f.Type.Kind == syntax.TypeSlice {
+				out = append(out, "store."+st.Name+"."+f.Name)
+			}
 		}
 	}
 	for _, pr := range file.Props {
@@ -775,7 +844,7 @@ func globalItems(ref string) []completionResult {
 }
 
 // enclosingRefPath reports the dotted path the cursor is completing, given the
-// text before the word being typed: `bridge.device.` yields ["bridge","device"].
+// text before the word being typed: `store.Auth.` yields ["store","Auth"].
 // The second result is the last segment, which a one-dot reference uses as its
 // namespace.
 func enclosingRefPath(before []byte) ([]string, string) {
@@ -809,18 +878,39 @@ func enclosingRefPath(before []byte) ([]string, string) {
 	return segs, segs[len(segs)-1]
 }
 
-// nestedRefItems completes a field of a shape value: `bridge.device.` offers the
+// nestedRefItems completes a field of a shape value: `store.Auth.device.` offers the
 // fields Device declares, and a second dot walks one field further.
 func nestedRefItems(file *syntax.File, src []byte, off int, path []string) []completionResult {
 	// `parent.state.` or `card.state.` lists the state keys a value can read.
 	if len(path) >= 2 && path[len(path)-1] == "state" &&
-		path[0] != "bridge" && path[0] != "data" && path[0] != "props" {
+		path[0] != "store" && path[0] != "props" {
 		for _, step := range path[1 : len(path)-1] {
 			if step != "parent" {
 				return nil
 			}
 		}
 		return stateValueItems()
+	}
+	if path[0] == "store" {
+		if len(path) < 2 {
+			return nil
+		}
+		st := file.Store(path[1])
+		if st == nil || (!st.Global && st.Src != file.Src) {
+			return nil
+		}
+		if len(path) == 2 {
+			return storeFieldItems(st)
+		}
+		field := st.Field(path[2])
+		if field == nil {
+			return nil
+		}
+		sh := shapeInPath(file, shapeOfType(file, &field.Type), path[3:])
+		if sh == nil {
+			return nil
+		}
+		return fieldItems(sh.Fields, strings.Join(path, "."), "Field of `"+sh.Name+"`.")
 	}
 	if path[0] == "parent" {
 		// `parent.parent.` walks that many elements up from the one at the
@@ -840,29 +930,35 @@ func nestedRefItems(file *syntax.File, src []byte, off int, path []string) []com
 }
 
 // shapeAtPath resolves the shape a dotted path holds, so completion can list its
-// fields. A bridge value or a prop names a declared type, a loop variable holds a
+// fields. A store field or a prop names a declared type, a loop variable holds a
 // row, and every later segment is a shape field.
 func shapeAtPath(file *syntax.File, src []byte, off int, path []string) *syntax.DataShape {
 	if file == nil || len(path) == 0 {
 		return nil
 	}
 	switch path[0] {
-	case "bridge", "data", "props":
+	case "props":
 		if len(path) < 2 {
 			return nil
 		}
-		var t *syntax.Type
-		if path[0] == "props" {
-			if pr := file.Prop(path[1]); pr != nil {
-				t = &pr.Type
-			}
-		} else if dv := file.Var(path[1]); dv != nil {
-			t = &dv.Type
-		}
-		if t == nil {
+		pr := file.Prop(path[1])
+		if pr == nil {
 			return nil
 		}
-		return shapeInPath(file, shapeOfType(file, t), path[2:])
+		return shapeInPath(file, shapeOfType(file, &pr.Type), path[2:])
+	case "store":
+		if len(path) < 3 {
+			return nil
+		}
+		st := file.Store(path[1])
+		if st == nil || (!st.Global && st.Src != file.Src) {
+			return nil
+		}
+		field := st.Field(path[2])
+		if field == nil {
+			return nil
+		}
+		return shapeInPath(file, shapeOfType(file, &field.Type), path[3:])
 	}
 	return shapeInPath(file, loopShapeAt(file, src, off, path[0]), path[1:])
 }
@@ -894,8 +990,8 @@ func shapeInPath(file *syntax.File, sh *syntax.DataShape, path []string) *syntax
 }
 
 // refItems completes the member of a dotted reference: a reserved namespace
-// (`app.`, `window.`), the `props` block, the `bridge` block (also spelled
-// `data`), a loop variable or an element id.
+// (`app.`, `window.`), the `props` block, the `store` namespace, a loop variable
+// or an element id.
 func refItems(file *syntax.File, src []byte, off int, ref string) []completionResult {
 	if file == nil {
 		return nil
@@ -920,14 +1016,60 @@ func refItems(file *syntax.File, src []byte, off int, ref string) []completionRe
 		return parentItems(file, off, 1)
 	case "props":
 		return fieldItems(file.Props, "props", "An instance sets it as a property on the call.")
-	case "data", "bridge":
-		return fieldItems(file.Vars, ref, "Set it from Go with `ui.SetData(w, …)`. A handler is registered with `ui.SetHandler`.")
+	case "store":
+		return storeNameItems(file)
 	}
 	sh := loopShapeAt(file, src, off, ref)
 	if sh == nil {
 		return idMemberItems(file, ref)
 	}
 	return fieldItems(sh.Fields, ref, "Field of `"+sh.Name+"`.")
+}
+
+// storeNameItems lists the stores a file may read: every global store plus the
+// local store declared in the same file.
+func storeNameItems(file *syntax.File) []completionResult {
+	if file == nil {
+		return nil
+	}
+	out := make([]completionResult, 0, len(file.Stores))
+	for _, st := range file.Stores {
+		if !st.Global && st.Src != file.Src {
+			continue
+		}
+		out = append(out, completionResult{
+			Label:  st.Name,
+			Kind:   kindClass,
+			Detail: "store",
+			Documentation: &doc{Kind: "markdown", Value: "**store." + st.Name + "**\n\n" +
+				"A named store declared in " + st.Src + ". Set a field from Go with `window.Store(\"" + st.Name + "\").SetData(…)`; register a handler with `SetHandler`."},
+		})
+	}
+	return out
+}
+
+// storeFieldItems lists a store's fields, marking handlers with a call.
+func storeFieldItems(st *syntax.DataStore) []completionResult {
+	if st == nil {
+		return nil
+	}
+	out := make([]completionResult, 0, len(st.Fields))
+	for _, f := range st.Fields {
+		label, kind, note := f.Name, kindProperty, "Set it from Go with `window.Store(\""+st.Name+"\").SetData(\""+f.Name+"\", …)`."
+		if f.Type.Kind == syntax.TypeFunc {
+			label = f.Name + "()"
+			kind = kindFunction
+			note = "A handler; call it in an event such as `onClick: store." + st.Name + "." + f.Name + "(…)`. Register the body with `window.Store(\"" + st.Name + "\").SetHandler(\"" + f.Name + "\", …)`."
+		}
+		out = append(out, completionResult{
+			Label:  label,
+			Kind:   kind,
+			Detail: "store." + st.Name + "." + f.Name + " · " + f.Type.String(),
+			Documentation: &doc{Kind: "markdown", Value: "**store." + st.Name + "." + f.Name + "**\n\n" +
+				"Type: `" + f.Type.String() + "`\n\n" + note},
+		})
+	}
+	return out
 }
 
 // fieldItems lists declarations as completion items, with their type and the
@@ -952,6 +1094,18 @@ func fieldItems(fields []syntax.Field, prefix, source string) []completionResult
 }
 
 // declDoc is the hover text of one declaration: its Go type and what it holds.
+// storeDoc describes a store declaration for hover.
+func storeDoc(st *syntax.DataStore) string {
+	if st == nil {
+		return ""
+	}
+	where := "local to " + st.Src
+	if st.Global {
+		where = "global"
+	}
+	return "A " + where + " store with " + fmt.Sprint(len(st.Fields)) + " field(s). Set a field from Go with `window.Store(\"" + st.Name + "\").SetData(…)`; register a handler with `SetHandler`."
+}
+
 func declDoc(f syntax.Field, prefix string) string {
 	var b strings.Builder
 	b.WriteString("Type: `" + f.Type.String() + "`")
@@ -1210,17 +1364,25 @@ func rangeElemShape(file *syntax.File, blk *syntax.Block) *syntax.DataShape {
 		return nil
 	}
 	var t *syntax.Type
+	path := ref.Path
 	switch ref.ID {
-	case "bridge", "data":
-		if dv := file.Var(ref.Prop); dv != nil {
-			t = &dv.Type
+	case "store":
+		st := file.Store(ref.Prop)
+		if st == nil || (!st.Global && st.Src != file.Src) || len(ref.Path) == 0 {
+			return nil
 		}
+		f := st.Field(ref.Path[0])
+		if f == nil {
+			return nil
+		}
+		t = &f.Type
+		path = ref.Path[1:]
 	case "props":
 		if pr := file.Prop(ref.Prop); pr != nil {
 			t = &pr.Type
 		}
 	}
-	t = typeAtFieldPath(file, t, ref.Path)
+	t = typeAtFieldPath(file, t, path)
 	if t == nil || t.Kind != syntax.TypeSlice {
 		return nil
 	}
@@ -1228,7 +1390,7 @@ func rangeElemShape(file *syntax.File, blk *syntax.Block) *syntax.DataShape {
 }
 
 // typeAtFieldPath walks the fields a reference names after its first one, so a
-// loop over `bridge.device.Users` holds a User.
+// loop over `store.Auth.device.Users` holds a User.
 func typeAtFieldPath(file *syntax.File, t *syntax.Type, path []string) *syntax.Type {
 	for _, name := range path {
 		sh := shapeOf(file, t)
@@ -1318,9 +1480,23 @@ func setupAt(file *syntax.File, off int) (syntax.Setup, bool) {
 	return syntax.Setup{}, false
 }
 
+// visibleStoresFor lists the stores a file may read.
+func visibleStoresFor(file *syntax.File, src string) []syntax.DataStore {
+	if file == nil {
+		return nil
+	}
+	out := make([]syntax.DataStore, 0, len(file.Stores))
+	for _, st := range file.Stores {
+		if st.Global || st.Src == src {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
 // setupCompletionItems lists Go names at a position inside a setup body.
 func setupCompletionItems(st syntax.Setup, off int, file *syntax.File) []completionResult {
-	a := gosetup.AnalyzeWithBridge(st.Code, file.Vars, file.Shapes, st.Props)
+	a := gosetup.AnalyzeWithStores(st.Code, visibleStoresFor(file, st.Src), file.Shapes, st.Props)
 	items := a.Complete(off - int(st.Body))
 	out := make([]completionResult, 0, len(items))
 	for _, item := range items {
@@ -1496,17 +1672,21 @@ func valueItems(file *syntax.File, prop string, src []byte, off int, prefix stri
 				Documentation: &doc{Kind: "markdown", Value: "**props." + f.Name + "**\n\n" + f.Type.String() + "\n\nThe instance passes the handler this fragment calls."},
 			})
 		}
-		for _, f := range file.Vars {
-			if f.Type.Kind != syntax.TypeFunc {
-				continue
+		for _, st := range visibleStoresFor(file, file.Src) {
+			for _, f := range st.Fields {
+				if f.Type.Kind != syntax.TypeFunc {
+					continue
+				}
+				name := "store." + st.Name + "." + f.Name
+				out = append(out, completionResult{
+					Label:      name + "(…)",
+					InsertText: name + "(",
+					Kind:       kindFunction,
+					Detail:     "handler call · " + f.Type.String(),
+					Documentation: &doc{Kind: "markdown", Value: "**" + name + "**\n\n" + f.Type.String() +
+						"\n\nRuns the Go handler registered with `window.Store(\"" + st.Name + "\").SetHandler(\"" + f.Name + "\", …)` when this event fires."},
+				})
 			}
-			out = append(out, completionResult{
-				Label:         "bridge." + f.Name + "(…)",
-				InsertText:    "bridge." + f.Name + "(",
-				Kind:          kindFunction,
-				Detail:        "handler call · " + f.Type.String(),
-				Documentation: &doc{Kind: "markdown", Value: "**bridge." + f.Name + "**\n\n" + f.Type.String() + "\n\nRuns the Go handler registered with `ui.SetHandler(w, \"" + f.Name + "\", …)` when this event fires."},
-			})
 		}
 		// An event can drive an animation or a scroll area by id without a Go
 		// handler.
@@ -1771,7 +1951,7 @@ func memberItems(file *syntax.File, src []byte, off int) []completionResult {
 			Detail:        name + " · handler call",
 			InsertText:    name + ": ",
 			Snippet:       name + ": $0",
-			Documentation: &doc{Kind: "markdown", Value: "**" + name + "** on `" + el.Name + "`\n\nBridge handler call, for example `" + name + ": bridge.onOpen(...)`. It runs only when the event fires."},
+			Documentation: &doc{Kind: "markdown", Value: "**" + name + "** on `" + el.Name + "`\n\nStore handler call, for example `" + name + ": store.Auth.onOpen(...)`. It runs only when the event fires."},
 		})
 	}
 	if el.Children {
@@ -1897,7 +2077,7 @@ func (s *Server) hover(raw json.RawMessage) any {
 	}
 	idx := newLineIndex(d.text)
 	off := idx.offset(pos)
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil {
 		return nil
 	}
@@ -1911,11 +2091,20 @@ func (s *Server) hover(raw json.RawMessage) any {
 			}
 		}
 	}
-	for _, dv := range file.Vars {
-		if start, end := int(dv.NameAt), int(dv.NameAt)+len(dv.Name); off >= start && off <= end {
+	for _, st := range file.Stores {
+		if start, end := int(st.NameAt), int(st.NameAt)+len(st.Name); off >= start && off <= end {
 			return map[string]any{
-				"contents": doc{Kind: "markdown", Value: "**bridge." + dv.Name + "**\n\n" + declDoc(dv, "bridge")},
+				"contents": doc{Kind: "markdown", Value: "**store " + st.Name + "**\n\n" + storeDoc(&st)},
 				"range":    idx.at(start, end),
+			}
+		}
+		for _, f := range st.Fields {
+			start, end := int(f.NameAt), int(f.NameAt)+len(f.Name)
+			if off >= start && off <= end {
+				return map[string]any{
+					"contents": doc{Kind: "markdown", Value: "**store." + st.Name + "." + f.Name + "**\n\n" + declDoc(f, "store field")},
+					"range":    idx.at(start, end),
+				}
 			}
 		}
 	}
@@ -2330,7 +2519,7 @@ func (s *Server) symbols(raw json.RawMessage) any {
 	if d == nil {
 		return nil
 	}
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil || file.Root == nil {
 		return []symbol{}
 	}
@@ -2414,7 +2603,7 @@ func (s *Server) foldingRanges(raw json.RawMessage) any {
 	if d == nil {
 		return nil
 	}
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil || file.Root == nil {
 		return []foldingRange{}
 	}
@@ -2472,7 +2661,7 @@ func (s *Server) definition(raw json.RawMessage) any {
 	if !ok {
 		return nil
 	}
-	file, diag := syntax.Parse(d.text)
+	file, diag := s.parseDoc(d)
 	if !diag.Empty() || file == nil {
 		return nil
 	}
@@ -2546,30 +2735,31 @@ func (s *Server) definition(raw json.RawMessage) any {
 			return []location{{URI: d.uri, Range: idx.at(at, at+n)}}
 		}
 		switch r.ID {
-		case "bridge", "data":
+		case "store":
+			st := file.Store(r.Prop)
 			switch {
 			case seg == 0:
-				// The keyword may be the first byte of the file, so 0 is a
-				// valid position; the text tells bridge from data.
-				at := int(file.BridgeAt)
-				if at+len("bridge") <= len(d.text) {
-					n := len("bridge")
-					if at+len("data") <= len(d.text) && string(d.text[at:at+4]) == "data" {
-						n = len("data")
-					}
-					if string(d.text[at:at+n]) == "bridge" || string(d.text[at:at+n]) == "data" {
-						return []location{{URI: d.uri, Range: idx.at(at, at+n)}}
-					}
+				if int(file.StoreAt)+len("store") <= len(d.text) &&
+					string(d.text[file.StoreAt:file.StoreAt+syntax.Pos(len("store"))]) == "store" {
+					return []location{{URI: d.uri, Range: idx.at(int(file.StoreAt), int(file.StoreAt)+len("store"))}}
 				}
 			case seg == 1:
-				if dv := file.Var(r.Prop); dv != nil {
-					return []location{{URI: d.uri, Range: idx.at(int(dv.NameAt), int(dv.NameAt)+len(dv.Name))}}
+				if st != nil {
+					return []location{{URI: d.uri, Range: idx.at(int(st.NameAt), int(st.NameAt)+len(st.Name))}}
 				}
 			default:
-				if dv := file.Var(r.Prop); dv != nil {
-					if field := typeFieldAt(file, &dv.Type, r.Path, seg-2); field != nil {
-						return []location{{URI: d.uri, Range: idx.at(int(field.NameAt), int(field.NameAt)+len(field.Name))}}
-					}
+				if st == nil || len(r.Path) == 0 {
+					return nil
+				}
+				field := st.Field(r.Path[0])
+				if field == nil {
+					return nil
+				}
+				if seg == 2 {
+					return []location{{URI: d.uri, Range: idx.at(int(field.NameAt), int(field.NameAt)+len(field.Name))}}
+				}
+				if next := typeFieldAt(file, &field.Type, r.Path[1:], seg-3); next != nil {
+					return []location{{URI: d.uri, Range: idx.at(int(next.NameAt), int(next.NameAt)+len(next.Name))}}
 				}
 			}
 		case "props":
@@ -3253,7 +3443,7 @@ func identAt(file *syntax.File, off int) *syntax.Ident {
 }
 
 // setupCallAt returns the call whose bare function name contains off, which is
-// a call into a setup block rather than a bridge handler or an element method.
+// a call into a setup block rather than a store handler or an element method.
 func setupCallAt(file *syntax.File, off int) *syntax.Call {
 	var found *syntax.Call
 	walkFileValues(file, func(v syntax.Value) {
@@ -3292,7 +3482,7 @@ func refSegment(r *syntax.Ref, off int) int {
 }
 
 // typeRefAt finds a declared type name under off in a field, a prop or a
-// bridge variable, so `[]Connection` can jump to `type Connection`.
+// store field, so `[]Connection` can jump to `type Connection`.
 func typeRefAt(file *syntax.File, off int) *syntax.Type {
 	var found *syntax.Type
 	var visit func(*syntax.Type)
@@ -3311,8 +3501,10 @@ func typeRefAt(file *syntax.File, off int) *syntax.Type {
 		}
 		visit(t.Result)
 	}
-	for i := range file.Vars {
-		visit(&file.Vars[i].Type)
+	for i := range file.Stores {
+		for j := range file.Stores[i].Fields {
+			visit(&file.Stores[i].Fields[j].Type)
+		}
 	}
 	for i := range file.Props {
 		visit(&file.Props[i].Type)
@@ -3365,19 +3557,19 @@ func setupDefinitionAt(file *syntax.File, st syntax.Setup, off int) (int, int, b
 		return true
 	})
 	if sel != nil {
-		if base, parts, ok := selectorPath(sel.X); ok && (base == "bridge" || base == "data") {
+		if base, parts, ok := selectorPath(sel.X); ok && base == "store" {
 			// selectorPath returns everything before the selected member; the
 			// member the cursor is on is this selector's Sel.
 			parts = append(parts, sel.Sel.Name)
-			dv := file.Var(parts[0])
-			if dv == nil {
+			st := file.Store(parts[0])
+			if st == nil {
 				return 0, 0, false
 			}
 			if len(parts) == 1 {
-				return int(dv.NameAt), len(dv.Name), true
+				return int(st.NameAt), len(st.Name), true
 			}
-			if field := typeFieldAt(file, &dv.Type, parts[1:], len(parts)-2); field != nil {
-				return int(field.NameAt), len(field.Name), true
+			if f := st.Field(parts[1]); f != nil {
+				return int(f.NameAt), len(f.Name), true
 			}
 			return 0, 0, false
 		}
@@ -3396,7 +3588,7 @@ func setupDefinitionAt(file *syntax.File, st syntax.Setup, off int) (int, int, b
 	return 0, 0, false
 }
 
-// selectorPath splits `bridge.selectedDevice.CPUUsage` into its base and the
+// selectorPath splits `store.Auth.selectedDevice.CPUUsage` into its base and the
 // selected field names after it.
 func selectorPath(e ast.Expr) (base string, parts []string, ok bool) {
 	switch x := e.(type) {
@@ -3733,7 +3925,7 @@ func setupDoc(file *syntax.File, name, scope string) string {
 		if st.Src != scope {
 			continue
 		}
-		a := gosetup.AnalyzeWithBridge(st.Code, file.Vars, file.Shapes, st.Props)
+		a := gosetup.AnalyzeWithStores(st.Code, visibleStoresFor(file, st.Src), file.Shapes, st.Props)
 		for _, sym := range a.Symbols() {
 			if sym.Name == name {
 				kind, detail = sym.Kind, sym.Detail
@@ -4228,9 +4420,11 @@ func fragmentValueItems(file *syntax.File, prop string, frag *syntax.Prop, prefi
 	if frag != nil {
 		switch frag.Type.Kind {
 		case syntax.TypeFunc:
-			for _, f := range file.Vars {
-				if f.Type.Kind == syntax.TypeFunc {
-					out = append(out, handlerCallItem("bridge", f.Name, f.Type.String()))
+			for _, st := range visibleStoresFor(file, file.Src) {
+				for _, f := range st.Fields {
+					if f.Type.Kind == syntax.TypeFunc {
+						out = append(out, handlerCallItem("store."+st.Name, f.Name, f.Type.String()))
+					}
 				}
 			}
 			return out
@@ -4251,14 +4445,20 @@ func fragmentValueItems(file *syntax.File, prop string, frag *syntax.Prop, prefi
 			}
 		}
 	}
-	for _, f := range file.Vars {
-		out = append(out, completionResult{
-			Label:         "bridge." + f.Name,
-			InsertText:    "bridge." + f.Name,
-			Kind:          kindVariable,
-			Detail:        "bridge." + f.Name + " · " + f.Type.String(),
-			Documentation: &doc{Kind: "markdown", Value: "**bridge." + f.Name + "**\n\n" + declDoc(f, "bridge")},
-		})
+	for _, st := range visibleStoresFor(file, file.Src) {
+		for _, f := range st.Fields {
+			if f.Type.Kind == syntax.TypeFunc {
+				continue
+			}
+			name := "store." + st.Name + "." + f.Name
+			out = append(out, completionResult{
+				Label:         name,
+				InsertText:    name,
+				Kind:          kindVariable,
+				Detail:        name + " · " + f.Type.String(),
+				Documentation: &doc{Kind: "markdown", Value: "**" + name + "**\n\n" + declDoc(f, "store field")},
+			})
+		}
 	}
 	if frag == nil || frag.Type.Kind == syntax.TypeScalar {
 		out = append(out, builtinItems()...)
@@ -4291,7 +4491,7 @@ func fragmentSlots(frag *syntax.File) []string {
 	return out
 }
 
-// handlerCallItem is the completion item for calling a bridge handler.
+// handlerCallItem is the completion item for calling a store handler.
 func handlerCallItem(ns, name, sig string) completionResult {
 	detail := "handler call"
 	if sig != "" {
@@ -4391,7 +4591,7 @@ func childElement(parent string) string {
 }
 
 // declItems lists what a .goi file may declare before its window: an import, a
-// props or bridge block, a row type. They are the only words legal outside an
+// props or store block, a row type. They are the only words legal outside an
 // element, so they complete there and nowhere else.
 func declItems() []completionResult {
 	return []completionResult{
@@ -4410,23 +4610,18 @@ func declItems() []completionResult {
 				"one as `props.Name` in a value, and an event reads a handler here."},
 		},
 		{
-			Label: "bridge", Kind: kindKeyword, Detail: "declaration",
-			Snippet: "bridge {\n\t$0\n}",
-			Documentation: &doc{Kind: "markdown", Value: "**bridge { count int }**\n\n" +
-				"Declares the values and handlers the app fills from Go with `ui.SetData` and " +
-				"`ui.SetHandler`. A design reads one as `bridge.count`."},
-		},
-		{
-			Label: "data", Kind: kindKeyword, Detail: "declaration",
-			Snippet: "data {\n\t$0\n}",
-			Documentation: &doc{Kind: "markdown", Value: "**data { rows []Row }**\n\n" +
-				"The older spelling of a `bridge` block; both declare the same variables."},
+			Label: "store", Kind: kindKeyword, Detail: "declaration",
+			Snippet: "store ${1:Name} {\n\t$0\n}",
+			Documentation: &doc{Kind: "markdown", Value: "**store Auth { username string }**\n\n" +
+				"Declares a named store. Go sets a field with `window.Store(\"Auth\").SetData(…)` and " +
+				"registers a handler with `SetHandler`; a design reads one as `store.Auth.username`. " +
+				"A store in a `*.store.goi` file is global; one in a page file is local to that page."},
 		},
 		{
 			Label: "type", Kind: kindKeyword, Detail: "declaration",
 			Snippet: "type ${1:Name} struct {\n\t$0\n}",
 			Documentation: &doc{Kind: "markdown", Value: "**type Row struct { title string }**\n\n" +
-				"Declares the shape of one row a `for … range` loop walks. A `bridge` slice of this " +
+				"Declares the shape of one row a `for … range` loop walks. A store field of this " +
 				"type becomes `[]Row`."},
 		},
 	}
@@ -4448,7 +4643,7 @@ func modifierItems() []completionResult {
 		{
 			Label: "conditional", Kind: kindKeyword, Detail: "modifier",
 			InsertText: "conditional ",
-			Documentation: &doc{Kind: "markdown", Value: "**conditional { bridge.isWide: 10 default: 4 }**\n\n" +
+			Documentation: &doc{Kind: "markdown", Value: "**conditional { store.Auth.isWide: 10 default: 4 }**\n\n" +
 				"The first true condition picks the value, and `default` is the fallback when none " +
 				"is true. Write entries as `condition: value`."},
 		},

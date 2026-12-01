@@ -20,19 +20,19 @@ import (
 // fragment instance is a pair of closures over local variables, not another
 // interpreter.
 type program struct {
-	m         *machine
-	st        syntax.Setup
-	code      string
-	src       string
-	pkg       string
-	bridgePkg string
-	imports   []gosetup.Import
-	funcs     map[string]bool
-	values    map[string]bool
-	hasBridge bool
-	// writesBridge is set when the body assigns a bridge field, so only those
+	m        *machine
+	st       syntax.Setup
+	code     string
+	src      string
+	pkg      string
+	storePkg string
+	imports  []gosetup.Import
+	funcs    map[string]bool
+	values   map[string]bool
+	hasStore bool
+	// writesStore is set when the body assigns a bridge field, so only those
 	// files pay to compare and publish the values after a call.
-	writesBridge bool
+	writesStore bool
 
 	newFn      reflect.Value
 	compiled   bool
@@ -51,27 +51,27 @@ type programInstance struct {
 	syncProps reflect.Value
 }
 
-func newProgram(st syntax.Setup, vars []syntax.DataVar, shapes []syntax.DataShape, index int, m *machine) (*program, error) {
-	bridgePkg := fmt.Sprintf("goisetup%d", index)
+func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape, index int, m *machine) (*program, error) {
+	storePkg := fmt.Sprintf("goisetup%d", index)
 	body, imports := gosetup.PrepareImports(st.Code)
-	src, err := programSource(st, body, imports, vars, shapes, bridgePkg)
+	src, err := programSource(st, body, imports, stores, shapes, storePkg)
 	if err != nil {
 		return nil, err
 	}
 	p := &program{
-		m:         m,
-		st:        st,
-		code:      body,
-		src:       src,
-		imports:   imports,
-		pkg:       fmt.Sprintf("goi%d", index),
-		bridgePkg: bridgePkg,
-		hasBridge: len(vars) > 0,
-		synced:    ^uint64(0),
+		m:        m,
+		st:       st,
+		code:     body,
+		src:      src,
+		imports:  imports,
+		pkg:      fmt.Sprintf("goi%d", index),
+		storePkg: storePkg,
+		hasStore: len(storesVisible(stores, st.Src)) > 0,
+		synced:   ^uint64(0),
 	}
 	p.funcs, _ = functionNames(st.Code)
 	p.values, _ = valueNames(body)
-	p.writesBridge = bridgeWrites(body)
+	p.writesStore = storeWrites(body)
 	return p, nil
 }
 
@@ -91,9 +91,9 @@ func (p *program) compile() error {
 		return p.compileErr
 	}
 	if err := m.i.Use(interp.Exports{
-		p.bridgePkg + "/" + p.bridgePkg: {
-			"Data":        reflect.ValueOf(p.bridgeData),
-			"Call":        reflect.ValueOf(p.bridgeCall),
+		p.storePkg + "/" + p.storePkg: {
+			"Data":        reflect.ValueOf(p.storeData),
+			"Call":        reflect.ValueOf(p.storeCall),
 			"AsString":    reflect.ValueOf(asString),
 			"AsBool":      reflect.ValueOf(asBool),
 			"AsInt":       reflect.ValueOf(asInt),
@@ -150,7 +150,7 @@ func (p *program) newInstance(get func() map[string]any) *programInstance {
 	}
 }
 
-func (p *program) bridgeData(name string) (any, bool) {
+func (p *program) storeData(name string) (any, bool) {
 	if p == nil || p.m.data == nil {
 		return nil, false
 	}
@@ -158,23 +158,23 @@ func (p *program) bridgeData(name string) (any, bool) {
 	if !ok {
 		return nil, false
 	}
-	return bridgeDataValue(v), true
+	return storeDataValue(v), true
 }
 
-func (p *program) bridgeCall(name string, args ...any) (any, error) {
+func (p *program) storeCall(name string, args ...any) (any, error) {
 	if p == nil || p.m.call == nil {
-		return nil, fmt.Errorf("setup bridge is not bound to a window yet")
+		return nil, fmt.Errorf("setup store is not bound to a window yet")
 	}
 	// Publish a local bridge assignment before the handler can change data and
 	// make the next sync overwrite it.
 	p.flushLocal()
 	v, err := p.m.call(name, args)
-	_ = p.syncBridge()
-	return bridgeDataValue(v), err
+	_ = p.syncStore()
+	return storeDataValue(v), err
 }
 
-func (p *program) syncBridge() error {
-	if p == nil || !p.hasBridge || p.m.version == nil {
+func (p *program) syncStore() error {
+	if p == nil || !p.hasStore || p.m.version == nil {
 		return nil
 	}
 	v := p.m.version()
@@ -182,14 +182,14 @@ func (p *program) syncBridge() error {
 		return nil
 	}
 	p.synced = v
-	if _, err := p.m.i.Eval(p.pkg + ".goiSyncBridge()"); err != nil {
-		return fmt.Errorf("setup bridge: %w", err)
+	if _, err := p.m.i.Eval(p.pkg + ".goiSyncStore()"); err != nil {
+		return fmt.Errorf("setup store: %w", err)
 	}
-	p.last = p.bridgeValues()
+	p.last = p.storeValues()
 	return nil
 }
 
-func (p *program) bridgeValues() map[string]any {
+func (p *program) storeValues() map[string]any {
 	if p == nil || !p.flush.IsValid() {
 		return nil
 	}
@@ -206,7 +206,7 @@ func (p *program) flushLocal() {
 	if p == nil || p.m == nil || p.m.set == nil {
 		return
 	}
-	after := p.bridgeValues()
+	after := p.storeValues()
 	if after == nil {
 		return
 	}
@@ -227,7 +227,7 @@ func (p *programInstance) sync() {
 	if p != nil && p.syncProps.IsValid() && !p.syncProps.IsNil() {
 		p.syncProps.Call(nil)
 	}
-	_ = p.p.syncBridge()
+	_ = p.p.syncStore()
 }
 
 func (p *programInstance) Value(name string) (any, bool) {
@@ -251,7 +251,7 @@ func (p *programInstance) Call(name string, args []any) (result any, found bool,
 		return nil, false, nil
 	}
 	p.sync()
-	if p.p.writesBridge {
+	if p.p.writesStore {
 		defer p.p.flushLocal()
 	}
 	if args == nil {
@@ -280,7 +280,7 @@ func (p *programInstance) Call(name string, args []any) (result any, found bool,
 // programSource turns top-level setup declarations into one closure factory.
 // Package variables become locals of goiNewSetup, so every call captures its
 // own state while the interpreter compiles the file once.
-func programSource(st syntax.Setup, body string, imports []gosetup.Import, vars []syntax.DataVar, shapes []syntax.DataShape, bridgePkg string) (string, error) {
+func programSource(st syntax.Setup, body string, imports []gosetup.Import, stores []syntax.DataStore, shapes []syntax.DataShape, storePkg string) (string, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "_.go", "package setup\n"+body, parser.ParseComments)
 	if err != nil {
@@ -402,25 +402,28 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, vars 
 		// The factory below uses these names for its own locals.
 		switch name {
 		case "goiSetup", "goiNewSetup", "value", "call", "goiName", "goiArgs", "goiRest", "goiArg",
-			"goiMount", "goiUnmount", "goiFlush", "goiSetProps", "goiSyncBridge":
+			"goiMount", "goiUnmount", "goiFlush", "goiSetProps", "goiSyncStore":
 			return "", fmt.Errorf("setup name %s collides with the generated program", name)
 		}
 	}
 
-	needsGoisetup := len(vars) > 0
+	needsGoisetup := len(stores) > 0
 	for _, fn := range funcs {
 		if fn.Type.Params != nil && len(fn.Type.Params.List) > 0 {
 			needsGoisetup = true
 		}
 	}
 
-	pre, decl := gosetup.BridgeParts(vars, shapes, st.Props, bridgePkg)
+	vis := storesVisible(stores, st.Src)
+	pre, decl := gosetup.StoreParts(vis, shapes, st.Props, storePkg)
+	if len(stores) > 0 {
+	}
 	var b strings.Builder
 	b.WriteString(gosetup.ImportBlock(imports))
 	if pre != "" {
 		b.WriteString(pre)
 	} else if needsGoisetup {
-		b.WriteString("import " + bridgePkg + " \"" + bridgePkg + "\"\n\n")
+		b.WriteString("import " + storePkg + " \"" + storePkg + "\"\n\n")
 	}
 	for _, decl := range consts {
 		writeLine(&b, st, decl.line)
@@ -443,8 +446,8 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, vars 
 	}
 	b.WriteString(decl)
 	b.WriteString("\n")
-	if len(vars) > 0 {
-		b.WriteString("func goiSyncBridge() { (&bridge).goiSync() }\n\n")
+	if len(vis) > 0 {
+		b.WriteString("func goiSyncStore() { (&store).goiSync() }\n\n")
 	}
 	b.WriteString("type goiSetup struct {\nValue func(string) any\nCall func(string, []any) (any, error)\nMount func()\nUnmount func()\nSyncProps func()\nFlush func() map[string]any\n}\n\n")
 	b.WriteString("func goiNewSetup(goiGet func() map[string]any) *goiSetup {\n")
@@ -502,7 +505,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, vars 
 
 	b.WriteString("call := func(goiName string, goiArgs []any) (any, error) {\nswitch goiName {\n")
 	for _, fn := range funcs {
-		call, err := callCase(fn, bridgePkg)
+		call, err := callCase(fn, storePkg)
 		if err != nil {
 			return "", err
 		}
@@ -637,9 +640,9 @@ func functionValues(code string) (map[string]bool, error) {
 	return out, nil
 }
 
-// bridgeWrites reports whether the body assigns a bridge field, directly or
-// through ++ and +=. A file that only reads the bridge skips the flush work.
-func bridgeWrites(code string) bool {
+// storeWrites reports whether the body assigns a store field, directly or
+// through ++ and +=. A file that only reads the store skips the flush work.
+func storeWrites(code string) bool {
 	f, err := parser.ParseFile(token.NewFileSet(), "_.go", "package setup\n"+code, 0)
 	if err != nil {
 		return false
@@ -649,12 +652,12 @@ func bridgeWrites(code string) bool {
 		switch x := n.(type) {
 		case *ast.AssignStmt:
 			for _, lhs := range x.Lhs {
-				if isBridgeTarget(lhs) {
+				if isStoreTarget(lhs) {
 					found = true
 				}
 			}
 		case *ast.IncDecStmt:
-			if isBridgeTarget(x.X) {
+			if isStoreTarget(x.X) {
 				found = true
 			}
 		}
@@ -663,18 +666,18 @@ func bridgeWrites(code string) bool {
 	return found
 }
 
-// isBridgeTarget reports whether an assignment target starts at bridge, so a
+// isStoreTarget reports whether an assignment target starts at store, so a
 // nested field or one row of a list counts too.
-func isBridgeTarget(e ast.Expr) bool {
+func isStoreTarget(e ast.Expr) bool {
 	switch x := e.(type) {
 	case *ast.Ident:
-		return x.Name == "bridge"
+		return x.Name == "store"
 	case *ast.SelectorExpr:
-		return isBridgeTarget(x.X)
+		return isStoreTarget(x.X)
 	case *ast.IndexExpr:
-		return isBridgeTarget(x.X)
+		return isStoreTarget(x.X)
 	case *ast.StarExpr:
-		return isBridgeTarget(x.X)
+		return isStoreTarget(x.X)
 	}
 	return false
 }
@@ -726,7 +729,7 @@ func nodeText(fset *token.FileSet, n ast.Node) (string, error) {
 	return b.String(), nil
 }
 
-func callCase(fn *ast.FuncDecl, bridgePkg string) (string, error) {
+func callCase(fn *ast.FuncDecl, storePkg string) (string, error) {
 	var params []*ast.Field
 	if fn.Type.Params != nil {
 		params = fn.Type.Params.List
@@ -743,7 +746,7 @@ func callCase(fn *ast.FuncDecl, bridgePkg string) (string, error) {
 			if !ok {
 				return "", fmt.Errorf("setup function %s has a non-primitive variadic parameter", fn.Name.Name)
 			}
-			conv, ok := argConversion(typ.Name, "goiArg", bridgePkg)
+			conv, ok := argConversion(typ.Name, "goiArg", storePkg)
 			if !ok {
 				return "", fmt.Errorf("setup function %s has an unsupported variadic parameter %s", fn.Name.Name, typ.Name)
 			}
@@ -762,7 +765,7 @@ func callCase(fn *ast.FuncDecl, bridgePkg string) (string, error) {
 		// One declaration may name several parameters (`usage, capacity uint`),
 		// and each takes the argument at its own position.
 		for j := 0; j < n; j++ {
-			conv, ok := argConversion(typ.Name, fmt.Sprintf("goiArgs[%d]", index), bridgePkg)
+			conv, ok := argConversion(typ.Name, fmt.Sprintf("goiArgs[%d]", index), storePkg)
 			if !ok {
 				return "", fmt.Errorf("setup function %s has an unsupported parameter %s", fn.Name.Name, typ.Name)
 			}
@@ -782,38 +785,38 @@ func callCase(fn *ast.FuncDecl, bridgePkg string) (string, error) {
 	return b.String(), nil
 }
 
-func argConversion(name, expr, bridgePkg string) (string, bool) {
+func argConversion(name, expr, storePkg string) (string, bool) {
 	switch name {
 	case "string":
-		return bridgePkg + ".AsString(" + expr + ")", true
+		return storePkg + ".AsString(" + expr + ")", true
 	case "bool":
-		return bridgePkg + ".AsBool(" + expr + ")", true
+		return storePkg + ".AsBool(" + expr + ")", true
 	case "int":
-		return bridgePkg + ".AsInt(" + expr + ")", true
+		return storePkg + ".AsInt(" + expr + ")", true
 	case "int8":
-		return "int8(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "int8(" + storePkg + ".AsInt(" + expr + "))", true
 	case "int16":
-		return "int16(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "int16(" + storePkg + ".AsInt(" + expr + "))", true
 	case "int32":
-		return "int32(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "int32(" + storePkg + ".AsInt(" + expr + "))", true
 	case "int64":
-		return "int64(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "int64(" + storePkg + ".AsInt(" + expr + "))", true
 	case "uint":
-		return "uint(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "uint(" + storePkg + ".AsInt(" + expr + "))", true
 	case "uint8", "byte":
-		return "byte(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "byte(" + storePkg + ".AsInt(" + expr + "))", true
 	case "uint16":
-		return "uint16(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "uint16(" + storePkg + ".AsInt(" + expr + "))", true
 	case "uint64":
-		return "uint64(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "uint64(" + storePkg + ".AsInt(" + expr + "))", true
 	case "uintptr":
-		return "uintptr(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "uintptr(" + storePkg + ".AsInt(" + expr + "))", true
 	case "rune":
-		return "rune(" + bridgePkg + ".AsInt(" + expr + "))", true
+		return "rune(" + storePkg + ".AsInt(" + expr + "))", true
 	case "float32":
-		return "float32(" + bridgePkg + ".AsFloat(" + expr + "))", true
+		return "float32(" + storePkg + ".AsFloat(" + expr + "))", true
 	case "float64":
-		return bridgePkg + ".AsFloat(" + expr + ")", true
+		return storePkg + ".AsFloat(" + expr + ")", true
 	case "any":
 		return expr, true
 	}

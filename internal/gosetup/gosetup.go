@@ -61,12 +61,11 @@ func Analyze(code string) *Analysis {
 	return analyze(code, prefix+block+body, len(prefix)+len(block))
 }
 
-// AnalyzeWithBridge is Analyze with the design's bridge declarations exposed as
-// the `bridge` value, so setup code that reads a variable or calls a handler
-// type-checks.
-func AnalyzeWithBridge(code string, vars []syntax.DataVar, shapes []syntax.DataShape, props []syntax.Prop) *Analysis {
+// AnalyzeWithStores is Analyze with the design's stores exposed as the `store`
+// value, so setup code that reads a field or calls a handler type-checks.
+func AnalyzeWithStores(code string, stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop) *Analysis {
 	body, imports := PrepareImports(code)
-	pre, decl := bridgeParts(vars, shapes, props, "goisetup")
+	pre, decl := storeParts(stores, shapes, props, "goisetup")
 	block := ImportBlock(imports)
 	return analyze(code, prefix+block+pre+body+"\n"+decl, len(prefix)+len(block)+len(pre))
 }
@@ -85,7 +84,7 @@ func analyze(code, source string, base int) *Analysis {
 		Types:  map[ast.Expr]types.TypeAndValue{},
 	}
 	conf := types.Config{
-		Importer: bridgeImporter{base: importer.Default()},
+		Importer: storeImporter{base: importer.Default()},
 		Error: func(err error) {
 			if e, ok := err.(types.Error); ok {
 				off := fset.Position(e.Pos).Offset - base
@@ -309,39 +308,39 @@ func (a *Analysis) keywordItems(word string) []Item {
 	return out
 }
 
-// BridgeSource is the Go source a setup scope evaluates: the user body plus a
-// generated `bridge` value and methods for the design's declarations.
-func BridgeSource(code string, vars []syntax.DataVar, shapes []syntax.DataShape, props []syntax.Prop) string {
-	return BridgeSourcePkg(code, vars, shapes, props, "goisetup")
+// StoreSource is the Go source a setup scope evaluates: the user body plus a
+// generated `store` value and methods for the design's declarations.
+func StoreSource(code string, stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop) string {
+	return StoreSourcePkg(code, stores, shapes, props, "goisetup")
 }
 
-// BridgeSourcePkg is BridgeSource with a named synthetic package, so several
+// StoreSourcePkg is StoreSource with a named synthetic package, so several
 // setup files in one interpreter can each bind their own Data and Call.
-func BridgeSourcePkg(code string, vars []syntax.DataVar, shapes []syntax.DataShape, props []syntax.Prop, pkg string) string {
-	pre, decl := bridgeParts(vars, shapes, props, pkg)
+func StoreSourcePkg(code string, stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string) string {
+	pre, decl := storeParts(stores, shapes, props, pkg)
 	return pre + code + "\n" + decl
 }
 
-// BridgePrelude is the generated import a setup program needs for bridge access.
-func BridgePrelude(vars []syntax.DataVar, props []syntax.Prop) string {
-	pre, _ := bridgeParts(vars, nil, props, "goisetup")
+// StorePrelude is the generated import a setup program needs for store access.
+func StorePrelude(stores []syntax.DataStore, props []syntax.Prop) string {
+	pre, _ := storeParts(stores, nil, props, "goisetup")
 	return pre
 }
 
-// BridgeDecls is the generated bridge value and its methods.
-func BridgeDecls(vars []syntax.DataVar, shapes []syntax.DataShape, props []syntax.Prop) string {
-	_, decl := bridgeParts(vars, shapes, props, "goisetup")
+// StoreDecls is the generated store value and its methods.
+func StoreDecls(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop) string {
+	_, decl := storeParts(stores, shapes, props, "goisetup")
 	return decl
 }
 
-// BridgeParts is the import and declarations a setup program needs, generated
+// StoreParts is the import and declarations a setup program needs, generated
 // once because the shape converters are not cheap to write twice.
-func BridgeParts(vars []syntax.DataVar, shapes []syntax.DataShape, props []syntax.Prop, pkg string) (pre, decl string) {
-	return bridgeParts(vars, shapes, props, pkg)
+func StoreParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string) (pre, decl string) {
+	return storeParts(stores, shapes, props, pkg)
 }
 
-func bridgeParts(vars []syntax.DataVar, shapes []syntax.DataShape, props []syntax.Prop, pkg string) (pre, decl string) {
-	if len(vars) == 0 && len(shapes) == 0 && len(props) == 0 {
+func storeParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string) (pre, decl string) {
+	if len(stores) == 0 && len(shapes) == 0 && len(props) == 0 {
 		// The setup factory always links Flush; an empty program still answers.
 		return "", "func goiFlush() map[string]any { return nil }\n"
 	}
@@ -404,72 +403,78 @@ func bridgeParts(vars []syntax.DataVar, shapes []syntax.DataShape, props []synta
 		}
 		propDecl.WriteString("}\n\n")
 	}
-	var fields, sync, methods strings.Builder
-	for _, v := range vars {
-		if v.Type.Kind == syntax.TypeFunc {
-			params, fixed, rest, variadic := methodParams(v.Type.Args, shapeMap)
-			result := ""
-			if v.Type.Result != nil {
-				result = " " + goType(*v.Type.Result, shapeMap)
-			}
-			fmt.Fprintf(&methods, "func (b goiBridge) %s(%s)%s {\n", v.Name, params, result)
-			call := pkg + ".Call(" + strconv.Quote(v.Name)
-			if variadic {
-				methods.WriteString("\tgoiVarargs := make([]any, 0, ")
-				fmt.Fprintf(&methods, "%d+len(%s))\n", len(fixed), rest)
-				for _, f := range fixed {
-					fmt.Fprintf(&methods, "\tgoiVarargs = append(goiVarargs, %s)\n", f)
+
+	// Each store becomes a generated struct, with one field per value and one
+	// method per handler. The setup source reads them as store.Auth.username
+	// and store.Auth.login(), mirroring the .goi spelling.
+	var storeFields, storeTypes, syncAll, flatFlush strings.Builder
+	dataFields := 0
+	for _, st := range stores {
+		typeName := "goiStore" + st.Name
+		var fields, sync, methods strings.Builder
+		for _, f := range st.Fields {
+			key := st.Name + "." + f.Name
+			if f.Type.Kind == syntax.TypeFunc {
+				params, fixed, rest, variadic := methodParams(f.Type.Args, shapeMap)
+				result := ""
+				if f.Type.Result != nil {
+					result = " " + goType(*f.Type.Result, shapeMap)
 				}
-				fmt.Fprintf(&methods, "\tfor _, goiVar := range %s { goiVarargs = append(goiVarargs, goiVar) }\n", rest)
-				call += ", goiVarargs...)"
-			} else {
-				for _, f := range fixed {
-					call += ", " + f
+				fmt.Fprintf(&methods, "func (s %s) %s(%s)%s {\n", typeName, f.Name, params, result)
+				call := pkg + ".Call(" + strconv.Quote(key)
+				if variadic {
+					methods.WriteString("\tgoiVarargs := make([]any, 0, ")
+					fmt.Fprintf(&methods, "%d+len(%s))\n", len(fixed), rest)
+					for _, name := range fixed {
+						fmt.Fprintf(&methods, "\tgoiVarargs = append(goiVarargs, %s)\n", name)
+					}
+					fmt.Fprintf(&methods, "\tfor _, goiVar := range %s { goiVarargs = append(goiVarargs, goiVar) }\n", rest)
+					call += ", goiVarargs...)"
+				} else {
+					for _, name := range fixed {
+						call += ", " + name
+					}
+					call += ")"
 				}
-				call += ")"
+				if f.Type.Result == nil {
+					fmt.Fprintf(&methods, "\tif _, err := %s; err != nil { panic(err) }\n", call)
+				} else {
+					fmt.Fprintf(&methods, "\tgoiResult, err := %s\n\tif err != nil { panic(err) }\n\treturn %s\n",
+						call, conv.expr(*f.Type.Result, "goiResult"))
+				}
+				methods.WriteString("}\n")
+				continue
 			}
-			if v.Type.Result == nil {
-				fmt.Fprintf(&methods, "\tif _, err := %s; err != nil { panic(err) }\n", call)
-			} else {
-				fmt.Fprintf(&methods, "\tgoiResult, err := %s\n\tif err != nil { panic(err) }\n\treturn %s\n",
-					call, conv.expr(*v.Type.Result, "goiResult"))
-			}
-			methods.WriteString("}\n")
-			continue
+			dataFields++
+			fmt.Fprintf(&fields, "\t%s %s\n", f.Name, goType(f.Type, shapeMap))
+			fmt.Fprintf(&sync, "\tif v, ok := %s.Data(%q); ok { s.%s = %s }\n",
+				pkg, key, f.Name, conv.expr(f.Type, "v"))
+			fmt.Fprintf(&flatFlush, "\tm[%q] = %s\n", key, conv.backExpr(f.Type, "store."+st.Name+"."+f.Name))
 		}
-		fmt.Fprintf(&fields, "\t%s %s\n", v.Name, goType(v.Type, shapeMap))
-		fmt.Fprintf(&sync, "\tif v, ok := "+pkg+".Data(%q); ok { b.%s = %s }\n",
-			v.Name, v.Name, conv.expr(v.Type, "v"))
+		fmt.Fprintf(&storeFields, "\t%s %s\n", st.Name, typeName)
+		fmt.Fprintf(&storeTypes, "type %s struct {\n%s}\n\n", typeName, fields.String())
+		fmt.Fprintf(&storeTypes, "func (s *%s) goiSync() {\n%s}\n\n", typeName, sync.String())
+		storeTypes.WriteString(methods.String())
+		fmt.Fprintf(&syncAll, "\ts.%s.goiSync()\n", st.Name)
 	}
-	if len(vars) > 0 || len(props) > 0 {
+	if len(stores) > 0 || len(props) > 0 {
 		pre = "import " + pkg + " \"" + pkg + "\"\n\n"
 	}
 	var flush strings.Builder
-	dataFields := 0
-	for _, v := range vars {
-		if v.Type.Kind != syntax.TypeFunc {
-			dataFields++
-		}
-	}
 	flush.WriteString("func goiFlush() map[string]any {\n")
 	fmt.Fprintf(&flush, "m := make(map[string]any, %d)\n", dataFields)
-	for _, v := range vars {
-		if v.Type.Kind == syntax.TypeFunc {
-			continue
-		}
-		fmt.Fprintf(&flush, "m[%q] = %s\n", v.Name, conv.backExpr(v.Type, "bridge."+v.Name))
-	}
+	flush.WriteString(flatFlush.String())
 	flush.WriteString("return m\n}\n\n")
 	decl = types.String() + conv.funcsString() + conv.backFuncsString() + propDecl.String() +
-		"type goiBridge struct {\n" + fields.String() + "}\n\n" +
-		"var bridge goiBridge\n\n" +
+		storeTypes.String() +
+		"type goiStore struct {\n" + storeFields.String() + "}\n\n" +
+		"var store goiStore\n\n" +
 		flush.String() +
-		"func (b *goiBridge) goiSync() {\n" + sync.String() + "}\n\n" +
-		methods.String()
+		"func (s *goiStore) goiSync() {\n" + syncAll.String() + "}\n\n"
 	return pre, decl
 }
 
-// convGen writes Go functions that turn the untyped rows the bridge callback
+// convGen writes Go functions that turn the untyped rows the store callback
 // returns into the type the design declared: []ticket, []string, map[string]int.
 type convGen struct {
 	shapes    map[string]*syntax.DataShape
@@ -487,7 +492,7 @@ func (c *convGen) funcsString() string { return strings.Join(c.funcs, "\n") }
 func (c *convGen) backFuncsString() string { return strings.Join(c.backFuncs, "\n") }
 
 // back turns a declared value back into the rows the tree stores, after setup
-// assigned the bridge field.
+// assigned the store field.
 func (c *convGen) back(t syntax.Type) string {
 	key := t.String()
 	if name, ok := c.backNames[key]; ok {
@@ -625,7 +630,7 @@ func funcSig(t syntax.Type, shapes map[string]*syntax.DataShape) (sig string, na
 	return sig, names
 }
 
-// methodParams writes a bridge handler's Go signature and the arguments its
+// methodParams writes a store handler's Go signature and the arguments its
 // generated method passes on. A variadic parameter is written `...T` and its
 // name is returned so the method can append each value.
 func methodParams(fields []syntax.Field, shapes map[string]*syntax.DataShape) (params string, fixed []string, rest string, variadic bool) {
@@ -706,20 +711,20 @@ func scalarExpr(t syntax.Type, v, pkg string) string {
 	return v
 }
 
-type bridgeImporter struct{ base types.Importer }
+type storeImporter struct{ base types.Importer }
 
-func (i bridgeImporter) Import(path string) (*types.Package, error) {
+func (i storeImporter) Import(path string) (*types.Package, error) {
 	if path == "goisetup" {
-		return bridgePackage(), nil
+		return storePackage(), nil
 	}
 	return i.base.Import(path)
 }
 
-var fakeBridge *types.Package
+var fakeStore *types.Package
 
-func bridgePackage() *types.Package {
-	if fakeBridge != nil {
-		return fakeBridge
+func storePackage() *types.Package {
+	if fakeStore != nil {
+		return fakeStore
 	}
 	pkg := types.NewPackage("goisetup", "goisetup")
 	anyT := types.NewInterfaceType(nil, nil)
@@ -745,7 +750,7 @@ func bridgePackage() *types.Package {
 	obj("CallHandler", []*types.Var{anyParam(""), types.NewVar(0, pkg, "args", types.NewSlice(anyT))},
 		[]*types.Var{anyParam(""), types.NewVar(0, pkg, "", errT)}, false)
 	pkg.MarkComplete()
-	fakeBridge = pkg
+	fakeStore = pkg
 	return pkg
 }
 

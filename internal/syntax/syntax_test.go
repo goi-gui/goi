@@ -155,7 +155,7 @@ func TestParseExpressions(t *testing.T) {
 }
 
 func TestParseNestedFieldRef(t *testing.T) {
-	src := `bridge {
+	src := `store Test {
 	device Device
 }
 type Device struct {
@@ -165,8 +165,8 @@ type Device struct {
 type App struct { Name string }
 Window {
 	Column {
-		Text { text: bridge.device.Name }
-		for _, app := range bridge.device.Apps {
+		Text { text: store.Test.device.Name }
+		for _, app := range store.Test.device.Apps {
 			Text { text: app.Name }
 		}
 	}
@@ -175,10 +175,10 @@ Window {
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	if got := Dump(f); !strings.Contains(got, "text = bridge.device.Name") {
+	if got := Dump(f); !strings.Contains(got, "text = store.Test.device.Name") {
 		t.Fatalf("dump lost the field path:\n%s", got)
 	}
-	if _, diag := Parse([]byte(`Window { Text { text: bridge.device. } }`)); diag.Empty() {
+	if _, diag := Parse([]byte(`Window { Text { text: store.Test.device. } }`)); diag.Empty() {
 		t.Fatal("a trailing dot was accepted")
 	}
 }
@@ -186,8 +186,8 @@ Window {
 func TestParseIndexValue(t *testing.T) {
 	src := `Window {
 	Column {
-		for k, v := range bridge.Names {
-			Text { text: formatf("%s %s", k, bridge.Names[k]) }
+		for k, v := range store.Test.Names {
+			Text { text: formatf("%s %s", k, store.Test.Names[k]) }
 		}
 	}
 }`
@@ -195,10 +195,10 @@ func TestParseIndexValue(t *testing.T) {
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
-	if got := Dump(f); !strings.Contains(got, "bridge.Names[k]") {
+	if got := Dump(f); !strings.Contains(got, "store.Test.Names[k]") {
 		t.Fatalf("dump lost the index:\n%s", got)
 	}
-	if _, diag := Parse([]byte(`Window { Text { text: bridge.Names[k } }`)); diag.Empty() {
+	if _, diag := Parse([]byte(`Window { Text { text: store.Test.Names[k } }`)); diag.Empty() {
 		t.Fatal("an unclosed index was accepted")
 	}
 }
@@ -364,14 +364,14 @@ props {
 	N     int
 	Label string
 }
-bridge { Rows []S }
+store Test { Rows []S }
 type S struct { Name string }
 Column { }`))
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
 	got := Dump(f)
-	for _, want := range []string{`import S "./S.goi"`, "props N int", "props Label string", "bridge Rows []S", "type S", "  Name string"} {
+	for _, want := range []string{`import S "./S.goi"`, "props N int", "props Label string", "store Test", "type S", "  Name string"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("dump is missing %q:\n%s", want, got)
 		}
@@ -543,7 +543,7 @@ func TestParseIfBlockErrors(t *testing.T) {
 }
 
 func TestParseDataAndFor(t *testing.T) {
-	src := `bridge {
+	src := `store Test {
 	loading bool
 	tickets []ticket
 }
@@ -552,7 +552,7 @@ type ticket struct {
 	unread bool
 }
 Window {
-	for i, t := range bridge.tickets {
+	for i, t := range store.Test.tickets {
 		Text { text: t.title }
 	}
 }`
@@ -560,8 +560,11 @@ Window {
 	if !diag.Empty() {
 		t.Fatalf("unexpected diagnostics: %v", diag)
 	}
-	if len(f.Vars) != 2 || f.Vars[1].Name != "tickets" || f.Vars[1].Type.Kind != TypeSlice || f.Vars[1].Type.Elem.Name != "ticket" {
-		t.Fatalf("vars = %+v", f.Vars)
+	if len(f.Stores) != 1 || f.Stores[0].Name != "Test" || len(f.Stores[0].Fields) != 2 {
+		t.Fatalf("stores = %+v", f.Stores)
+	}
+	if f := f.Stores[0].Fields[1]; f.Name != "tickets" || f.Type.Kind != TypeSlice || f.Type.Elem.Name != "ticket" {
+		t.Fatalf("tickets = %+v", f)
 	}
 	if len(f.Shapes) != 1 || f.Shapes[0].Name != "ticket" || len(f.Shapes[0].Fields) != 2 {
 		t.Fatalf("shapes = %+v", f.Shapes)
@@ -570,7 +573,7 @@ Window {
 	if !ok || blk.Kind != BlockFor || blk.KeyVar != "i" || blk.ValVar != "t" {
 		t.Fatalf("block = %+v", f.Root.Members[0])
 	}
-	if ref, ok := blk.Range.(*Ref); !ok || ref.ID != "bridge" || ref.Prop != "tickets" {
+	if ref, ok := blk.Range.(*Ref); !ok || ref.ID != "store" || ref.Prop != "Test" || len(ref.Path) != 1 || ref.Path[0] != "tickets" {
 		t.Fatalf("range = %#v", blk.Range)
 	}
 }
@@ -581,14 +584,14 @@ func TestParseForForms(t *testing.T) {
 		key, val   string
 		wantErrSub string
 	}{
-		{"for _, row := range bridge.rows { }", "_", "row", ""},
-		{"for row := range bridge.rows { }", "row", "", ""},
-		{"for range bridge.rows { }", "", "", ""},
+		{"for _, row := range store.Test.rows { }", "_", "row", ""},
+		{"for row := range store.Test.rows { }", "row", "", ""},
+		{"for range store.Test.rows { }", "", "", ""},
 		{"for i := range 5 { }", "i", "", ""},
-		{"for i, row := range bridge.rows { }", "i", "row", ""},
+		{"for i, row := range store.Test.rows { }", "i", "row", ""},
 	}
 	for _, tc := range cases {
-		src := "bridge { rows []row }\ntype row struct { a string }\nWindow { Column { " + tc.src + " } }"
+		src := "store Test { rows []row }\ntype row struct { a string }\nWindow { Column { " + tc.src + " } }"
 		f, diag := Parse([]byte(src))
 		if !diag.Empty() {
 			t.Errorf("%q: %v", tc.src, diag)
@@ -731,10 +734,10 @@ func TestParseShadowErrors(t *testing.T) {
 }
 
 func TestParseSwitchBlock(t *testing.T) {
-	src := `bridge { job string }
+	src := `store Test { job string }
 Window {
 	Column {
-		switch bridge.job {
+		switch store.Test.job {
 		case "swe", "eee", "fe":
 			Text { text: "engineer" }
 			Text { text: "builds" }
@@ -753,7 +756,7 @@ Window {
 	if !ok || blk.Kind != BlockSwitch {
 		t.Fatalf("block = %+v", f.Root.Children()[0].Members[0])
 	}
-	if ref, ok := blk.Subject.(*Ref); !ok || ref.ID != "bridge" || ref.Prop != "job" {
+	if ref, ok := blk.Subject.(*Ref); !ok || ref.ID != "store" || ref.Prop != "Test" || len(ref.Path) != 1 || ref.Path[0] != "job" {
 		t.Fatalf("subject = %#v", blk.Subject)
 	}
 	if len(blk.Branches) != 3 {
@@ -769,10 +772,10 @@ Window {
 
 func TestParseSwitchErrors(t *testing.T) {
 	cases := map[string]string{
-		`Window { Column { switch bridge.job case "x": } }`:    "expected '{' to open the switch body",
-		`Window { Column { switch bridge.job { case "x" } } }`: "expected ':' after a case value",
-		`Window { Column { switch bridge.job { default } } }`:  "expected ':' after default",
-		`Window { Column { switch bridge.job { "x": } } }`:     "expected case, default or '}'",
+		`Window { Column { switch store.Test.job case "x": } }`:    "expected '{' to open the switch body",
+		`Window { Column { switch store.Test.job { case "x" } } }`: "expected ':' after a case value",
+		`Window { Column { switch store.Test.job { default } } }`:  "expected ':' after default",
+		`Window { Column { switch store.Test.job { "x": } } }`:     "expected case, default or '}'",
 	}
 	for src, want := range cases {
 		_, diag := Parse([]byte(src))
@@ -788,12 +791,12 @@ func TestParseSwitchErrors(t *testing.T) {
 
 func TestParseDataErrors(t *testing.T) {
 	cases := map[string]string{
-		"data { rows [] }\nWindow { }":            "expected a type",
-		"data { rows: []row }\nWindow { }":        "expected a type",
-		"data rows\nWindow { }":                   "expected '{' after the shape name",
-		"type row { a string }\nWindow { }":       "expected 'struct' after the shape name",
-		"type row struct\nWindow { }":             "expected '{' after 'struct'",
-		"bridge { r map[int]string }\nWindow { }": "",
+		"store Test { rows [] }\nWindow { }":          "expected a type",
+		"store Test { rows: []row }\nWindow { }":      "expected a type",
+		"data rows\nWindow { }":                       "has been replaced by 'store'",
+		"type row { a string }\nWindow { }":           "expected 'struct' after the shape name",
+		"type row struct\nWindow { }":                 "expected '{' after 'struct'",
+		"store Test { r map[int]string }\nWindow { }": "",
 	}
 	for src, want := range cases {
 		_, diag := Parse([]byte(src))
@@ -832,7 +835,7 @@ func TestParseStringConcatenation(t *testing.T) {
 }
 
 func TestParseBridge(t *testing.T) {
-	src := `bridge {
+	src := `store Test {
 	Posts  []post
 	OnOpen func(id string)
 	OnSave func(title string, count uint)
@@ -840,28 +843,28 @@ func TestParseBridge(t *testing.T) {
 type post struct { id string, title string }
 Window {
 	Column {
-		for _, post := range bridge.Posts {
-			Button { label: post.title onClick: bridge.OnOpen(post.id) }
+		for _, post := range store.Test.Posts {
+			Button { label: post.title onClick: store.Test.OnOpen(post.id) }
 		}
-		Slider { onChange: bridge.OnSave("x", event) }
+		Slider { onChange: store.Test.OnSave("x", event) }
 	}
 }`
 	f, diag := Parse([]byte(src))
 	if !diag.Empty() {
 		t.Fatalf("unexpected diagnostics: %v", diag)
 	}
-	if len(f.Vars) != 3 {
-		t.Fatalf("vars = %+v", f.Vars)
+	if len(f.Stores) != 1 || len(f.Stores[0].Fields) != 3 {
+		t.Fatalf("stores = %+v", f.Stores)
 	}
-	posts := f.Vars[0]
+	posts := f.Stores[0].Fields[0]
 	if posts.Type.Kind != TypeSlice || posts.Type.Elem.Name != "post" {
 		t.Fatalf("posts = %+v", posts)
 	}
-	open := f.Vars[1]
+	open := f.Stores[0].Fields[1]
 	if open.Type.Kind != TypeFunc || len(open.Type.Args) != 1 || open.Type.Args[0].Name != "id" || open.Type.Args[0].Type.Name != "string" {
 		t.Fatalf("OnOpen = %+v", open)
 	}
-	save := f.Vars[2]
+	save := f.Stores[0].Fields[2]
 	if len(save.Type.Args) != 2 || save.Type.Args[1].Name != "count" || save.Type.Args[1].Type.Name != "uint" {
 		t.Fatalf("OnSave = %+v", save)
 	}
@@ -874,14 +877,14 @@ Window {
 	}
 	btn := loop.Branches[0].Members[0].(*Element)
 	call, ok := btn.Prop("onClick").Value.(*Call)
-	if !ok || call.Callee.ID != "bridge" || call.Callee.Prop != "OnOpen" || len(call.Args) != 1 {
+	if !ok || call.Callee.ID != "store" || call.Callee.Prop != "Test" || len(call.Callee.Path) != 1 || call.Callee.Path[0] != "OnOpen" || len(call.Args) != 1 {
 		t.Fatalf("onClick = %#v", btn.Prop("onClick").Value)
 	}
 }
 
 // TestParseFormatf keeps the builtin call a value, not an event-only call.
 func TestParseFormatf(t *testing.T) {
-	src := "Window { Column { Text { text: formatf(\"Count is %d\", bridge.Count) } } }"
+	src := "Window { Column { Text { text: formatf(\"Count is %d\", store.Test.Count) } } }"
 	f, diag := Parse([]byte(src))
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
@@ -894,11 +897,11 @@ func TestParseFormatf(t *testing.T) {
 
 func TestParseBridgeErrors(t *testing.T) {
 	cases := map[string]string{
-		"bridge { OnOpen func }\nWindow { }":         "expected '(' after func",
-		"bridge { OnOpen func(id) }\nWindow { }":     "expected a type",
-		"bridge { Rows [] }\nWindow { }":             "expected a type",
-		"bridge { Rows map[int]string }\nWindow { }": "",
-		"bridge { N int = 0 }\nWindow { }":           "expected a variable name",
+		"store Test { OnOpen func }\nWindow { }":         "expected '(' after func",
+		"store Test { OnOpen func(id) }\nWindow { }":     "expected a type",
+		"store Test { Rows [] }\nWindow { }":             "expected a type",
+		"store Test { Rows map[int]string }\nWindow { }": "",
+		"store Test { N int = 0 }\nWindow { }":           "expected a field name",
 	}
 	for src, want := range cases {
 		_, diag := Parse([]byte(src))
@@ -923,7 +926,7 @@ func TestParseBridgeErrors(t *testing.T) {
 // identifier inside a call's arguments. Both were parsed as a single term before.
 func TestParseUnaryAndArithmeticArguments(t *testing.T) {
 	src := `A {
-		v: !bridge.Loading
+		v: !store.Test.Loading
 		t: formatf("%d. %s", i+1, row.Title)
 		n: -count
 	}`
@@ -932,7 +935,7 @@ func TestParseUnaryAndArithmeticArguments(t *testing.T) {
 		t.Fatalf("%v", diag)
 	}
 	want := `A
-  v = !bridge.Loading
+  v = !store.Test.Loading
   t = formatf("%d. %s", (i + 1), row.Title)
   n = -count
 `
@@ -1542,7 +1545,7 @@ func TestParseStateModifierPropertyValues(t *testing.T) {
 // condition leads, and `default` is the fallback without one.
 func TestParseConditionalDefault(t *testing.T) {
 	f, diag := Parse([]byte(`Window {
-		Column { gap: conditional { bridge.wide: 20 default: 10 } }
+		Column { gap: conditional { store.Test.wide: 20 default: 10 } }
 	}`))
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)

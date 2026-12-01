@@ -10,7 +10,7 @@ type bridgeRow struct {
 	Title string `goi:"title"`
 }
 
-const bridgeUI = `bridge {
+const bridgeUI = `store Test {
 	rows []row
 	onOpen func(id string)
 	onToggle func(on bool)
@@ -21,15 +21,15 @@ const bridgeUI = `bridge {
 type row struct { id string, title string }
 Window {
 	Column {
-		for _, row := range bridge.rows {
-			Text { id: card text: row.title onClick: bridge.onOpen(row.id) }
+		for _, row := range store.Test.rows {
+			Text { id: card text: row.title onClick: store.Test.onOpen(row.id) }
 		}
-		Checkbox { id: check label: "on" onToggle: bridge.onToggle(event) }
-		Slider { id: volume onChange: bridge.onVolume(event) }
-		TextField { id: field onEdit: bridge.onNote(event) onSubmit: bridge.onNote(event) }
+		Checkbox { id: check label: "on" onToggle: store.Test.onToggle(event) }
+		Slider { id: volume onChange: store.Test.onVolume(event) }
+		TextField { id: field onEdit: store.Test.onNote(event) onSubmit: store.Test.onNote(event) }
 		Tabs {
 			id: tabs
-			onSelect: bridge.onIndex(event)
+			onSelect: store.Test.onIndex(event)
 			Tab { label: "One" selected: true }
 			Tab { label: "Two" }
 		}
@@ -37,7 +37,7 @@ Window {
 }`
 
 // TestBridgeClickUsesTheRowAtFireTime covers the reason arguments stay syntax:
-// `bridge.onOpen(row.id)` must read the row that exists when the click happens,
+// `store.Test.onOpen(row.id)` must read the row that exists when the click happens,
 // not the row that existed when the design was built.
 func TestBridgeClickUsesTheRowAtFireTime(t *testing.T) {
 	var errs []error
@@ -46,13 +46,13 @@ func TestBridgeClickUsesTheRowAtFireTime(t *testing.T) {
 		t.Fatalf("%v", diag)
 	}
 	var opened []string
-	if err := tr.SetHandler("onOpen", func(id string) { opened = append(opened, id) }); err != nil {
+	if err := tr.SetStoreHandler("Test.onOpen", func(id string) { opened = append(opened, id) }); err != nil {
 		t.Fatal(err)
 	}
 
 	var card Node
-	tr.OnEach("rows", func(n Node, _ any) { card = n })
-	tr.SetData("rows", []bridgeRow{{ID: "a", Title: "A"}})
+	tr.OnEach("Test.rows", func(n Node, _ any) { card = n })
+	tr.SetStoreData("Test", "rows", []bridgeRow{{ID: "a", Title: "A"}})
 	if card == nil {
 		t.Fatal("no card row")
 	}
@@ -61,7 +61,7 @@ func TestBridgeClickUsesTheRowAtFireTime(t *testing.T) {
 		t.Fatalf("opened = %v, want [a]", opened)
 	}
 
-	tr.SetData("rows", []bridgeRow{{ID: "b", Title: "B"}})
+	tr.SetStoreData("Test", "rows", []bridgeRow{{ID: "b", Title: "B"}})
 	card.Base().Click.Emit(ClickEvent{})
 	if len(opened) != 2 || opened[1] != "b" {
 		t.Fatalf("opened = %v, want the new row b", opened)
@@ -83,16 +83,16 @@ func TestBridgeEventPayload(t *testing.T) {
 	var volume float64
 	var note string
 	var index int
-	if err := tr.SetHandler("onToggle", func(on bool) { toggled = on }); err != nil {
+	if err := tr.SetStoreHandler("Test.onToggle", func(on bool) { toggled = on }); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("onVolume", func(v float64) { volume = v }); err != nil {
+	if err := tr.SetStoreHandler("Test.onVolume", func(v float64) { volume = v }); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("onNote", func(text string) { note = text }); err != nil {
+	if err := tr.SetStoreHandler("Test.onNote", func(text string) { note = text }); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("onIndex", func(i int) { index = i }); err != nil {
+	if err := tr.SetStoreHandler("Test.onIndex", func(i int) { index = i }); err != nil {
 		t.Fatal(err)
 	}
 	tr.ids["check"].(*Checkbox).Toggle.Emit(true)
@@ -225,10 +225,10 @@ func TestExpandDrivesTheExpandedProp(t *testing.T) {
 // loopChannel is the Go shape the design's `type loopChannel` describes.
 type loopChannel struct{ Name string }
 
-// TestLoopIndexIsAValue: `for i, row := range bridge.rows` gives i Go's index,
+// TestLoopIndexIsAValue: `for i, row := range store.Test.rows` gives i Go's index,
 // so a handler that takes an int gets the row's position, not the word "i".
 func TestLoopIndexIsAValue(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge {
+	tr, diag := BuildSource([]byte(`store Test {
 		channels []loopChannel
 		onPick   func(index int)
 	}
@@ -237,10 +237,10 @@ func TestLoopIndexIsAValue(t *testing.T) {
 	}
 	Window {
 		Column {
-			for i, channel := range bridge.channels {
+			for i, channel := range store.Test.channels {
 				Text {
 					text:    channel.Name
-					onClick: bridge.onPick(i)
+					onClick: store.Test.onPick(i)
 				}
 			}
 		}
@@ -249,12 +249,12 @@ func TestLoopIndexIsAValue(t *testing.T) {
 		t.Fatalf("%v", diag)
 	}
 	var picked []int
-	if err := tr.SetHandler("onPick", func(index int) { picked = append(picked, index) }); err != nil {
+	if err := tr.SetStoreHandler("Test.onPick", func(index int) { picked = append(picked, index) }); err != nil {
 		t.Fatal(err)
 	}
 	var rows []Node
-	tr.OnEach("channels", func(n Node, _ any) { rows = append(rows, n) })
-	tr.SetData("channels", []loopChannel{{Name: "a"}, {Name: "b"}, {Name: "c"}})
+	tr.OnEach("Test.channels", func(n Node, _ any) { rows = append(rows, n) })
+	tr.SetStoreData("Test", "channels", []loopChannel{{Name: "a"}, {Name: "b"}, {Name: "c"}})
 	if len(rows) != 3 {
 		t.Fatalf("rows = %d, want 3", len(rows))
 	}
@@ -269,25 +269,25 @@ func TestLoopIndexIsAValue(t *testing.T) {
 // TestColorPickerBridgeOK: a design's onOK/onCancel reach the picker's own
 // events, which is how a dialog applies the picked colour.
 func TestColorPickerBridgeOK(t *testing.T) {
-	tr, diag := BuildSource([]byte(`bridge {
+	tr, diag := BuildSource([]byte(`store Test {
 		onColor func(value string)
 		onCancel func(value string)
 	}
 	Window {
 		ColorPicker {
 			id:       picker
-			onOK:     bridge.onColor(event)
-			onCancel: bridge.onCancel(event)
+			onOK:     store.Test.onColor(event)
+			onCancel: store.Test.onCancel(event)
 		}
 	}`), nil)
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
 	var ok, cancel string
-	if err := tr.SetHandler("onColor", func(v string) { ok = v }); err != nil {
+	if err := tr.SetStoreHandler("Test.onColor", func(v string) { ok = v }); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.SetHandler("onCancel", func(v string) { cancel = v }); err != nil {
+	if err := tr.SetStoreHandler("Test.onCancel", func(v string) { cancel = v }); err != nil {
 		t.Fatal(err)
 	}
 	cp := tr.ids["picker"].(*ColorPicker)

@@ -85,7 +85,11 @@ func TestChartSetDataReplacesDesignData(t *testing.T) {
 // TestChartColorsFromDesign covers the two chart colours a design sets and the
 // per-slice list: a role stays a role, a literal is fixed.
 func TestChartColorsFromDesign(t *testing.T) {
-	tr, diag := BuildSource([]byte(`Window {
+	tr, diag := BuildSource([]byte(`store Test {
+	a   float64
+	ink color
+}
+Window {
 		PieChart {
 			id:         channels
 			textColor: theme.onSurfaceVariant
@@ -150,16 +154,20 @@ func TestChartColorRoleFollowsTheScheme(t *testing.T) {
 }
 
 // TestChartListItemsReadVariables is the point of an expression list: a series
-// value or a slice colour may be a bridge variable, and the chart follows it
+// value or a slice colour may be a store field, and the chart follows it
 // without a SetData call.
 func TestChartListItemsReadVariables(t *testing.T) {
-	tr, diag := BuildSource([]byte(`Window {
+	tr, diag := BuildSource([]byte(`store Test {
+	a   float64
+	ink color
+}
+Window {
 		PieChart {
 			id:         channels
 			categories: ["Direct", "Search"]
 			ChartSeries {
-				values: [bridge.a, 2]
-				colors: [theme.primary, bridge.ink]
+				values: [store.Test.a, 2]
+				colors: [theme.primary, store.Test.ink]
 			}
 		}
 	}`), nil)
@@ -168,8 +176,8 @@ func TestChartListItemsReadVariables(t *testing.T) {
 	}
 	n, _ := tr.ByID("channels")
 	chart := n.(*PieChart).ChartCore()
-	tr.SetData("a", 5)
-	tr.SetData("ink", uint32(0x00FF00FF))
+	tr.SetStoreData("Test", "a", 5)
+	tr.SetStoreData("Test", "ink", uint32(0x00FF00FF))
 	tr.ApplyExpressions()
 	got := chart.Data.Series
 	if len(got) != 1 || len(got[0].Values) != 2 || got[0].Values[0] != 5 || got[0].Values[1] != 2 {
@@ -182,7 +190,7 @@ func TestChartListItemsReadVariables(t *testing.T) {
 		t.Fatalf("roles = %v", got[0].ColorRoles)
 	}
 	// A second read follows the variable, and an unchanged one costs nothing.
-	tr.SetData("a", 9)
+	tr.SetStoreData("Test", "a", 9)
 	tr.ApplyExpressions()
 	if chart.Data.Series[0].Values[0] != 9 {
 		t.Fatalf("values after the second set = %v", chart.Data.Series[0].Values)
@@ -193,7 +201,11 @@ func TestChartListItemsReadVariables(t *testing.T) {
 // the colour pass writes it into the series, so a list keeps following
 // SetCustomColor.
 func TestChartCustomColourInAList(t *testing.T) {
-	tr, diag := BuildSource([]byte(`Window {
+	tr, diag := BuildSource([]byte(`store Test {
+	a   float64
+	ink color
+}
+Window {
 		PieChart {
 			id:         channels
 			categories: ["a", "b"]
@@ -223,7 +235,11 @@ func TestChartCustomColourInAList(t *testing.T) {
 }
 
 func TestChartColorOpacity(t *testing.T) {
-	tr, diag := BuildSource([]byte(`Window {
+	tr, diag := BuildSource([]byte(`store Test {
+	a   float64
+	ink color
+}
+Window {
 		PieChart {
 			id:         slices
 			categories: ["a", "b"]

@@ -3,6 +3,7 @@ package tree
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -66,13 +67,13 @@ type Tree struct {
 	// loop can toggle their visibility.
 	conds []*condBranch
 	// vars holds the `data` values an app set with SetData. dataVersion counts
-	// writes, so a setup scope only refreshes its bridge fields when one changed.
+	// writes, so a setup scope only refreshes its store fields when one changed.
 	vars        map[string]any
 	dataVersion uint64
 	// roleCharts lists the charts whose series colours name a role, so the
 	// colour pass can resolve them; a list has no cell of its own.
 	roleCharts []*Chart
-	// dynamicCharts lists the charts whose data reads a bridge variable or an
+	// dynamicCharts lists the charts whose data reads a store field or an
 	// expression, so the frame loop can rebuild them once those are resolved.
 	dynamicCharts []*Chart
 	// eachs lists the {#each} blocks, so setting a list rebuilds the blocks
@@ -99,8 +100,10 @@ type Tree struct {
 	building bool
 	// dataErr is the first error a data fill hit, reported to the app.
 	dataErr error
-	// bridge holds the Go handlers a design's bridge block declares.
-	bridge *Bridge
+	// stores holds the store declarations the tree can resolve, keyed by name.
+	stores map[string]*syntax.DataStore
+	// handlers holds the Go functions a design's store blocks declare.
+	handlers *Handlers
 	// report receives runtime errors, when the app supplied Hooks.Error.
 	report func(error)
 	// setup resolves a file's setup block, when the app supplied Hooks.Setup.
@@ -204,7 +207,7 @@ func Build(f *syntax.File, hooks *Hooks) (*Tree, error) {
 		instances:    map[string]*NodeBase{},
 		scopeRoots:   map[string]*NodeBase{},
 		scopeVisible: map[string]bool{},
-		bridge:       &Bridge{},
+		handlers:     &Handlers{},
 		building:     true,
 	}
 	if hooks != nil {
@@ -215,36 +218,41 @@ func Build(f *syntax.File, hooks *Hooks) (*Tree, error) {
 		t.setupHas = hooks.SetupHas
 		t.visibility = hooks.Visibility
 	}
-	// A bridge variable starts at its type's zero value, so a design that reads
-	// one before Go sets it still has a value.
+	// A store field starts at its type's zero value, so a design that reads one
+	// before Go sets it still has a value. Keys are qualified as "Store.field".
 	t.vars = map[string]any{}
-	for _, dv := range f.Vars {
-		if v, ok := zeroRuntime(dv.Type); ok {
-			t.vars[dv.Name] = v
+	t.stores = make(map[string]*syntax.DataStore, len(f.Stores))
+	for i := range f.Stores {
+		st := &f.Stores[i]
+		t.stores[st.Name] = st
+		for _, fld := range st.Fields {
+			if v, ok := zeroRuntime(fld.Type); ok {
+				t.vars[st.Name+"."+fld.Name] = v
+			}
 		}
 	}
 	if hooks != nil {
 		// A hot reload passes the previous tree's values here, so conditions
 		// and loops are built from the state the app had, not the zero values.
-		for name, v := range hooks.Data {
-			t.vars[name] = v
-		}
-		// A bridge declaration may have changed type since the value was set:
-		// keeping it would feed the wrong shape to the design, so reset it and
-		// say why.
-		for _, dv := range f.Vars {
-			v, ok := hooks.Data[dv.Name]
-			if !ok || valueFits(v, dv.Type) {
+		for key, v := range hooks.Data {
+			fld := t.storeField(key)
+			if fld == nil {
+				continue // the store or field is gone
+			}
+			if valueFits(v, fld.Type) {
+				t.vars[key] = v
 				continue
 			}
-			if z, ok := zeroRuntime(dv.Type); ok {
-				t.vars[dv.Name] = z
+			// A field may have changed type since the value was set: keeping it
+			// would feed the wrong shape to the design, so reset it and say why.
+			if z, ok := zeroRuntime(fld.Type); ok {
+				t.vars[key] = z
 			} else {
-				delete(t.vars, dv.Name)
+				delete(t.vars, key)
 			}
 			if hooks.Warn != nil {
-				hooks.Warn(fmt.Sprintf("bridge %s: carried value has type %T, which no longer fits %s; reset to its zero value",
-					dv.Name, v, dv.Type.String()))
+				hooks.Warn(fmt.Sprintf("%s: carried value has type %T, which no longer fits %s; reset to its zero value",
+					key, v, fld.Type.String()))
 			}
 		}
 	}
@@ -264,6 +272,57 @@ func Build(f *syntax.File, hooks *Hooks) (*Tree, error) {
 	t.syncScopeVisibility()
 	t.clearDirty()
 	return t, nil
+}
+
+// HasStore reports whether a store with this name is declared.
+func (t *Tree) HasStore(name string) bool {
+	return t != nil && t.stores[name] != nil
+}
+
+// StoreNames lists every declared store, sorted.
+func (t *Tree) StoreNames() []string {
+	if t == nil {
+		return nil
+	}
+	out := make([]string, 0, len(t.stores))
+	for name := range t.stores {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// HasStoreField reports whether the store declares the named field.
+func (t *Tree) HasStoreField(store, field string) bool {
+	return t != nil && t.storeField(store+"."+field) != nil
+}
+
+// storeFor returns the named store when it is visible from src.
+func (t *Tree) storeFor(name, src string) *syntax.DataStore {
+	if t == nil {
+		return nil
+	}
+	st := t.stores[name]
+	if st == nil || (!st.Global && st.Src != src) {
+		return nil
+	}
+	return st
+}
+
+// storeField resolves a qualified "Store.field" key to its declaration.
+func (t *Tree) storeField(key string) *syntax.Field {
+	if t == nil {
+		return nil
+	}
+	name, field, ok := strings.Cut(key, ".")
+	if !ok {
+		return nil
+	}
+	st := t.stores[name]
+	if st == nil {
+		return nil
+	}
+	return st.Field(field)
 }
 
 // clearDirty marks every node clean, so a freshly built tree does not schedule

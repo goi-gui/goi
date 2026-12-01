@@ -31,7 +31,7 @@ func TestSetupValuesAndFunctions(t *testing.T) {
 }
 
 Window { Text { text: greet(name) } }`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestSetupFunctionTypedNumbers(t *testing.T) {
 }
 
 Window { }`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestSetupLoadsOnlyItsFile(t *testing.T) {
 }
 
 Window { Text { text: "x" } }`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestSetupErrorNamesTheFile(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestSetupCompilesLazilyInOneMachine(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ Window {}`), "Other.goi")
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	r, err := New(append(f.Setups, g.Setups...), f.Vars, f.Shapes)
+	r, err := New(append(f.Setups, g.Setups...), f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestLazyScopeSharesPureCalls(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestProgramSharesOneInterpreter(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestSetupMethodsAndVariadicCompileToTheProgram(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestSetupMethodReadingStateFallsBack(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func TestSetupImportsUsedPackagesAndDropsUnusedOnes(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestSetupDoesNotImportAShadowedName(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestSetupAutoImportFallsBackWithTheInterpreter(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,7 +498,7 @@ func TestSetupLifecycleMountsEachInstanceOnce(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +546,7 @@ func TestSetupLifecycleFallsBackWithTheInterpreter(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -574,7 +574,7 @@ func TestSetupLifecycleMountsAScopeOnlyUsedForHooks(t *testing.T) {
 }
 
 Window {}`)
-	r, err := New(f.Setups, f.Vars, f.Shapes)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		t.Fatal(err)
 	}

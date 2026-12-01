@@ -600,7 +600,7 @@ func TestConditionalInsertsNoSnippet(t *testing.T) {
 func TestCompletionOffersElementsInsideSwitchArm(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := "bridge {\n\tmode string\n}\nWindow {\n\tColumn {\n\t\tswitch bridge.mode {\n\t\tcase \"a\":\n\t\t\tTe\n\t\t}\n\t}\n}\n"
+	src := "store Test {\n\tmode string\n}\nWindow {\n\tColumn {\n\t\tswitch store.Test.mode {\n\t\tcase \"a\":\n\t\t\tTe\n\t\t}\n\t}\n}\n"
 	uri := writeDesign(t, dir, "main.goi", src)
 	c.openDoc(uri, src)
 
@@ -618,7 +618,7 @@ func TestCompletionOffersElementsInsideSwitchArm(t *testing.T) {
 func TestCompletionOffersFieldsOfANestedLoop(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := "bridge {\n\tdevice Device\n}\ntype Device struct {\n\tUsers []User\n}\ntype User struct {\n\tImgURL string\n}\nWindow {\n\tColumn {\n\t\tfor _, user := range bridge.device.Users {\n\t\t\tText { text: user. }\n\t\t}\n\t}\n}\n"
+	src := "store Test {\n\tdevice Device\n}\ntype Device struct {\n\tUsers []User\n}\ntype User struct {\n\tImgURL string\n}\nWindow {\n\tColumn {\n\t\tfor _, user := range store.Test.device.Users {\n\t\t\tText { text: user. }\n\t\t}\n\t}\n}\n"
 	uri := writeDesign(t, dir, "main.goi", src)
 	c.openDoc(uri, src)
 
@@ -632,17 +632,17 @@ func TestCompletionOffersFieldsOfANestedLoop(t *testing.T) {
 }
 
 // TestCompletionOffersShapeFields completes a bridge value that holds a
-// declared type: `bridge.device.` lists the fields Device declares, and a
+// declared type: `store.Test.device.` lists the fields Device declares, and a
 // second dot walks one field further.
 func TestCompletionOffersShapeFields(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := "bridge {\n\tdevice Device\n}\ntype Device struct {\n\tName string\n\tApps []App\n}\ntype App struct { Name string }\nWindow {\n\tColumn {\n\t\tText { text: bridge.device. }\n\t}\n}\n"
+	src := "store Test {\n\tdevice Device\n}\ntype Device struct {\n\tName string\n\tApps []App\n}\ntype App struct { Name string }\nWindow {\n\tColumn {\n\t\tText { text: store.Test.device. }\n\t}\n}\n"
 	uri := writeDesign(t, dir, "main.goi", src)
 	c.openDoc(uri, src)
 
 	labels := map[string]bool{}
-	for _, it := range completionAt(t, c, uri, src, "bridge.device.").Items {
+	for _, it := range completionAt(t, c, uri, src, "store.Test.device.").Items {
 		labels[it.Label] = true
 	}
 	for _, want := range []string{"Name", "Apps"} {
@@ -1244,22 +1244,22 @@ func TestCompletionOffersBlockTags(t *testing.T) {
 }
 
 // TestDataAndEachAreKnownToTheEditor covers the editor surface of the data
-// feature: `bridge.` completes the variables, a loop variable completes its
+// feature: `store.Test.` completes the variables, a loop variable completes its
 // fields, hover explains both, and the outline names the each block.
 func TestDataAndEachAreKnownToTheEditor(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := `bridge {
+	src := `store Test {
 	rows []ticket
 	loading bool
 }
 type ticket struct { title string, unread bool }
 Window {
 	Column {
-		for _, r := range bridge.rows {
+		for _, r := range store.Test.rows {
 			ListItem { label: r. }
 		}
-		Text { text: bridge. }
+		Text { text: store.Test. }
 	}
 }
 `
@@ -1291,8 +1291,8 @@ Window {
 		t.Fatal("a property was offered as a row field")
 	}
 
-	// `bridge.` completes the declared variables.
-	vars := labels(at(t, src, "text: bridge. }", 13))
+	// `store.Test.` completes the declared variables.
+	vars := labels(at(t, src, "text: store.Test. }", len("text: store.Test.")))
 	if !vars["rows"] || !vars["loading"] {
 		t.Fatalf("bridge variables missing: %v", vars)
 	}
@@ -1307,11 +1307,11 @@ Window {
 	// The outline names the block with its list and shows the arm's elements.
 	// The completion file above does not parse (open dots), and the outline is
 	// only built for a file that does, so a clean copy is used here.
-	clean := `bridge { rows []ticket }
+	clean := `store Test { rows []ticket }
 type ticket struct { title string, unread bool }
 Window {
 	Column {
-		for _, r := range bridge.rows {
+		for _, r := range store.Test.rows {
 			ListItem { label: r.title selected: r.unread }
 
 			switch r.title {
@@ -1338,7 +1338,7 @@ Window {
 		}
 	}
 	if each == nil || !strings.Contains(each.Name, "rows") {
-		t.Fatalf("outline has no for loop over bridge.rows: %+v", syms[0].Children[0].Children)
+		t.Fatalf("outline has no for loop over store.Test.rows: %+v", syms[0].Children[0].Children)
 	}
 	var sw *symbol
 	for i := range each.Children {
@@ -1416,18 +1416,18 @@ func TestCompletionOffersModeGlobals(t *testing.T) {
 }
 
 // TestBridgeIsKnownToTheEditor covers the two new completion paths: the
-// `bridge.` members are the declared handlers, and an event property offers a
+// `store.Test.` members are the declared handlers, and an event property offers a
 // handler call rather than a literal.
 func TestBridgeIsKnownToTheEditor(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := `bridge {
+	src := `store Test {
 	onOpen func(id string)
 }
 Window {
 	Column {
 		Button { onClick:  }
-		Button { onClick: bridge. }
+		Button { onClick: store.Test. }
 	}
 }
 `
@@ -1451,15 +1451,15 @@ Window {
 	}
 
 	call := labels(at(t, src, "onClick:  }", 9))
-	if !call["bridge.onOpen(…)"] {
+	if !call["store.Test.onOpen(…)"] {
 		t.Fatalf("handler call missing: %v", call)
 	}
 	if call["true"] {
 		t.Fatal("a literal was offered for an event")
 	}
 
-	member := labels(at(t, src, "onClick: bridge. ", 16))
-	if !member["onOpen"] {
+	member := labels(at(t, src, "onClick: store.Test. ", len("onClick: store.Test.")))
+	if !member["onOpen()"] {
 		t.Fatalf("bridge members missing: %v", member)
 	}
 }
@@ -1731,7 +1731,7 @@ func TestGoDeclarationsAreKnownToTheEditor(t *testing.T) {
 	Title string
 	Rows  []ticket
 }
-bridge {
+store Test {
 	Count int
 	OnAdd func(n int)
 }
@@ -1746,7 +1746,7 @@ Window {
 			Text { text: i }
 		}
 		Text { text:  }
-		Text { text: formatf("%d", bridge.Count) }
+		Text { text: formatf("%d", store.Test.Count) }
 	}
 }
 `
@@ -1856,7 +1856,7 @@ Column {
 `
 	fragURI := writeDesign(t, dir, "Counter.goi", frag)
 	src := `import Counter "./Counter.goi"
-bridge { Step int }
+store Test { Step int }
 Window {
 	Column {
 		Counter {
@@ -1906,9 +1906,9 @@ Window {
 	}
 
 	// A scalar prop offers the bridge values and formatf, so the instance can
-	// write `Count: bridge.Step`.
+	// write `Count: store.Test.Step`.
 	value := items(at(t, src, "Count:  }", len("Count: ")))
-	if _, ok := value["bridge.Step"]; !ok {
+	if _, ok := value["store.Test.Step"]; !ok {
 		t.Fatalf("bridge values missing after a prop: %v", value)
 	}
 	if _, ok := value["formatf"]; !ok {
@@ -1918,10 +1918,10 @@ Window {
 	// Hover explains the instance and the prop. It works off the AST, so it
 	// needs a file that parses; the completion file above does not.
 	clean := `import Counter "./Counter.goi"
-bridge { Step int }
+store Test { Step int }
 Window {
 	Column {
-		Counter { Count: bridge.Step }
+		Counter { Count: store.Test.Step }
 	}
 }
 `
@@ -1942,7 +1942,7 @@ Window {
 	}
 	res = c.request("textDocument/hover", map[string]any{
 		"textDocument": map[string]any{"uri": cleanURI},
-		"position":     at(t, clean, "Count: bridge.Step", 2),
+		"position":     at(t, clean, "Count: store.Test.Step", 2),
 	})
 	h = struct {
 		Contents doc `json:"contents"`
@@ -1971,12 +1971,12 @@ Column { }
 }
 
 // TestDefinitionOfSetupFunctionAndBridgeParts jumps from a call to the setup
-// function it names, and from each part of `bridge.device.Field` to the
+// function it names, and from each part of `store.Test.device.Field` to the
 // declaration that part means.
 func TestDefinitionOfSetupFunctionAndBridgeParts(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := `bridge {
+	src := `store Test {
 	selectedDevice Device
 }
 
@@ -1992,8 +1992,8 @@ setup {
 
 Window {
 	Column {
-		Text { text: getTempAverage(bridge.selectedDevice.CPUUsage) }
-		for k := range bridge.selectedDevice.CPUUsage {
+		Text { text: getTempAverage(store.Test.selectedDevice.CPUUsage) }
+		for k := range store.Test.selectedDevice.CPUUsage {
 			Text { text: k }
 		}
 	}
@@ -2006,9 +2006,9 @@ Window {
 		at      int
 		wantIdx int
 	}{
-		{"getTempAverage(bridge", 2, strings.Index(src, "func getTempAverage") + len("func ")},
-		{"bridge.selectedDevice", 1, strings.Index(src, "bridge\n\tselectedDevice")},
-		{"bridge.selectedDevice", len("bridge.") + 2, strings.Index(src, "selectedDevice Device")},
+		{"getTempAverage(store.Test", 0, strings.Index(src, "func getTempAverage") + len("func ")},
+		{"store.Test.selectedDevice", 1, 0},
+		{"store.Test.selectedDevice", len("store.Test.") + 2, strings.Index(src, "selectedDevice Device")},
 		{"selectedDevice.CPUUsage", len("selectedDevice.") + 2, strings.Index(src, "CPUUsage map")},
 	} {
 		res := c.request("textDocument/definition", map[string]any{
@@ -2202,13 +2202,13 @@ type Device struct {
 	Users []DeviceUser
 }
 
-bridge {
+store Test {
 	selectedDevice Device
 }
 
 Window {
 	Column {
-		for _, user := range bridge.selectedDevice.Users {
+		for _, user := range store.Test.selectedDevice.Users {
 			Text { text: user.ImgURL }
 		}
 		Text { text: props.user.ImgURL }
@@ -2250,7 +2250,7 @@ Window {
 func TestDefinitionOfTypeAndSetupCode(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := `bridge {
+	src := `store Test {
 	selectedDevice Device
 	fetchDevice    func(id string)
 }
@@ -2276,7 +2276,7 @@ setup {
 	}
 
 	func onMount() {
-		bridge.fetchDevice(bridge.selectedDevice.Serial)
+		store.Test.fetchDevice(store.Test.selectedDevice.Serial)
 		_ = helper()
 	}
 }
@@ -2293,8 +2293,8 @@ Window {
 		wantIdx int
 	}{
 		{"Connections []Connection", len("Connections []") + 2, strings.Index(src, "type Connection") + len("type ")},
-		{"bridge.fetchDevice", len("bridge.") + 2, strings.Index(src, "fetchDevice    func")},
-		{"bridge.selectedDevice", len("bridge.") + 2, strings.Index(src, "selectedDevice Device")},
+		{"store.Test.fetchDevice", len("store.Test.") + 2, strings.Index(src, "fetchDevice    func")},
+		{"store.Test.selectedDevice", len("store.Test.") + 2, strings.Index(src, "selectedDevice Device")},
 		{"helper()", 2, strings.Index(src, "func helper") + len("func ")},
 		{"return s +", len("return ") + 1, strings.Index(src, "s := helper()")},
 		{"fmt.Sprint(b)", len("fmt.Sprint(") + 1, strings.Index(src, "func format(b") + len("func format(")},
@@ -3993,8 +3993,8 @@ func TestDiagnosticsUnderlineCalls(t *testing.T) {
 	for _, tc := range []struct {
 		name, src, at string
 	}{
-		{"property result", "bridge { ok() bool }\nWindow { Text { text: bridge.ok() } }\n", "bridge.ok()"},
-		{"event result", "bridge { name() string }\nWindow { Text { text: \"x\" onClick: bridge.name() } }\n", "bridge.name()"},
+		{"property result", "store Test { ok() bool }\nWindow { Text { text: store.Test.ok() } }\n", "store.Test.ok()"},
+		{"event result", "store Test { name() string }\nWindow { Text { text: \"x\" onClick: store.Test.name() } }\n", "store.Test.name()"},
 		{"setup result in if", "setup {\n\tfunc count() int { return 1 }\n}\nWindow { Column { if count() { Text { text: \"x\" } } } }\n", "count() { Text"},
 	} {
 		uri := writeDesign(t, dir, strings.ReplaceAll(tc.name, " ", "_")+".goi", tc.src)
@@ -4108,14 +4108,14 @@ func TestDefinitionOfBareStringNames(t *testing.T) {
 	var greeting = "hi"
 }
 
-bridge {
+store Test {
 	names []string
 }
 
 Window {
 	Column {
 		Text { text: greeting }
-		for _, name := range bridge.names {
+		for _, name := range store.Test.names {
 			Text { text: name }
 		}
 	}
@@ -4247,5 +4247,109 @@ func TestNoCompletionInsideComments(t *testing.T) {
 		if len(list.Items) != 0 {
 			t.Fatalf("%q offered %d items, want none", marker, len(list.Items))
 		}
+	}
+}
+
+// TestStoreCompletionScansGlobalStores: `store.` offers the global stores in
+// *.store.goi files and the current file's local store, but not another page's
+// local store. After the store name, its fields and handlers complete.
+func TestStoreCompletionScansGlobalStores(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	main := `import Other "./Other.goi"
+
+store Local { title string }
+
+Window {
+	Column {
+		Other {}
+		Text { text: store. }
+		Text { text: store.Auth. }
+	}
+}`
+	other := `store OtherStore { value string }
+Column { Text { text: store.OtherStore.value } }`
+	auth := `store Auth {
+	username string
+	login    func()
+}`
+	uri := writeDesign(t, dir, "Main.goi", main)
+	writeDesign(t, dir, "Other.goi", other)
+	writeDesign(t, dir, "Auth.store.goi", auth)
+	c.openDoc(uri, main)
+
+	labels := func(pos position) map[string]bool {
+		res := c.request("textDocument/completion", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     pos,
+		})
+		var list completionList
+		if err := json.Unmarshal(res, &list); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, it := range list.Items {
+			out[it.Label] = true
+		}
+		return out
+	}
+
+	names := labels(at(t, main, "text: store. }", len("text: store.")))
+	if !names["Auth"] || !names["Local"] {
+		t.Fatalf("store names = %v, want Auth and Local", names)
+	}
+	if names["OtherStore"] {
+		t.Fatalf("a local store from another file was offered: %v", names)
+	}
+
+	fields := labels(at(t, main, "text: store.Auth. }", len("text: store.Auth.")))
+	if !fields["username"] || !fields["login()"] {
+		t.Fatalf("store fields = %v, want username and login()", fields)
+	}
+}
+
+// TestStoreFileCompletion: a *.store.goi file opens and completes its field
+// types even though it has no root element.
+func TestStoreFileCompletion(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := `store Auth {
+	username string
+	user     User
+}
+
+type User struct { name string }
+`
+	uri := writeDesign(t, dir, "Auth.store.goi", src)
+	c.openDoc(uri, src)
+
+	res := c.request("textDocument/completion", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     at(t, src, "user     ", len("user     ")),
+	})
+	var list completionList
+	if err := json.Unmarshal(res, &list); err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, it := range list.Items {
+		found[it.Label] = true
+	}
+	if !found["User"] || !found["string"] {
+		t.Fatalf("store field types = %v, want User and string", found)
+	}
+}
+
+// TestStoreFileDiagnostics: a store file is validated without a root element,
+// so an unknown field type reports where it was written.
+func TestStoreFileDiagnostics(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "store Auth {\n\tuser Nope\n}\n"
+	uri := writeDesign(t, dir, "Auth.store.goi", src)
+	c.openDoc(uri, src)
+	diags := c.diagnostics(uri)
+	if len(diags) != 1 || !strings.Contains(diags[0].Message, "unknown type") {
+		t.Fatalf("diagnostics = %v, want an unknown type", diags)
 	}
 }

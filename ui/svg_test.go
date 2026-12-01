@@ -168,7 +168,7 @@ func svgPixel(n *SVG, x, y int) (r, g, b, a uint8) {
 func TestSVGSrcFromLoopVariable(t *testing.T) {
 	a := newHeadlessApp()
 	a.assets = fstest.MapFS{"icon.svg": &fstest.MapFile{Data: []byte(svgFixture)}}
-	tr, diag := tree.BuildSource([]byte(`bridge {
+	tr, diag := tree.BuildSource([]byte(`store Test {
 	rows []Row
 }
 
@@ -177,7 +177,7 @@ type Row struct {
 }
 
 Window { Column {
-	for i, r := range bridge.rows {
+	for i, r := range store.Test.rows {
 		SVG { src: r.icon }
 	}
 } }`), &tree.Hooks{Marked: a.markDirty})
@@ -185,7 +185,7 @@ Window { Column {
 		t.Fatalf("%v", diag)
 	}
 	a.win = &Window{tree: tr, app: a}
-	tr.SetData("rows", []map[string]any{{"icon": "goi://icon.svg"}})
+	tr.SetStoreData("Test", "rows", []map[string]any{{"icon": "goi://icon.svg"}})
 	a.loadImages(tr)
 
 	var n *SVG
@@ -221,7 +221,7 @@ Window { Column {
 func TestSVGInRowBuiltAfterTheDesignLoads(t *testing.T) {
 	a := newHeadlessApp()
 	a.assets = fstest.MapFS{"icon.svg": &fstest.MapFile{Data: []byte(svgFixture)}}
-	tr, diag := tree.BuildSource([]byte(`bridge {
+	tr, diag := tree.BuildSource([]byte(`store Test {
 	rows []Row
 }
 
@@ -230,7 +230,7 @@ type Row struct {
 }
 
 Window { Column {
-	for i, r := range bridge.rows {
+	for i, r := range store.Test.rows {
 		SVG { id: mark src: r.icon color: #ff0000 }
 	}
 } }`), &tree.Hooks{Marked: a.markDirty})
@@ -243,7 +243,7 @@ Window { Column {
 		t.Fatal("the design has no SVG yet, so the flag should be clear")
 	}
 
-	tr.SetData("rows", []map[string]any{{"icon": "goi://icon.svg"}})
+	tr.SetStoreData("Test", "rows", []map[string]any{{"icon": "goi://icon.svg"}})
 	a.markDirty(tree.DirtyLayout)
 	tr.ApplyExpressions()
 	a.syncSVGs()

@@ -13,7 +13,7 @@ func loadSetups(f *syntax.File) (setupBuild, error) {
 	if f == nil {
 		return setupBuild{}, nil
 	}
-	r, err := setup.New(f.Setups, f.Vars, f.Shapes)
+	r, err := setup.New(f.Setups, f.Stores, f.Shapes)
 	if err != nil {
 		return setupBuild{}, err
 	}

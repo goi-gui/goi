@@ -14,10 +14,10 @@ import (
 // declarations. A setup name that shadows one makes the fast path impossible
 // and used to fall back silently, which is why this is a diagnostic now.
 var setupReserved = map[string]bool{
-	"value": true, "call": true, "bridge": true, "props": true,
+	"value": true, "call": true, "store": true, "props": true,
 	"goiSetup": true, "goiNewSetup": true, "goiGet": true, "goiName": true,
 	"goiArgs": true, "goiArg": true, "goiRest": true, "goiMount": true,
-	"goiUnmount": true, "goiFlush": true, "goiSetProps": true, "goiSyncBridge": true,
+	"goiUnmount": true, "goiFlush": true, "goiSetProps": true, "goiStore": true, "goiSync": true,
 	"goiVarargs": true, "goiVar": true, "goiResult": true,
 }
 
@@ -88,7 +88,7 @@ func CheckSetup(code string, shapes []syntax.DataShape) []Diagnostic {
 	return out
 }
 
-// generatedPrefix catches the numbered helpers the bridge generator writes for
+// generatedPrefix catches the numbered helpers the store generator writes for
 // shape conversions, which a setup declaration could otherwise shadow.
 func generatedPrefix(name string) bool {
 	return strings.HasPrefix(name, "goiConv") || strings.HasPrefix(name, "goiBack")
