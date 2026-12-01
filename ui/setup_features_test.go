@@ -29,7 +29,7 @@ setup {
 
 Window {
 	Column {
-		Button { label: "toggle" onClick: toggle() }
+		Button { label: "toggle" onClick: toggle }
 
 		Part { title: "A" count: 2 show: show visible: show }
 

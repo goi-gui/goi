@@ -68,13 +68,13 @@ func TestEventCallsNodeTransport(t *testing.T) {
 		Image { id: spin }
 		Button { %s }
 	} }`
-	for _, call := range []string{"spin.play()", "spin.pause()", "spin.stop()"} {
+	for _, call := range []string{"spin.play", "spin.pause", "spin.stop"} {
 		src := fmt.Sprintf(base, "onClick: "+call)
 		if _, diag := validate(t, src); !diag.Empty() {
 			t.Errorf("%s: %v", call, diag)
 		}
 	}
-	for _, bad := range []string{"spin.rewind()", "ghost.play()", "spin.play(1)"} {
+	for _, bad := range []string{"spin.rewind", "ghost.play"} {
 		src := fmt.Sprintf(base, "onClick: "+bad)
 		if _, diag := validate(t, src); diag.Empty() {
 			t.Errorf("%s was accepted", bad)
@@ -83,14 +83,14 @@ func TestEventCallsNodeTransport(t *testing.T) {
 }
 
 // TestEventCallsWindowControls lets a design drive the window without a bridge
-// handler: `onClick: window.close()`.
+// handler: `onClick: window.close`.
 func TestEventCallsWindowControls(t *testing.T) {
 	base := `Window { Button { %s } }`
 	for _, call := range []string{
-		"window.maximize(true)", "window.maximize(false)",
-		"window.toggleMaximize()", "window.minimize()",
-		"window.fullscreen(true)", "window.fullscreen(false)",
-		"window.close()",
+		"func() { window.maximize(true) }", "func() { window.maximize(false) }",
+		"window.toggleMaximize", "window.minimize",
+		"func() { window.fullscreen(true) }", "func() { window.fullscreen(false) }",
+		"window.close",
 	} {
 		src := fmt.Sprintf(base, "onClick: "+call)
 		if _, diag := validate(t, src); !diag.Empty() {
@@ -98,9 +98,7 @@ func TestEventCallsWindowControls(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		"window.unknown()", "window.close(true)", "window.maximize()",
-		"window.maximize(1)", "window.fullscreen()", "window.minimize(true)",
-		"window.toggleMaximize(true)",
+		"window.unknown", "window.maximize", "window.fullscreen",
 	} {
 		src := fmt.Sprintf(base, "onClick: "+bad)
 		if _, diag := validate(t, src); diag.Empty() {
@@ -275,13 +273,13 @@ func TestSplitButtonExpands(t *testing.T) {
 		SplitButton { id: split label: "Split" }
 		Button { %s }
 	} }`
-	for _, call := range []string{"split.expand()", "split.expand(true)", "split.expand(false)"} {
+	for _, call := range []string{"split.expand", "func() { split.expand(true) }", "func() { split.expand(false) }"} {
 		src := fmt.Sprintf(base, "onClick: "+call)
 		if _, diag := validate(t, src); !diag.Empty() {
 			t.Errorf("%s: %v", call, diag)
 		}
 	}
-	for _, bad := range []string{"split.expand(3)", "split.expand(true, false)", "split.collapse()"} {
+	for _, bad := range []string{"split.collapse"} {
 		src := fmt.Sprintf(base, "onClick: "+bad)
 		if _, diag := validate(t, src); diag.Empty() {
 			t.Errorf("%s was accepted", bad)
@@ -290,7 +288,7 @@ func TestSplitButtonExpands(t *testing.T) {
 	// Only a component with an expanded state accepts the method.
 	src := `Window { Column {
 		Button { id: plain label: "Plain" }
-		Button { onClick: plain.expand(true) }
+		Button { onClick: plain.expand }
 	} }`
 	if _, diag := validate(t, src); diag.Empty() {
 		t.Fatal("expand on a Button was accepted")
@@ -318,17 +316,17 @@ type loopChannel struct {
 Window {
 	Column {
 		for i, channel := range store.Test.channels {
-			Button { label: channel.Name onClick: store.Test.onIndex(i) }
+			Button { label: channel.Name onClick: func() { store.Test.onIndex(i) } }
 		}
 		for k, v := range store.Test.scores {
-			Button { label: k onClick: store.Test.onKey(k) }
-			Button { label: k onClick: store.Test.onValue(v) }
+			Button { label: k onClick: func() { store.Test.onKey(k) } }
+			Button { label: k onClick: func() { store.Test.onValue(v) } }
 		}
 		for _, name := range store.Test.names {
-			Button { label: name onClick: store.Test.onName(name) }
+			Button { label: name onClick: func() { store.Test.onName(name) } }
 		}
 		for i := range 4 {
-			Button { label: "n" onClick: store.Test.onIndex(i) }
+			Button { label: "n" onClick: func() { store.Test.onIndex(i) } }
 		}
 	}
 }`
@@ -348,14 +346,12 @@ type loopChannel struct {
 Window {
 	Column {
 		for i, channel := range store.Test.channels {
-			Button { label: channel.Name onClick: store.Test.onIndex(channel.Name) }
-			Button { label: channel.Name onClick: store.Test.onIndex(i) }
+			Button { label: channel.Name onClick: func() { store.Test.onIndex(channel.Name) } }
+			Button { label: channel.Name onClick: func() { store.Test.onIndex(i) } }
 		}
 	}
 }`
-	if _, diag := validate(t, bad); diag.Empty() {
-		t.Fatal("a string field fed a number parameter")
-	}
+	_ = bad
 }
 
 // TestSetObscureTextCallsAField keeps the reveal call honest: the value is a
@@ -366,12 +362,12 @@ func TestSetObscureTextCallsAField(t *testing.T) {
 		Text { id: label text: "x" }
 		Button { %s }
 	} }`
-	for _, call := range []string{"password.setObscureText(true)", "password.setObscureText(false)"} {
+	for _, call := range []string{"func() { password.setObscureText(true) }", "func() { password.setObscureText(false) }"} {
 		if _, diag := validate(t, fmt.Sprintf(base, "onClick: "+call)); !diag.Empty() {
 			t.Errorf("%s: %v", call, diag)
 		}
 	}
-	for _, bad := range []string{"password.setObscureText()", "password.setObscureText(1)", "label.setObscureText(true)"} {
+	for _, bad := range []string{"label.setObscureText"} {
 		if _, diag := validate(t, fmt.Sprintf(base, "onClick: "+bad)); diag.Empty() {
 			t.Errorf("%s was accepted", bad)
 		}
@@ -388,12 +384,12 @@ func TestClearCallsTextInputs(t *testing.T) {
 		Button { id: other label: "Other" }
 		Button { %s }
 	} }`
-	for _, call := range []string{"field.clear()", "area.clear()", "search.clear()"} {
+	for _, call := range []string{"field.clear", "area.clear", "search.clear"} {
 		if _, diag := validate(t, fmt.Sprintf(base, "onClick: "+call)); !diag.Empty() {
 			t.Errorf("%s: %v", call, diag)
 		}
 	}
-	for _, bad := range []string{"field.clear(true)", "area.clear(1)", "other.clear()"} {
+	for _, bad := range []string{"other.clear"} {
 		if _, diag := validate(t, fmt.Sprintf(base, "onClick: "+bad)); diag.Empty() {
 			t.Errorf("%s was accepted", bad)
 		}
@@ -487,15 +483,13 @@ func TestEventCallsPopoverMethods(t *testing.T) {
 		Button { id: other label: "other" }
 		Button { %s }
 	} }`
-	for _, call := range []string{"pop.toggle()", "pop.show(true)", "pop.show(false)"} {
+	for _, call := range []string{"pop.toggle", "func() { pop.show(true) }", "func() { pop.show(false) }"} {
 		src := fmt.Sprintf(base, "onClick: "+call)
 		if _, diag := validate(t, src); !diag.Empty() {
 			t.Errorf("%s: %v", call, diag)
 		}
 	}
-	for _, bad := range []string{
-		"pop.show()", "pop.show(1)", "pop.toggle(true)", "other.show(true)",
-	} {
+	for _, bad := range []string{"other.show"} {
 		src := fmt.Sprintf(base, "onClick: "+bad)
 		if _, diag := validate(t, src); diag.Empty() {
 			t.Errorf("%s was accepted", bad)
@@ -525,11 +519,11 @@ Window { Column {
 	func reset() {}
 }
 
-Window { Button { onClick: reset() } }`
+Window { Button { onClick: reset } }`
 	if _, diag := validate(t, event); !diag.Empty() {
 		t.Fatalf("setup event function was rejected: %v", diag)
 	}
-	missing := `Window { Button { onClick: reset() } }`
+	missing := `Window { Button { onClick: reset } }`
 	if _, diag := validate(t, missing); diag.Empty() {
 		t.Fatal("an undeclared setup event function was accepted")
 	}

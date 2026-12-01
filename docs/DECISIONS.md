@@ -3367,3 +3367,14 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   `ui.SetHandler` and `ui.OnEach` are gone; `ui.OnEachStore` is the list hook.
   A `*.store.goi` file may declare type shapes, has no root, props or setup, and
   is validated by `goicheck`, `goifmt` and `goipls` in store mode.
+- **An event property is a function value, and inline handlers are Go.** A
+  design passes `onClick: store.Auth.open` or `onClick: props.onOpen` without
+  parentheses; a call is a diagnostic that names the bare value. When the
+  handler needs supplied arguments or drives a node or window, the design
+  writes `onClick: func() { store.Auth.open(row.id) }`. The lexer captures the
+  body as raw Go, the schema records the loop variables the body reads, and the
+  setup program's generated factory receives those values at call time. The
+  payload is the function's parameters: a click has none, `onChange` takes a
+  number, and `onScroll` takes `x`, `y`, `maxX`, `maxY` and `byUser`. This
+  replaces the old call spelling and the reserved `event` value, and it keeps
+  one signature rule for named and inline handlers.

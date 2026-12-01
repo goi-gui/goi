@@ -2,6 +2,7 @@ package goifmt
 
 import (
 	"fmt"
+	"go/format"
 	"math"
 	"strconv"
 	"strings"
@@ -36,6 +37,8 @@ func printValue(v syntax.Value) string {
 // indentation, so a multi-line value block lines up with the file.
 func printProperty(name string, v syntax.Value, depth, valueCol int) string {
 	switch m := v.(type) {
+	case *syntax.FuncLit:
+		return printFuncLit(m, depth)
 	case *syntax.Map:
 		return printResponsive(m, depth)
 	case *syntax.Modifier:
@@ -279,6 +282,12 @@ func printInner(v syntax.Value) string {
 		return s
 	case *syntax.SlotRef:
 		return x.Name
+	case *syntax.FuncLit:
+		sig := funcLitSignature(x)
+		if strings.TrimSpace(x.Body) == "" {
+			return sig + " {}"
+		}
+		return sig + " { … }"
 	case *syntax.Call:
 		parts := make([]string, len(x.Args))
 		for i, a := range x.Args {
@@ -442,4 +451,100 @@ func transitionEntryText(e syntax.TransitionEntry) string {
 		s += " " + e.Delay.String()
 	}
 	return s
+}
+
+// printFuncLit writes an inline function: the signature stays on the property
+// line, the body is gofmt-formatted and indented one level, and the closing
+// brace returns to the property's column.
+func printFuncLit(l *syntax.FuncLit, depth int) string {
+	if l == nil {
+		return "func() {}"
+	}
+	sig := funcLitSignature(l)
+	body := formatInlineBody(l.Body)
+	if body == "" {
+		return sig + " {}"
+	}
+	pad := strings.Repeat("\t", depth+1)
+	close := strings.Repeat("\t", depth)
+	var b strings.Builder
+	b.WriteString(sig)
+	b.WriteString(" {\n")
+	for _, line := range strings.Split(body, "\n") {
+		if line == "" {
+			b.WriteString("\n")
+			continue
+		}
+		b.WriteString(pad)
+		b.WriteString(line)
+		b.WriteString("\n")
+	}
+	b.WriteString(close)
+	b.WriteString("}")
+	return b.String()
+}
+
+// funcLitSignature writes the parameter list and result of an inline function.
+func funcLitSignature(l *syntax.FuncLit) string {
+	parts := make([]string, len(l.Params))
+	for i, p := range l.Params {
+		name := p.Name
+		if name == "" {
+			name = "_"
+		}
+		parts[i] = name + " " + p.Type.String()
+	}
+	sig := "func(" + strings.Join(parts, ", ") + ")"
+	if l.Result != nil {
+		sig += " " + l.Result.String()
+	}
+	return sig
+}
+
+// formatInlineBody formats a raw Go body with gofmt. A body with a syntax error
+// is left as written, so goifmt never destroys a half-typed handler.
+func formatInlineBody(code string) string {
+	body := dedent(code)
+	if body == "" {
+		return ""
+	}
+	out, err := format.Source([]byte("package p\n\nfunc goiInline() {\n" + body + "\n}\n"))
+	if err != nil {
+		return strings.TrimRight(code, "\n")
+	}
+	text := string(out)
+	open := strings.IndexByte(text, '{')
+	close := strings.LastIndexByte(text, '}')
+	if open < 0 || close <= open {
+		return body
+	}
+	return strings.TrimSpace(dedent(text[open+1 : close]))
+}
+
+// dedent removes the common indentation gofmt preserved from a body written at
+// the property's own depth, so the printer can indent it once.
+func dedent(s string) string {
+	lines := strings.Split(s, "\n")
+	min := -1
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		n := 0
+		for n < len(line) && (line[n] == '\t' || line[n] == ' ') {
+			n++
+		}
+		if min < 0 || n < min {
+			min = n
+		}
+	}
+	if min <= 0 {
+		return strings.TrimRight(s, "\n")
+	}
+	for i, line := range lines {
+		if len(line) >= min {
+			lines[i] = line[min:]
+		}
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }

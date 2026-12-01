@@ -39,7 +39,16 @@ func load(t *testing.T, dir, entry string) (*tree.Tree, error) {
 	if _, diag := schema.Validate(b.File); !diag.Empty() {
 		return nil, &errText{diag.FormatFiles(entry, b.Sources[entry], b.Sources)}
 	}
-	return tree.Build(b.File, nil)
+	scopes, err := setup.NewFile(b.File)
+	if err != nil {
+		return nil, err
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		return nil, err
+	}
+	scopes.Bind(tr)
+	return tr, nil
 }
 
 type errText struct{ s string }
@@ -626,7 +635,7 @@ Window {
 	}
 }`,
 		"Row.goi": `props { onOpen func(id string) }
-Text { id: row text: "row" onClick: props.onOpen("7") }`,
+Text { id: row text: "row" onClick: func() { props.onOpen("7") } }`,
 	})
 	tr, err := load(t, dir, "Main.goi")
 	if err != nil {
@@ -669,8 +678,8 @@ Window {
 Card {
 	Column {
 		Text { id: label text: formatf("%s: %d", props.Label, props.Count) }
-		Button { id: plus label: "+1" onClick: props.OnStep(1) }
-		Button { id: minus label: "-1" onClick: props.OnStep(-1) }
+		Button { id: plus label: "+1" onClick: func() { props.OnStep(1) } }
+		Button { id: minus label: "-1" onClick: func() { props.OnStep(-1) } }
 	}
 }`,
 	})
@@ -1009,7 +1018,7 @@ Column { Text { id: label text: label() } }`,
 	if !diag.Empty() {
 		t.Fatal(diag)
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
+	scopes, err := setup.NewFile(b.File)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1049,7 +1058,7 @@ setup {
 }
 Column {
 	Text { id: tag text: label() }
-	Text { id: hit text: "x" onClick: props.onEvent("event") }
+	Text { id: hit text: "x" onClick: func() { props.onEvent("event") } }
 }`,
 	})
 	b, diag := Load(os.DirFS(dir), "Main.goi")
@@ -1059,7 +1068,7 @@ Column {
 	if _, vd := schema.ValidateEntry(b.File); !vd.Empty() {
 		t.Fatalf("validate: %v", vd.FormatFiles("Main.goi", b.Sources["Main.goi"], b.Sources))
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
+	scopes, err := setup.NewFile(b.File)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1097,7 +1106,7 @@ Window { Part { onPick: picked onEvent: pickedEvent } Text { id: out text: last 
 setup { func label() string { return props.onPick("setup") } }
 Column {
 	Text { id: tag text: label() }
-	Text { id: hit text: "x" onClick: props.onEvent("event") }
+	Text { id: hit text: "x" onClick: func() { props.onEvent("event") } }
 }`,
 	})
 	b, diag := Load(os.DirFS(dir), "Main.goi")
@@ -1107,7 +1116,7 @@ Column {
 	if _, vd := schema.ValidateEntry(b.File); !vd.Empty() {
 		t.Fatalf("validate: %v", vd.FormatFiles("Main.goi", b.Sources["Main.goi"], b.Sources))
 	}
-	scopes, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
+	scopes, err := setup.NewFile(b.File)
 	if err != nil {
 		t.Fatal(err)
 	}

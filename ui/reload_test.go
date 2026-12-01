@@ -7,6 +7,8 @@ import (
 
 	"github.com/goi-gui/goi/internal/asset"
 	"github.com/goi-gui/goi/internal/layout"
+	"github.com/goi-gui/goi/internal/schema"
+	"github.com/goi-gui/goi/internal/setup"
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -16,10 +18,22 @@ import (
 func reloadApp(t *testing.T, src string) (*App, *Window) {
 	t.Helper()
 	a := newHeadlessApp()
-	tr, diag := tree.BuildSource([]byte(src), &tree.Hooks{Marked: a.markDirty})
+	f, diag := syntax.Parse([]byte(src))
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
+	if _, diag := schema.Validate(f); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Marked: a.markDirty, Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
 	w := &Window{tree: tr, app: a, title: tr.Root.Title.Get()}
 	a.win = w
 	return a, w
@@ -434,7 +448,7 @@ func TestReloadKeepsSetHandler(t *testing.T) {
 }
 
 Window {
-	Button { id: ping label: "Ping" onClick: store.Test.onPing() }
+	Button { id: ping label: "Ping" onClick: store.Test.onPing }
 }`
 	a, w := reloadApp(t, src)
 	pinged := 0

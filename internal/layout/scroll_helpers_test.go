@@ -154,9 +154,9 @@ func TestScrollMethodsFromADesign(t *testing.T) {
 			id:      page
 			height:  100
 			spacing: 0
-			Button { id: jump label: "Jump" onClick: page.scrollTo(50) }
-			Button { id: markButton label: "Mark" onClick: page.scrollToChild("mark", center) }
-			Button { id: smoothButton label: "Smooth" onClick: page.scrollToSmooth(80, 500ms) }
+			Button { id: jump label: "Jump" onClick: func() { page.scrollTo(50) } }
+			Button { id: markButton label: "Mark" onClick: func() { page.scrollToChild("mark", "center") } }
+			Button { id: smoothButton label: "Smooth" onClick: func() { page.scrollToSmooth(80, 500000000) } }
 			Column { id: mark width: 10 height: 60 }
 			Rectangle { width: 10 height: 60 }
 			Rectangle { width: 10 height: 60 }
@@ -169,6 +169,7 @@ func TestScrollMethodsFromADesign(t *testing.T) {
 	jump, _ := tr.ByID("jump")
 	jump.(*tree.Button).Base().Click.Emit(tree.ClickEvent{})
 	if got := page.Base().ScrollOffset(); got != 50 {
+		t.Logf("tree err: %v", tr.Err())
 		t.Fatalf("scrollTo(50) = %v", got)
 	}
 	markButton, _ := tr.ByID("markButton")

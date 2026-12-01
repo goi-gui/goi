@@ -1665,11 +1665,11 @@ func valueItems(file *syntax.File, prop string, src []byte, off int, prefix stri
 				continue
 			}
 			out = append(out, completionResult{
-				Label:         "props." + f.Name + "(…)",
-				InsertText:    "props." + f.Name + "(",
+				Label:         "props." + f.Name,
+				InsertText:    "props." + f.Name,
 				Kind:          kindFunction,
-				Detail:        "handler call · " + f.Type.String(),
-				Documentation: &doc{Kind: "markdown", Value: "**props." + f.Name + "**\n\n" + f.Type.String() + "\n\nThe instance passes the handler this fragment calls."},
+				Detail:        "handler value · " + f.Type.String(),
+				Documentation: &doc{Kind: "markdown", Value: "**props." + f.Name + "**\n\n" + f.Type.String() + "\n\nThe instance passes the handler this fragment calls. An event takes it without parentheses."},
 			})
 		}
 		for _, st := range visibleStoresFor(file, file.Src) {
@@ -1679,14 +1679,26 @@ func valueItems(file *syntax.File, prop string, src []byte, off int, prefix stri
 				}
 				name := "store." + st.Name + "." + f.Name
 				out = append(out, completionResult{
-					Label:      name + "(…)",
-					InsertText: name + "(",
+					Label:      name,
+					InsertText: name,
 					Kind:       kindFunction,
-					Detail:     "handler call · " + f.Type.String(),
+					Detail:     "handler value · " + f.Type.String(),
 					Documentation: &doc{Kind: "markdown", Value: "**" + name + "**\n\n" + f.Type.String() +
-						"\n\nRuns the Go handler registered with `window.Store(\"" + st.Name + "\").SetHandler(\"" + f.Name + "\", …)` when this event fires."},
+						"\n\nRuns the Go handler registered with `window.Store(\"" + st.Name + "\").SetHandler(\"" + f.Name + "\", …)` when this event fires. An event takes it without parentheses."},
 				})
 			}
+		}
+		if ev, ok := schema.Event(prop); ok {
+			params, snippet := eventSignature(ev.Payload)
+			out = append(out, completionResult{
+				Label:      "func(" + params + ") { … }",
+				InsertText: "func(" + params + ") {\n\t",
+				Snippet:    "func(" + params + ") {\n\t$0\n}",
+				Kind:       kindFunction,
+				Detail:     "inline handler · " + ev.Name,
+				Documentation: &doc{Kind: "markdown", Value: "**An inline Go function.**\n\n`" + snippet +
+					"`\n\nIt captures the loop rows, `props`, setup values and stores around it."},
+			})
 		}
 		// An event can drive an animation or a scroll area by id without a Go
 		// handler.
@@ -1699,9 +1711,13 @@ func valueItems(file *syntax.File, prop string, src []byte, off int, prefix stri
 				if !kindHasNodeMethod(id.kind, m) && !(canScroll && schema.ScrollMethod(m)) {
 					continue
 				}
+				label, insert := id.name+"."+m, id.name+"."+m
+				if schema.MethodTakesArgs(m) {
+					label, insert = id.name+"."+m+"(…)", "func() { "+id.name+"."+m+"() }"
+				}
 				out = append(out, completionResult{
-					Label:         id.name + "." + m + "(…)",
-					InsertText:    id.name + "." + m + "(",
+					Label:         label,
+					InsertText:    insert,
 					Kind:          kindFunction,
 					Detail:        "method · " + id.kind,
 					Documentation: &doc{Kind: "markdown", Value: nodeMethodDoc(m)},
@@ -1945,13 +1961,18 @@ func memberItems(file *syntax.File, src []byte, off int) []completionResult {
 		})
 	}
 	for _, name := range el.Events {
+		snippet := name + ": $0"
+		if ev, ok := schema.Event(name); ok && len(ev.Payload) > 0 {
+			params, _ := eventSignature(ev.Payload)
+			snippet = name + ": func(" + params + ") {\n\t$0\n}"
+		}
 		out = append(out, completionResult{
 			Label:         name,
 			Kind:          kindEvent,
-			Detail:        name + " · handler call",
+			Detail:        name + " · handler value",
 			InsertText:    name + ": ",
-			Snippet:       name + ": $0",
-			Documentation: &doc{Kind: "markdown", Value: "**" + name + "** on `" + el.Name + "`\n\nStore handler call, for example `" + name + ": store.Auth.onOpen(...)`. It runs only when the event fires."},
+			Snippet:       snippet,
+			Documentation: &doc{Kind: "markdown", Value: "**" + name + "** on `" + el.Name + "`\n\nTakes a function value, for example `" + name + ": store.Auth.onOpen` or an inline `func(...) { … }`. It runs only when the event fires."},
 		})
 	}
 	if el.Children {
@@ -4190,7 +4211,7 @@ func propDoc(el string, p schema.Prop) string {
 		b.WriteString("\n\nHolds an animation where it is: a GIF or APNG frame, or an SVG's " +
 			"SMIL clock. A design can start it paused with `paused: true`; from Go, " +
 			"`Paused.Set(false)` resumes it, and the node's `play()`, `pause()` and " +
-			"`stop()` do the same from an event: `onClick: spin.pause()`.")
+			"`stop()` do the same from an event: `onClick: spin.pause`.")
 	case "loop":
 		b.WriteString("\n\n`true` (default) loops an animation forever. `false` plays one pass " +
 			"and holds the last frame, whatever loop count the file declares.")
@@ -4491,6 +4512,24 @@ func fragmentSlots(frag *syntax.File) []string {
 	return out
 }
 
+// eventSignature writes an event's payload as parameter names and a function
+// snippet for completion.
+func eventSignature(payload []syntax.Field) (params, snippet string) {
+	parts := make([]string, len(payload))
+	names := make([]string, len(payload))
+	for i, f := range payload {
+		name := f.Name
+		if name == "" {
+			name = "value"
+		}
+		parts[i] = name + " " + f.Type.String()
+		names[i] = name
+	}
+	params = strings.Join(parts, ", ")
+	snippet = "func(" + params + ") { … }"
+	return params, snippet
+}
+
 // handlerCallItem is the completion item for calling a store handler.
 func handlerCallItem(ns, name, sig string) completionResult {
 	detail := "handler call"
@@ -4498,11 +4537,11 @@ func handlerCallItem(ns, name, sig string) completionResult {
 		detail += " · " + sig
 	}
 	return completionResult{
-		Label:         ns + "." + name + "(…)",
-		InsertText:    ns + "." + name + "(",
+		Label:         ns + "." + name,
+		InsertText:    ns + "." + name,
 		Kind:          kindFunction,
 		Detail:        detail,
-		Documentation: &doc{Kind: "markdown", Value: "**" + ns + "." + name + "**\n\nHandler call; its arguments are evaluated when the event fires."},
+		Documentation: &doc{Kind: "markdown", Value: "**" + ns + "." + name + "**\n\nHandler value; pass it without parentheses to an event, or call it from setup or a value position."},
 	}
 }
 

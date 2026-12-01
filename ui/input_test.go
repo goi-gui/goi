@@ -1757,7 +1757,7 @@ func TestPopoverPanelIsHitThroughAColumnThatDoesNotOverflow(t *testing.T) {
 					SplitButton {
 						id:      anchor
 						label:   "Share"
-						onClick: anchor.expand()
+						onClick: anchor.expand
 					}
 					$popover {
 						Card {
@@ -1957,7 +1957,7 @@ Window {
 		id:      row
 		width:   200
 		height:  40
-		onClick: store.Test.onRow()
+		onClick: store.Test.onRow
 		Icon { id: icon icon: star size: 24 }
 	}
 }`, 300, 200)
@@ -1987,12 +1987,12 @@ Window {
 		id:      row
 		width:   200
 		height:  40
-		onClick: store.Test.onRow()
+		onClick: store.Test.onRow
 		Icon {
 			id:      icon
 			icon:    star
 			size:    24
-			onClick: store.Test.onIcon()
+			onClick: store.Test.onIcon
 		}
 	}
 }`, 300, 200)
@@ -2021,7 +2021,7 @@ Window {
 		id:      row
 		width:   200
 		height:  50
-		onClick: store.Test.onRow()
+		onClick: store.Test.onRow
 		Button { id: off disabled: true label: "Off" }
 	}
 }`, 300, 200)
@@ -2047,7 +2047,7 @@ Window {
 		id:      row
 		width:   200
 		height:  40
-		onClick: store.Test.onRow()
+		onClick: store.Test.onRow
 		Rectangle { id: hit width: 40 height: 20 ripple: true }
 	}
 }`, 300, 200)
@@ -2073,7 +2073,7 @@ Window {
 		id:      row
 		width:   200
 		height:  40
-		onClick: store.Test.onRow()
+		onClick: store.Test.onRow
 		Icon { id: icon icon: star size: 24 }
 		Text { id: label text: "label" }
 	}

@@ -15,7 +15,7 @@ Window {
 		Popover {
 			id:             pop
 			show:           true
-			onClickOutside: store.Test.onClose()
+			onClickOutside: store.Test.onClose
 
 			Button { id: anchor label: "Open" }
 
@@ -89,7 +89,7 @@ Window {
 		Popover {
 			id:             pop
 			show:           store.Test.open
-			onClickOutside: store.Test.onClose()
+			onClickOutside: store.Test.onClose
 
 			Button { label: "Open" }
 

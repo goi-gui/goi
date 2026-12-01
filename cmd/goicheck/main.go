@@ -137,7 +137,7 @@ func main() {
 				Members: []syntax.Member{body.Root}}
 			b.File = &preview
 		}
-		setups, err := setup.New(b.File.Setups, b.File.Stores, b.File.Shapes)
+		setups, err := setup.NewFile(b.File)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", file, err)
 			fail = true

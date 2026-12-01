@@ -229,13 +229,13 @@ func TestMediaSeekRestartsAtTheOffset(t *testing.T) {
 }
 
 // TestMediaMethodsFromTheDesign drives a player the way an event does:
-// `onClick: clip.play()` and `clip.seek(1)`.
+// `onClick: clip.play` and `clip.seek(1)`.
 func TestMediaMethodsFromTheDesign(t *testing.T) {
 	clip := mediaClip(t)
 	a, win, m := mediaApp(t, clip, `Window { Column {
 		Video { id: clip width: 320 height: 180 }
-		Button { id: toggle label: "go" onClick: clip.play() }
-		Button { id: seek label: "seek" onClick: clip.seek(1) }
+		Button { id: toggle label: "go" onClick: clip.play }
+		Button { id: seek label: "seek" onClick: func() { clip.seek(1) } }
 	} }`)
 	if !a.mediaRequest(m.Base().Node(), "play", nil) {
 		t.Fatal("play was refused")

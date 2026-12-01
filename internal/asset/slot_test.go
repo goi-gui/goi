@@ -129,7 +129,7 @@ func TestPreviewStandsInForACompositeProp(t *testing.T) {
 type Row struct { Title string }
 Column {
 	for _, row := range props.Rows {
-		Text { text: row.Title onClick: props.OnStep(1) }
+		Text { text: row.Title onClick: func() { props.OnStep(1) } }
 	}
 	for k, v := range props.Labels {
 		Text { text: formatf("%s=%s", k, v) }

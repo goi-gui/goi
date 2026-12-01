@@ -102,8 +102,8 @@ func TestSetupFunctionsRunFromEvents(t *testing.T) {
 
 Window { Column {
 	Text { id: value text: formatf("%d", count) }
-	Button { id: inc label: "+" onClick: increase() }
-	Button { id: dec label: "-" onClick: decrease() }
+	Button { id: inc label: "+" onClick: increase }
+	Button { id: dec label: "-" onClick: decrease }
 } }`), "Main.goi")
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
@@ -206,7 +206,7 @@ Window { Column {
 
 Column {
 	Text { text: count }
-	Button { label: "inc" onClick: inc() }
+	Button { label: "inc" onClick: inc }
 }`)},
 	}
 	b, diag := asset.Load(fsys, "Main.goi")

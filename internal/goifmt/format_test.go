@@ -122,7 +122,7 @@ Text { text: "wide" }
 Text { text: "light" }
 }
 for i, row := range store.Test.rows {
-Button { label: row.title onClick: store.Test.onOpen(row.id) }
+Button { label: row.title onClick: func() { store.Test.onOpen(row.id) } }
 }
 for range 3 {
 Rectangle { height: 1 }
@@ -161,7 +161,9 @@ Window {
 		for i, row := range store.Test.rows {
 			Button {
 				label:   row.title
-				onClick: store.Test.onOpen(row.id)
+				onClick: func() {
+					store.Test.onOpen(row.id)
+				}
 			}
 		}
 
@@ -687,5 +689,31 @@ type Post struct{title string}
 	}
 	if again := string(Source([]byte(got))); again != got {
 		t.Fatalf("not idempotent:\n%s\n--- second ---\n%s", got, again)
+	}
+}
+
+func TestInlineFunctionBodyIsFormatted(t *testing.T) {
+	src := `Window {
+	Button {
+		onClick: func(value string) {
+			x:=value+"!"
+			store.App.save( x )
+		}
+	}
+}`
+	want := `Window {
+	Button {
+		onClick: func(value string) {
+			x := value + "!"
+			store.App.save(x)
+		}
+	}
+}
+`
+	if got := string(Source([]byte(src))); got != want {
+		t.Fatalf("format:\n%s\n--- want ---\n%s", got, want)
+	}
+	if again := string(Source([]byte(want))); again != want {
+		t.Fatalf("not idempotent:\n%s", again)
 	}
 }

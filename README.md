@@ -82,7 +82,7 @@ Window {
 
 		Button {
 			label:   "Say hello"
-			onClick: store.App.onSayHello()
+			onClick: store.App.onSayHello
 		}
 	}
 }

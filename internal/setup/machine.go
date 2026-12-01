@@ -12,6 +12,8 @@ type machine struct {
 	version    func() uint64
 	call       func(string, []any) (any, error)
 	set        func(string, any)
+	node       func(string, string, []any)
+	window     func(string, []any)
 }
 
 func newMachine() *machine {

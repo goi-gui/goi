@@ -17,7 +17,7 @@ type row struct { id string }
 Window {
 	Column {
 		for _, row := range store.Test.rows {
-			Button { id: open label: "open" onClick: store.Test.onOpen(row.id) }
+			Button { id: open label: "open" onClick: func() { store.Test.onOpen(row.id) } }
 		}
 	}
 }`

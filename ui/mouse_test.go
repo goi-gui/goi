@@ -18,9 +18,9 @@ Window {
 			id:             gd
 			width:          120
 			height:         80
-			onMouseEnter:   store.Test.onEnter()
-			onMouseMove:    store.Test.onMove()
-			onMouseLeave:   store.Test.onLeave()
+			onMouseEnter:   store.Test.onEnter
+			onMouseMove:    store.Test.onMove
+			onMouseLeave:   store.Test.onLeave
 
 			Rectangle { background: #ff0000 }
 		}

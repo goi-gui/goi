@@ -1451,7 +1451,7 @@ Window {
 	}
 
 	call := labels(at(t, src, "onClick:  }", 9))
-	if !call["store.Test.onOpen(…)"] {
+	if !call["store.Test.onOpen"] {
 		t.Fatalf("handler call missing: %v", call)
 	}
 	if call["true"] {
@@ -1688,7 +1688,7 @@ Column {
 
 	// An event property offers the handler the fragment declares.
 	call := items(at(t, src, "onClick: props. }", len("onClick: ")))
-	if _, ok := call["props.onOpen(…)"]; !ok {
+	if _, ok := call["props.onOpen"]; !ok {
 		t.Fatalf("props handler call missing: %v", call)
 	}
 
@@ -2052,7 +2052,7 @@ Window {
 				isFavourite: red
 			}
 			filledIcon: isFavourite
-			onClick:    toggleFavourite()
+			onClick:    toggleFavourite
 		}
 		Column {
 			gap: conditional {
@@ -2416,7 +2416,7 @@ func TestCompletionOffersPlaybackMethods(t *testing.T) {
 func TestHoverExplainsPlaybackMethod(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	src := "Window {\n\tColumn {\n\t\tSVG { id: spin }\n\t\tButton { onClick: spin.pause() }\n\t}\n}\n"
+	src := "Window {\n\tColumn {\n\t\tSVG { id: spin }\n\t\tButton { onClick: spin.pause }\n\t}\n}\n"
 	uri := writeDesign(t, dir, "main.goi", src)
 	c.openDoc(uri, src)
 
@@ -3994,7 +3994,7 @@ func TestDiagnosticsUnderlineCalls(t *testing.T) {
 		name, src, at string
 	}{
 		{"property result", "store Test { ok() bool }\nWindow { Text { text: store.Test.ok() } }\n", "store.Test.ok()"},
-		{"event result", "store Test { name() string }\nWindow { Text { text: \"x\" onClick: store.Test.name() } }\n", "store.Test.name()"},
+		{"event result", "store Test { name() string }\nWindow { Text { text: \"x\" onClick: store.Test.name } }\n", "store.Test.name"},
 		{"setup result in if", "setup {\n\tfunc count() int { return 1 }\n}\nWindow { Column { if count() { Text { text: \"x\" } } } }\n", "count() { Text"},
 	} {
 		uri := writeDesign(t, dir, strings.ReplaceAll(tc.name, " ", "_")+".goi", tc.src)

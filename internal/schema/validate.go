@@ -43,12 +43,13 @@ func validateFile(f *syntax.File, entry bool) (*Result, syntax.Diagnostics) {
 		return nil, syntax.Diagnostics{{Message: "the file has no root element"}}
 	}
 	v := &validator{
-		file:     f,
-		ids:      map[*syntax.Element]string{},
-		elems:    map[string]*syntax.Element{},
-		parentOf: map[*syntax.Element]*syntax.Element{},
-		seen:     map[string]syntax.Pos{},
-		entry:    entry,
+		file:         f,
+		ids:          map[*syntax.Element]string{},
+		elems:        map[string]*syntax.Element{},
+		parentOf:     map[*syntax.Element]*syntax.Element{},
+		seen:         map[string]syntax.Pos{},
+		entry:        entry,
+		funcCaptures: map[string][]syntax.Field{},
 	}
 	if _, ok := Lookup(f.Root.Name); !ok {
 		v.elementUnknown(f.Root)
@@ -145,6 +146,11 @@ type validator struct {
 	// so a value can call or read them where a literal would be expected.
 	setupFuncs  map[string]setupSig
 	setupValues map[string]*syntax.Type
+	// funcCaptures caches the loop variables each inline function captures,
+	// keyed by its source position. A fragment copies one literal into both
+	// its props and its body, and the caller's loop is only in scope at the
+	// first copy.
+	funcCaptures map[string][]syntax.Field
 }
 
 func (v *validator) add(at, end syntax.Pos, msg, hint string) {
@@ -474,10 +480,18 @@ func (v *validator) walk(e *syntax.Element, parent string) {
 		pd := def.Prop(p.Name)
 		if pd == nil {
 			if _, ok := Event(p.Name); ok && def.HasEvent(p.Name) {
-				if _, ok := p.Value.(*syntax.Call); !ok {
+				switch x := p.Value.(type) {
+				case *syntax.FuncLit, *syntax.Ref, *syntax.Ident:
+					// A function value, checked in walkRefs once every id exists.
+				case *syntax.Call:
 					v.add(at, at+syntax.Pos(len(p.Name)),
-						fmt.Sprintf("%s.%s expects a handler call such as %s: store.Name.onOpen(...)", e.Name, p.Name, p.Name),
-						"declare the handler in a `store Name { ... }` block and call it here; it runs only when the event fires")
+						fmt.Sprintf("%s.%s takes a function value, not a call; write %s without parentheses",
+							e.Name, p.Name, callWithoutArgs(x)),
+						"a handler runs when the event fires, so it is a value: drop the (...) and pass any arguments in the handler itself")
+				default:
+					v.add(at, at+syntax.Pos(len(p.Name)),
+						fmt.Sprintf("%s.%s expects a function value such as store.Name.handler or a func literal", e.Name, p.Name),
+						"declare the handler in a `store Name { ... }` block and pass it here; it runs only when the event fires")
 				}
 				continue
 			}
@@ -487,6 +501,16 @@ func (v *validator) walk(e *syntax.Element, parent string) {
 		}
 		v.checkValue(e, p, pd)
 		v.src = e.Src
+	}
+	// A prop an instance passed may be an inline function. It lives outside the
+	// element's members, so validate its body here where the caller's loop
+	// variables are still in scope.
+	for _, ip := range e.InstanceProps {
+		if lit, ok := ip.Value.(*syntax.FuncLit); ok {
+			v.src = ip.Src
+			v.checkFuncBody(e, "prop", lit)
+			v.src = e.Src
+		}
 	}
 
 	if first := firstChild(e); first != nil && !def.Children {
@@ -1705,7 +1729,7 @@ func (v *validator) walkRefs(e *syntax.Element) {
 	}
 	for _, p := range e.Props() {
 		if ev, ok := Event(p.Name); ok && def.HasEvent(p.Name) {
-			v.checkEventCall(e, ev, p)
+			v.checkEventValue(e, ev, p)
 			continue
 		}
 		v.checkRefs(e, def.Prop(p.Name), p.Value)
@@ -1810,7 +1834,7 @@ func (v *validator) checkValueCall(e *syntax.Element, pd *Prop, call *syntax.Cal
 				e.Name, pd.Name, st.Name, field.Name, field.Name), "")
 			return
 		}
-		v.checkCallArgs(e, pd.Name, call, field.Type.Args, callee.End(), nil)
+		v.checkCallArgs(e, pd.Name, call, field.Type.Args, callee.End())
 		v.checkCallResult(e, pd, call, "store."+st.Name+"."+field.Name, field.Type.Result)
 	case "setup":
 		sig, ok := v.setupFuncs[callee.Prop]
@@ -1843,7 +1867,7 @@ func (v *validator) checkValueCall(e *syntax.Element, pd *Prop, call *syntax.Cal
 					e.Name, pd.Name, callee.Prop, callee.Prop), "")
 			return
 		}
-		v.checkCallArgs(e, pd.Name, call, pr.Type.Args, call.At+syntax.Pos(len("props.")+len(callee.Prop)), nil)
+		v.checkCallArgs(e, pd.Name, call, pr.Type.Args, call.At+syntax.Pos(len("props.")+len(callee.Prop)))
 		v.checkCallResult(e, pd, call, "props."+callee.Prop, pr.Type.Result)
 	default:
 		v.add(call.At, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)),
@@ -2035,6 +2059,7 @@ func setupLineStarts(s string) []int {
 // variadic function, where min is the fixed part.
 type setupSig struct {
 	result   *syntax.Type
+	args     []syntax.Field
 	min, max int
 }
 
@@ -2073,7 +2098,7 @@ func setupDecls(f *syntax.File) (funcs map[string]setupSig, values map[string]*s
 					fixed += n
 				}
 			}
-			sig := setupSig{result: result, min: fixed, max: fixed}
+			sig := setupSig{result: result, args: goSetupFuncType(fn.Type).Args, min: fixed, max: fixed}
 			if variadic {
 				sig.max = -1
 			}
@@ -2129,7 +2154,7 @@ func sigOfType(t *syntax.Type) setupSig {
 		}
 		fixed++
 	}
-	sig := setupSig{result: t.Result, min: fixed, max: fixed}
+	sig := setupSig{result: t.Result, args: t.Args, min: fixed, max: fixed}
 	if variadic {
 		sig.max = -1
 	}
@@ -2481,32 +2506,10 @@ func (v *validator) stateRef(e *syntax.Element, pd *Prop, x *syntax.Ref, at, end
 }
 
 // checkPropCall validates an event value inside a fragment: the call names a
-// handler the props block declares, and the arguments fit its parameters.
-func (v *validator) checkPropCall(e *syntax.Element, p *syntax.Property, call *syntax.Call, at, end syntax.Pos) {
-	pr := v.file.Prop(call.Callee.Prop)
-	if pr == nil {
-		v.add(at, end,
-			fmt.Sprintf("%s.%s: no prop %q", e.Name, p.Name, call.Callee.Prop),
-			syntax.Suggest(call.Callee.Prop, declaredPropNames(v.file)))
-		return
-	}
-	if pr.Type.Kind != syntax.TypeFunc {
-		v.add(at, end,
-			fmt.Sprintf("%s.%s: props.%s is not a handler; declare it as %s func(...)",
-				e.Name, p.Name, call.Callee.Prop, call.Callee.Prop), "")
-		return
-	}
-	if pr.Type.Result != nil {
-		v.add(at, end,
-			fmt.Sprintf("%s.%s: props.%s returns a value; an event needs a function that returns nothing",
-				e.Name, p.Name, call.Callee.Prop), "")
-	}
-	v.checkCallArgs(e, p.Name, call, pr.Type.Args, end, nil)
-}
 
 // checkCallArgs checks a handler call's argument count and each argument's type
 // against the declared parameters.
-func (v *validator) checkCallArgs(e *syntax.Element, pname string, call *syntax.Call, params []syntax.Field, end syntax.Pos, ev *EventDef) {
+func (v *validator) checkCallArgs(e *syntax.Element, pname string, call *syntax.Call, params []syntax.Field, end syntax.Pos) {
 	fixed := len(params)
 	variadic := fixed > 0 && params[fixed-1].Type.Variadic
 	if variadic {
@@ -2535,58 +2538,9 @@ func (v *validator) checkCallArgs(e *syntax.Element, pname string, call *syntax.
 			continue
 		}
 		prop := &Prop{Name: pname, Type: ft}
-		if id, ok := a.(*syntax.Ident); ok && id.Val == "event" && ev != nil {
-			switch {
-			case !ev.HasValue:
-				v.add(a.Pos(), a.Pos()+1,
-					fmt.Sprintf("%s.%s: %s carries no value, so event cannot be passed", e.Name, pname, pname), "")
-			case !typesFit(ev.Type, ft):
-				v.add(a.Pos(), a.Pos()+1,
-					fmt.Sprintf("%s.%s: %s carries %s, which cannot feed %s",
-						e.Name, pname, pname, typeName(ev.Type), typeName(ft)), "")
-			}
-			continue
-		}
-		if r, ok := a.(*syntax.Ref); ok && r.ID == "event" && ev != nil {
-			fieldType, ok := eventFieldType(pname, r.Prop)
-			if !ok {
-				v.add(r.At, r.At+syntax.Pos(len(r.ID)+1+len(r.Prop)),
-					fmt.Sprintf("%s.%s: %s has no field %q", e.Name, pname, pname, r.Prop),
-					syntax.Suggest(r.Prop, eventFieldNames(pname)))
-				continue
-			}
-			if !typesFit(fieldType, ft) {
-				v.add(r.At, r.At+syntax.Pos(len(r.ID)+1+len(r.Prop)),
-					fmt.Sprintf("%s.%s: event.%s is %s, which cannot feed %s",
-						e.Name, pname, r.Prop, typeName(fieldType), typeName(ft)), "")
-			}
-			continue
-		}
 		v.checkLiteral(e, prop, a)
 		v.checkRefs(e, prop, a)
 	}
-}
-
-// eventFieldType is the type of one named field on an event payload.
-func eventFieldType(event, field string) (ValueType, bool) {
-	if event != "onScroll" {
-		return 0, false
-	}
-	switch field {
-	case "x", "y", "maxX", "maxY", "progress":
-		return TypeNumber, true
-	case "byUser":
-		return TypeBool, true
-	}
-	return 0, false
-}
-
-// eventFieldNames lists the fields a diagnostic can suggest.
-func eventFieldNames(event string) []string {
-	if event == "onScroll" {
-		return []string{"x", "y", "maxX", "maxY", "progress", "byUser"}
-	}
-	return nil
 }
 
 // handlerNamesOf lists a store's handlers, for suggestions.
@@ -2603,103 +2557,60 @@ func handlerNamesOf(st *syntax.DataStore) []string {
 	return out
 }
 
-// checkEventCall validates `onClick: store.Auth.onOpen(post.id)` against the handler
-// the store declared. Arguments are values, and their types must match; the
-// special identifier `event` is the event's own payload.
-func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Property) {
-	call, ok := p.Value.(*syntax.Call)
-	if !ok {
-		return // already reported where the property was read
-	}
-	if call.Callee == nil {
-		sig, ok := v.setupFuncs[call.Name]
+// checkEventValue validates the function value an event property takes. It may
+// be a store handler, a props handler, a setup function or an inline function,
+// and its signature must be exactly the event's payload.
+func (v *validator) checkEventValue(e *syntax.Element, ev EventDef, p *syntax.Property) {
+	switch x := p.Value.(type) {
+	case *syntax.FuncLit:
+		v.checkFuncLit(e, p.Name, x, &syntax.Type{Kind: syntax.TypeFunc, Args: ev.Payload}, true)
+	case *syntax.Ref:
+		v.checkEventRef(e, ev, p, x)
+	case *syntax.Ident:
+		sig, ok := v.setupFuncs[x.Val]
 		if !ok {
-			v.add(call.At, call.At+syntax.Pos(len(call.Name)+2),
-				fmt.Sprintf("%s.%s: %q is not a setup function; an event needs store.Name.handler(...), an element id or a setup function", e.Name, p.Name, call.Name), "")
+			v.add(x.At, x.At+syntax.Pos(len(x.Val)),
+				fmt.Sprintf("%s.%s: %q is not a setup function; an event takes a function value such as store.Name.handler or props.handler", e.Name, p.Name, x.Val), "")
 			return
 		}
-		if sig.result != nil {
-			v.add(call.At, call.At+syntax.Pos(len(call.Name)+2),
-				fmt.Sprintf("%s.%s: %s returns a value; an event needs a function that returns nothing", e.Name, p.Name, call.Name), "")
-		}
-		v.checkSetupArgs(call, sig, call.At)
-		for _, a := range call.Args {
-			v.checkRefs(e, anyProp, a)
-		}
-		return
+		v.checkFuncType(e, p.Name, x.At, x.At+syntax.Pos(len(x.Val)), x.Val, &syntax.Type{Kind: syntax.TypeFunc, Args: sig.args, Result: sig.result}, ev.Payload, true)
+	case *syntax.Call:
+		v.add(x.At, x.At+syntax.Pos(len(edgeOf(x))),
+			fmt.Sprintf("%s.%s: an event takes a function value, not a call; write %s without parentheses",
+				e.Name, p.Name, callWithoutArgs(x)), "")
+	default:
+		v.add(p.NameAt, p.NameAt+syntax.Pos(len(p.Name)),
+			fmt.Sprintf("%s.%s expects a function value such as store.Name.handler or a func literal", e.Name, p.Name), "")
 	}
-	at := call.Callee.At
-	end := at + syntax.Pos(len(call.Callee.ID)+1+len(call.Callee.Prop))
-	if call.Callee.ID == "setup" {
-		sig, ok := v.setupFuncs[call.Callee.Prop]
-		if !ok {
-			v.add(at, end, fmt.Sprintf("%s.%s: no setup function %q", e.Name, p.Name, call.Callee.Prop), "")
-			return
-		}
-		if sig.result != nil {
-			v.add(at, end,
-				fmt.Sprintf("%s.%s: %s returns a value; an event needs a function that returns nothing", e.Name, p.Name, call.Callee.Prop), "")
-		}
-		v.checkSetupArgs(call, sig, call.At)
-		for _, a := range call.Args {
-			v.checkRefs(e, anyProp, a)
-		}
-		return
-	}
-	if call.Callee.ID == "props" {
-		v.checkPropCall(e, p, call, at, end)
-		return
-	}
-	if call.Callee.ID == "window" {
-		if !WindowMethod(call.Callee.Prop) {
-			v.add(at, end,
-				fmt.Sprintf("%s.%s: window has no method %q; an event can call maximize, toggleMaximize, minimize, close or fullscreen",
-					e.Name, p.Name, call.Callee.Prop),
-				syntax.Suggest(call.Callee.Prop, WindowMethods))
-			return
-		}
-		switch call.Callee.Prop {
-		case "maximize", "fullscreen":
-			if len(call.Args) != 1 {
-				v.add(at, end, fmt.Sprintf("%s.%s: window.%s takes one bool",
-					e.Name, p.Name, call.Callee.Prop), "")
-				return
-			}
-			if _, ok := call.Args[0].(*syntax.Bool); !ok && !boolishValue(call.Args[0]) {
-				v.add(at, end, fmt.Sprintf("%s.%s: window.%s takes a bool",
-					e.Name, p.Name, call.Callee.Prop), "")
-			}
-		default:
-			if len(call.Args) != 0 {
-				v.add(at, end, fmt.Sprintf("%s.%s: window.%s takes no arguments",
-					e.Name, p.Name, call.Callee.Prop), "")
-			}
-		}
-		return
-	}
-	if call.Callee.ID == "store" {
-		src := call.Callee.Src
+}
+
+// checkEventRef validates a named handler in an event position.
+func (v *validator) checkEventRef(e *syntax.Element, ev EventDef, p *syntax.Property, x *syntax.Ref) {
+	at, end := x.At, x.End()
+	switch x.ID {
+	case "store":
+		src := x.Src
 		if src == "" {
 			src = e.Src
 		}
-		st := v.storeFor(call.Callee.Prop, src)
+		st := v.storeFor(x.Prop, src)
 		if st == nil {
-			if known := v.file.Store(call.Callee.Prop); known != nil {
-				v.add(at, end, fmt.Sprintf("%s.%s: store %q is local to %s", e.Name, p.Name, call.Callee.Prop, known.Src), "")
+			if known := v.file.Store(x.Prop); known != nil {
+				v.add(at, end, fmt.Sprintf("%s.%s: store %q is local to %s", e.Name, p.Name, x.Prop, known.Src), "")
 			} else {
-				v.add(at, end, fmt.Sprintf("%s.%s: no store %q", e.Name, p.Name, call.Callee.Prop),
-					syntax.Suggest(call.Callee.Prop, v.storeNames(src)))
+				v.add(at, end, fmt.Sprintf("%s.%s: no store %q", e.Name, p.Name, x.Prop),
+					syntax.Suggest(x.Prop, v.storeNames(src)))
 			}
 			return
 		}
-		if len(call.Callee.Path) != 1 {
-			v.add(at, end, fmt.Sprintf("%s.%s: %s is not a handler; write store.%s.<handler>(…)", e.Name, p.Name, call.Callee.Text(), st.Name), "")
+		if len(x.Path) != 1 {
+			v.add(at, end, fmt.Sprintf("%s.%s: %s is not a handler; write store.%s.<handler>", e.Name, p.Name, x.Text(), st.Name), "")
 			return
 		}
-		field := st.Field(call.Callee.Path[0])
+		field := st.Field(x.Path[0])
 		if field == nil {
-			v.add(at, end, fmt.Sprintf("%s.%s: store %s has no handler %q", e.Name, p.Name, st.Name, call.Callee.Path[0]),
-				syntax.Suggest(call.Callee.Path[0], handlerNamesOf(st)))
+			v.add(at, end, fmt.Sprintf("%s.%s: store %s has no handler %q", e.Name, p.Name, st.Name, x.Path[0]),
+				syntax.Suggest(x.Path[0], handlerNamesOf(st)))
 			return
 		}
 		if field.Type.Kind != syntax.TypeFunc {
@@ -2707,189 +2618,299 @@ func (v *validator) checkEventCall(e *syntax.Element, ev EventDef, p *syntax.Pro
 				e.Name, p.Name, st.Name, field.Name, field.Name), "")
 			return
 		}
-		if field.Type.Result != nil {
-			v.add(at, end, fmt.Sprintf("%s.%s: store.%s.%s returns a value; an event needs a function that returns nothing",
-				e.Name, p.Name, st.Name, field.Name), "")
-		}
-		v.checkCallArgs(e, p.Name, call, field.Type.Args, end, &ev)
-		return
-	}
-	{
-		// An event may drive an element by id: `onClick: spin.pause()`.
-		if call.Callee == nil {
-			v.add(at, end, fmt.Sprintf("%s.%s: a handler call needs store.Name.handler(...) or an element id", e.Name, p.Name), "")
+		v.checkFuncType(e, p.Name, at, end, "store."+st.Name+"."+field.Name, &field.Type, ev.Payload, true)
+	case "props":
+		if v.entry {
+			v.add(at, end, fmt.Sprintf("%s.%s: props.%s has no value: only an imported fragment receives props", e.Name, p.Name, x.Prop), "")
 			return
 		}
-		if call.Callee.ID == "props" {
+		pr := v.file.Prop(x.Prop)
+		if pr == nil {
+			v.add(at, end, fmt.Sprintf("%s.%s: no prop %q", e.Name, p.Name, x.Prop),
+				syntax.Suggest(x.Prop, declaredPropNames(v.file)))
 			return
 		}
-		if !NodeMethod(call.Callee.Prop) {
-			v.add(at, end,
-				fmt.Sprintf("%s.%s: a handler call starts with store.Name., or calls a method on an id",
-					e.Name, p.Name),
-				syntax.Suggest(call.Callee.Prop, NodeMethods))
+		if pr.Type.Kind != syntax.TypeFunc {
+			v.add(at, end, fmt.Sprintf("%s.%s: props.%s is a value, not a handler; declare it as %s func(...)",
+				e.Name, p.Name, x.Prop, x.Prop), "")
 			return
 		}
-		target, ok := v.elems[call.Callee.ID]
+		v.checkFuncType(e, p.Name, at, end, "props."+x.Prop, &pr.Type, ev.Payload, true)
+	case "setup":
+		sig, ok := v.setupFuncs[x.Prop]
 		if !ok {
-			v.add(at, end,
-				fmt.Sprintf("%s.%s: no element with id %q", e.Name, p.Name, call.Callee.ID), "")
+			v.add(at, end, fmt.Sprintf("%s.%s: no setup function %q", e.Name, p.Name, x.Prop), "")
 			return
 		}
-		switch call.Callee.Prop {
-		case "seek", "volume", "audioTrack":
-			// A player's transport takes one number.
-			if len(call.Args) != 1 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes one number",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "scrollTo":
-			if len(call.Args) != 1 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes one number",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "autoScroll":
-			if len(call.Args) != 1 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes one bool",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "autoScrollSmooth":
-			if len(call.Args) != 2 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a bool and a duration",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			} else if _, ok := call.Args[1].(*syntax.Duration); !ok {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a duration such as 300ms as its second argument",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "scrollToSmooth":
-			if len(call.Args) != 2 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a number and a duration",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			} else if _, ok := call.Args[1].(*syntax.Duration); !ok {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a duration such as 300ms as its second argument",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "scrollToNthChild":
-			if len(call.Args) < 1 || len(call.Args) > 2 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a number and an optional start, center or end",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			} else if len(call.Args) == 2 && !scrollAlignValue(call.Args[1]) {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes start, center or end as its alignment",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "scrollToNthChildSmooth":
-			if len(call.Args) != 2 && len(call.Args) != 3 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a number, an optional start, center or end, and a duration",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-				return
-			}
-			last := call.Args[len(call.Args)-1]
-			if _, ok := last.(*syntax.Duration); !ok {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a duration such as 300ms as its last argument",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-				return
-			}
-			if len(call.Args) == 3 && !scrollAlignValue(call.Args[1]) {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes start, center or end as its alignment",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "scrollToChild":
-			if len(call.Args) < 1 || len(call.Args) > 2 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes an id and an optional start, center or end",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			} else if len(call.Args) == 2 && !scrollAlignValue(call.Args[1]) {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes start, center or end as its alignment",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "scrollToChildSmooth":
-			if len(call.Args) != 2 && len(call.Args) != 3 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes an id, an optional start, center or end, and a duration",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-				return
-			}
-			last := call.Args[len(call.Args)-1]
-			if _, ok := last.(*syntax.Duration); !ok {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a duration such as 300ms as its last argument",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-				return
-			}
-			if len(call.Args) == 3 && !scrollAlignValue(call.Args[1]) {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes start, center or end as its alignment",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "setObscureText":
-			// A password field's reveal button: `field.setObscureText(false)`.
-			// The value is unchanged, so the argument is required.
-			if def, ok := Lookup(target.Name); ok && def.Prop("obscureText") == nil {
-				v.add(at, end,
-					fmt.Sprintf("%s.%s: %s has no obscureText to set", e.Name, p.Name, target.Name), "")
-				return
-			}
-			if len(call.Args) != 1 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes one bool",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-				return
-			}
-			if _, ok := call.Args[0].(*syntax.Bool); !ok && !boolishValue(call.Args[0]) {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a bool",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "clear":
-			// A text input's value: `field.clear()`.
-			switch target.Name {
-			case "TextField", "SearchBar", "TextArea":
-			default:
-				v.add(at, end,
-					fmt.Sprintf("%s.%s: only a text input has clear", e.Name, p.Name), "")
-				return
-			}
-			if len(call.Args) != 0 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes no arguments",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "show":
-			// A popover's panel: `pop.show(true)`.
-			if def, ok := Lookup(target.Name); ok && def.Name != "Popover" {
-				v.add(at, end,
-					fmt.Sprintf("%s.%s: only a Popover has show", e.Name, p.Name), "")
-				return
-			}
-			if len(call.Args) != 1 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes one bool",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-				return
-			}
-			if _, ok := call.Args[0].(*syntax.Bool); !ok && !boolishValue(call.Args[0]) {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a bool",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
-		case "expand":
-			// `expand()` toggles and `expand(true)` sets, so no argument is
-			// legal and the one that may follow is a bool.
-			if def, ok := Lookup(target.Name); ok && def.Prop("expanded") == nil {
-				v.add(at, end,
-					fmt.Sprintf("%s.%s: %s has no expanded state to set", e.Name, p.Name, target.Name), "")
-				return
-			}
-			if len(call.Args) > 1 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes no argument or one bool",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-				return
-			}
-			if len(call.Args) == 1 {
-				if _, ok := call.Args[0].(*syntax.Bool); !ok && !boolishValue(call.Args[0]) {
-					v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes a bool",
-						e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-				}
-			}
-		default:
-			if len(call.Args) != 0 {
-				v.add(at, end, fmt.Sprintf("%s.%s: %s.%s takes no arguments",
-					e.Name, p.Name, call.Callee.ID, call.Callee.Prop), "")
-			}
+		v.checkFuncType(e, p.Name, at, end, x.Prop, &syntax.Type{Kind: syntax.TypeFunc, Args: sig.args, Result: sig.result}, ev.Payload, true)
+	case "window":
+		if !WindowMethod(x.Prop) {
+			v.add(at, end, fmt.Sprintf("%s.%s: window has no method %q", e.Name, p.Name, x.Prop),
+				syntax.Suggest(x.Prop, WindowMethods))
+			return
 		}
+		if methodTakesArgs(x.Prop) {
+			v.add(at, end,
+				fmt.Sprintf("%s.%s: window.%s takes arguments; write onClick: func() { window.%s(…) }",
+					e.Name, p.Name, x.Prop, x.Prop), "")
+			return
+		}
+		v.checkNoPayload(e, p.Name, at, end, x.Text(), ev.Payload)
+	default:
+		if target, ok := v.elems[x.ID]; ok && NodeMethod(x.Prop) {
+			if methodTakesArgs(x.Prop) {
+				v.add(at, end,
+					fmt.Sprintf("%s.%s: %s takes arguments; write onClick: func() { %s(…) }",
+						e.Name, p.Name, x.Text(), x.Text()), "")
+				return
+			}
+			v.checkNodeMethodTarget(e, p.Name, at, end, target, x.Prop)
+			v.checkNoPayload(e, p.Name, at, end, x.Text(), ev.Payload)
+			return
+		}
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: %s is not a handler; an event takes store.Name.handler, props.handler or a func literal",
+				e.Name, p.Name, x.Text()), "")
+	}
+}
+
+// MethodTakesArgs reports whether a node or window method needs arguments of its own.
+// its own, so a bare value is not the right form.
+func MethodTakesArgs(name string) bool { return methodTakesArgs(name) }
+
+func methodTakesArgs(name string) bool {
+	switch name {
+	case "play", "pause", "stop", "toggle", "expand", "clear", "toggleFullscreen",
+		"minimize", "toggleMaximize", "close":
+		return false
+	}
+	return true
+}
+
+// checkNodeMethodTarget rejects a method the target element does not have.
+func (v *validator) checkNodeMethodTarget(e *syntax.Element, pname string, at, end syntax.Pos, target *syntax.Element, method string) {
+	def, ok := Lookup(target.Name)
+	if !ok {
 		return
 	}
+	switch method {
+	case "expand":
+		if def.Prop("expanded") == nil {
+			v.add(at, end, fmt.Sprintf("%s.%s: %s has no expanded state to set", e.Name, pname, target.Name), "")
+		}
+	case "clear":
+		switch target.Name {
+		case "TextField", "SearchBar", "TextArea":
+		default:
+			v.add(at, end, fmt.Sprintf("%s.%s: only a text input has clear", e.Name, pname), "")
+		}
+	case "setObscureText":
+		if def.Prop("obscureText") == nil {
+			v.add(at, end, fmt.Sprintf("%s.%s: %s has no obscureText to set", e.Name, pname, target.Name), "")
+		}
+	case "show":
+		if def.Name != "Popover" {
+			v.add(at, end, fmt.Sprintf("%s.%s: only a Popover has show", e.Name, pname), "")
+		}
+	case "scrollTo", "scrollToSmooth", "scrollToNthChild", "scrollToNthChildSmooth",
+		"scrollToChild", "scrollToChildSmooth", "autoScroll", "autoScrollSmooth":
+		if def.Prop("scroll") == nil {
+			v.add(at, end, fmt.Sprintf("%s.%s: %s does not scroll", e.Name, pname, target.Name), "")
+		}
+	}
+}
+
+// checkNoPayload accepts an element or window method value, which takes no
+// arguments of its own, only on an event that passes none.
+func (v *validator) checkNoPayload(e *syntax.Element, pname string, at, end syntax.Pos, label string, payload []syntax.Field) {
+	if len(payload) > 0 {
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: %s takes no parameters; this event passes %s",
+				e.Name, pname, label, funcText(payload, nil)), "")
+	}
+}
+
+// checkFuncType reports a function value whose signature is not the exact one
+// the position needs. A handler for an event takes the event's payload and
+// returns nothing; a callback prop may return the value its props block names.
+func (v *validator) checkFuncType(e *syntax.Element, pname string, at, end syntax.Pos, label string, ft *syntax.Type, want []syntax.Field, event bool) {
+	if ft == nil || ft.Kind != syntax.TypeFunc {
+		v.add(at, end, fmt.Sprintf("%s.%s: %s is not a function", e.Name, pname, label), "")
+		return
+	}
+	if event && ft.Result != nil {
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: %s returns a value; an event needs a function that returns nothing", e.Name, pname, label), "")
+	}
+	if !sameFields(ft.Args, want) {
+		v.add(at, end,
+			fmt.Sprintf("%s.%s: %s has signature %s; this event passes %s",
+				e.Name, pname, label, funcText(ft.Args, ft.Result), funcText(want, nil)), "")
+	}
+}
+
+// checkFuncLit validates an inline function's signature and body.
+func (v *validator) checkFuncLit(e *syntax.Element, pname string, lit *syntax.FuncLit, want *syntax.Type, event bool) {
+	if event && lit.Result != nil {
+		v.add(lit.At, lit.At+syntax.Pos(len("func")),
+			fmt.Sprintf("%s.%s: an inline event handler returns nothing", e.Name, pname), "")
+	}
+	if want != nil && !sameFields(lit.Params, want.Args) {
+		v.add(lit.At, lit.At+syntax.Pos(len("func")),
+			fmt.Sprintf("%s.%s: the inline function has signature %s; this position needs %s",
+				e.Name, pname, funcText(lit.Params, lit.Result), funcText(want.Args, want.Result)), "")
+	}
+	v.checkFuncBody(e, pname, lit)
+}
+
+// checkFuncBody parses the raw Go body, records the loop variables it captures
+// and reports a body that is not Go.
+func (v *validator) checkFuncBody(e *syntax.Element, pname string, lit *syntax.FuncLit) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "inline.go", "package p\nfunc _() {\n"+lit.Body+"\n}\n", parser.SkipObjectResolution)
+	if err != nil {
+		line := 1
+		if scan, ok := err.(scanner.ErrorList); ok && len(scan) > 0 {
+			line = scan[0].Pos.Line
+		}
+		at := lit.BodyAt
+		if line > 1 {
+			at += syntax.Pos(line - 1)
+		}
+		v.add(at, at+1, fmt.Sprintf("%s.%s: inline function body: %v", e.Name, pname, err), "")
+		return
+	}
+	params := map[string]bool{}
+	for _, p := range lit.Params {
+		params[p.Name] = true
+	}
+	captures := map[string]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			// The field of `row.title` is not a capture; its base may be.
+			if id, ok := x.X.(*ast.Ident); ok {
+				captures[id.Name] = true
+			}
+			return false
+		case *ast.Ident:
+			captures[x.Name] = true
+		}
+		return true
+	})
+	seen := map[string]bool{}
+	var list []syntax.Field
+	for _, name := range identOrder(f) {
+		if !captures[name] || params[name] || seen[name] || !v.lookupLoopName(name) {
+			continue
+		}
+		seen[name] = true
+		t := v.lookupLoopType(name)
+		if t == nil {
+			if sh := v.lookupLoopVar(name); sh != nil {
+				t = &syntax.Type{Kind: syntax.TypeScalar, Name: sh.Name, At: lit.BodyAt}
+			} else {
+				t = &syntax.Type{Kind: syntax.TypeScalar, Name: "any", At: lit.BodyAt}
+			}
+		}
+		list = append(list, syntax.Field{Name: name, Type: *t, At: lit.BodyAt})
+	}
+	key := syntax.FuncLitKey(lit)
+	if cached, ok := v.funcCaptures[key]; ok {
+		lit.Captures = cached
+		return
+	}
+	v.funcCaptures[key] = list
+	lit.Captures = list
+}
+
+// identOrder lists every identifier in the parsed body once, in source order.
+func identOrder(f *ast.File) []string {
+	seen := map[string]bool{}
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && !seen[id.Name] {
+			seen[id.Name] = true
+			out = append(out, id.Name)
+		}
+		return true
+	})
+	return out
+}
+
+// sameFields reports whether two parameter lists are exactly the same types.
+func sameFields(a, b []syntax.Field) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !sameParamType(&a[i].Type, &b[i].Type) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameParamType is sameType for a parameter position: the design has one
+// number type, so an int and a float64 are the same argument, and color is the
+// uint32 Go carries it in.
+func sameParamType(a, b *syntax.Type) bool {
+	if a == nil || b == nil || a.Kind != b.Kind {
+		return sameType(a, b)
+	}
+	if a.Kind == syntax.TypeScalar {
+		if isNumericType(a.Name) && isNumericType(b.Name) {
+			return true
+		}
+		if (a.Name == "color" && b.Name == "uint32") || (a.Name == "uint32" && b.Name == "color") {
+			return true
+		}
+	}
+	return sameType(a, b)
+}
+
+// sameType reports whether two design types are identical.
+func sameType(a, b *syntax.Type) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Kind != b.Kind || a.Variadic != b.Variadic || a.Name != b.Name {
+		return false
+	}
+	if !sameType(a.Elem, b.Elem) {
+		return false
+	}
+	if !sameFields(a.Args, b.Args) {
+		return false
+	}
+	return sameType(a.Result, b.Result)
+}
+
+// funcText writes a signature for a diagnostic, with the parameter names the
+// declaration used.
+func funcText(args []syntax.Field, result *syntax.Type) string {
+	parts := make([]string, len(args))
+	for i, a := range args {
+		name := a.Name
+		if name == "" {
+			name = fmt.Sprintf("arg%d", i+1)
+		}
+		parts[i] = name + " " + a.Type.String()
+	}
+	s := "func(" + strings.Join(parts, ", ") + ")"
+	if result != nil {
+		s += " " + result.String()
+	}
+	return s
+}
+
+// callWithoutArgs is the callee text a diagnostic suggests for a call written
+// where a function value belongs.
+func callWithoutArgs(call *syntax.Call) string {
+	if call.Callee != nil {
+		return call.Callee.Text()
+	}
+	return call.Name
 }
 
 // visibleStores lists the stores a file may read: every global store plus the
@@ -3184,30 +3205,9 @@ func listItemLen(v syntax.Value) int {
 }
 
 // scrollAlignValue reports whether a scroll alignment could be start, center or
-// end at run time. An expression is left to the frame that evaluates it.
-func scrollAlignValue(v syntax.Value) bool {
-	name := ""
-	switch x := v.(type) {
-	case *syntax.Ident:
-		name = x.Val
-	case *syntax.String:
-		name = x.Val
-	default:
-		return true
-	}
-	return name == "start" || name == "center" || name == "end"
-}
 
 // boolishValue reports whether a value could be a bool at run time: a literal
 // bool, or an expression whose type the checker cannot know without running it.
-// It is what lets `expand(split.expanded)` pass while `expand(3)` does not.
-func boolishValue(v syntax.Value) bool {
-	switch v.(type) {
-	case *syntax.Ref, *syntax.Index, *syntax.Binary, *syntax.Unary, *syntax.Ternary, *syntax.Call:
-		return true
-	}
-	return false
-}
 
 // goSetupType turns a Go type expression in a setup declaration into the
 // design's type shape, so a block condition or a loop range can be checked

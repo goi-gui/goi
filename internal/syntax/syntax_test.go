@@ -844,9 +844,9 @@ type post struct { id string, title string }
 Window {
 	Column {
 		for _, post := range store.Test.Posts {
-			Button { label: post.title onClick: store.Test.OnOpen(post.id) }
+			Button { label: post.title onClick: func() { store.Test.OnOpen(post.id) } }
 		}
-		Slider { onChange: store.Test.OnSave("x", event) }
+		Slider { onChange: func(value float64) { store.Test.OnSave("x", value) } }
 	}
 }`
 	f, diag := Parse([]byte(src))
@@ -876,8 +876,8 @@ Window {
 		t.Fatalf("loop = %+v", loop)
 	}
 	btn := loop.Branches[0].Members[0].(*Element)
-	call, ok := btn.Prop("onClick").Value.(*Call)
-	if !ok || call.Callee.ID != "store" || call.Callee.Prop != "Test" || len(call.Callee.Path) != 1 || call.Callee.Path[0] != "OnOpen" || len(call.Args) != 1 {
+	lit, ok := btn.Prop("onClick").Value.(*FuncLit)
+	if !ok || len(lit.Params) != 0 || !strings.Contains(lit.Body, "store.Test.OnOpen(post.id)") {
 		t.Fatalf("onClick = %#v", btn.Prop("onClick").Value)
 	}
 }

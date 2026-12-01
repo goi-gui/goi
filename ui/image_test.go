@@ -534,9 +534,9 @@ func TestEventCallsNodeMethod(t *testing.T) {
 	a.win = &Window{}
 	tr, diag := tree.BuildSource([]byte(`Window { Column {
 		Image { id: spin src: "goi://spin.gif" }
-		Button { id: hold label: "Hold" onClick: spin.pause() }
-		Button { id: go label: "Go" onClick: spin.play() }
-		Button { id: back label: "Back" onClick: spin.stop() }
+		Button { id: hold label: "Hold" onClick: spin.pause }
+		Button { id: go label: "Go" onClick: spin.play }
+		Button { id: back label: "Back" onClick: spin.stop }
 	} }`), &tree.Hooks{Marked: a.markDirty})
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)

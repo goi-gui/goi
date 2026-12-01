@@ -104,18 +104,42 @@ func (b *Handlers) CallValue(name string, args []any) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("goi: no handler registered for %q: call Window.SetHandler in Bind", name)
 	}
+	return callReflect(fn, args, "handler "+strconv.Quote(name))
+}
+
+// callAnyFunc invokes a function value the interpreter returned.
+func callAnyFunc(v any, args []any) (any, error) {
+	if fn, ok := v.(reflect.Value); ok {
+		return callReflect(fn, args, "inline function")
+	}
+	rv := reflect.ValueOf(v)
+	if !rv.IsValid() || rv.Kind() != reflect.Func {
+		return nil, fmt.Errorf("goi: %T is not a function", v)
+	}
+	return callReflect(rv, args, "inline function")
+}
+
+// callReflect invokes fn, converting each design value to its parameter type.
+// It returns the first result, or the value before a final error.
+func callReflect(fn reflect.Value, args []any, label string) (result any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			result = nil
+			err = fmt.Errorf("goi: %s: %v", label, r)
+		}
+	}()
 	ft := fn.Type()
 	var out []reflect.Value
 	if ft.IsVariadic() {
 		fixed := ft.NumIn() - 1
 		if len(args) < fixed {
-			return nil, fmt.Errorf("goi: handler %q takes at least %d argument(s), the design passes %d", name, fixed, len(args))
+			return nil, fmt.Errorf("goi: %s takes at least %d argument(s), the design passes %d", label, fixed, len(args))
 		}
 		in := make([]reflect.Value, fixed, fixed+1)
 		for i := 0; i < fixed; i++ {
 			v, err := storeArg(args[i], ft.In(i))
 			if err != nil {
-				return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
+				return nil, fmt.Errorf("goi: %s argument %d: %w", label, i+1, err)
 			}
 			in[i] = v
 		}
@@ -123,20 +147,20 @@ func (b *Handlers) CallValue(name string, args []any) (any, error) {
 		for i := fixed; i < len(args); i++ {
 			v, err := storeArg(args[i], ft.In(fixed).Elem())
 			if err != nil {
-				return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
+				return nil, fmt.Errorf("goi: %s argument %d: %w", label, i+1, err)
 			}
 			rest = reflect.Append(rest, v)
 		}
 		out = fn.CallSlice(append(in, rest))
 	} else {
 		if ft.NumIn() != len(args) {
-			return nil, fmt.Errorf("goi: handler %q takes %d argument(s), the design passes %d", name, ft.NumIn(), len(args))
+			return nil, fmt.Errorf("goi: %s takes %d argument(s), the design passes %d", label, ft.NumIn(), len(args))
 		}
 		in := make([]reflect.Value, len(args))
 		for i, a := range args {
 			v, err := storeArg(a, ft.In(i))
 			if err != nil {
-				return nil, fmt.Errorf("goi: handler %q argument %d: %w", name, i+1, err)
+				return nil, fmt.Errorf("goi: %s argument %d: %w", label, i+1, err)
 			}
 			in[i] = v
 		}
@@ -160,7 +184,7 @@ func (b *Handlers) CallValue(name string, args []any) (any, error) {
 		}
 		return out[0].Interface(), nil
 	default:
-		return nil, fmt.Errorf("goi: handler %q returns %d values; one value and an optional error are supported", name, len(out))
+		return nil, fmt.Errorf("goi: %s returns %d values; one value and an optional error are supported", label, len(out))
 	}
 }
 
@@ -324,117 +348,102 @@ func (t *Tree) SetStoreHandler(name string, fn any) error {
 	return t.handlers.Set(name, fn)
 }
 
-// bindEvent wires one event property to its handler call. The arguments are
-// kept as syntax and evaluated when the event fires, never every frame.
-func (t *Tree) bindEvent(b *NodeBase, name string, v syntax.Value) error {
-	call, ok := v.(*syntax.Call)
-	if !ok {
-		return fmt.Errorf("%s.%s: expected a handler call", b.node.Kind(), name)
+// funcValue is a handler the design named: a store handler, a setup function,
+// a props callback or an inline Go function. It is called with the event's
+// payload, never every frame.
+type funcValue struct {
+	call func([]any) (any, error)
+}
+
+// bindEvent wires one event property to the function value it names.
+func (t *Tree) bindEvent(b *NodeBase, name string, p *syntax.Property) error {
+	fn, err := t.eventFunc(b, name, p)
+	if err != nil {
+		return err
 	}
-	if call.Callee == nil {
-		if !t.setupHasFunc(nodeSource(b), nodeScope(b), call.Name) {
-			return fmt.Errorf("%s.%s: setup has no function %q", b.node.Kind(), name, call.Name)
+	fire := func(args []any) {
+		if _, err := fn.call(args); err != nil {
+			t.storeErr(err)
 		}
-	} else if call.Callee.ID == "window" {
-		// `window.close()` drives the live window; window is a reserved name,
-		// not an element id.
-		if !schema.WindowMethod(call.Callee.Prop) {
-			return fmt.Errorf("%s.%s: window has no method %q", b.node.Kind(), name, call.Callee.Prop)
-		}
-	} else if call.Callee.ID == "setup" {
-		src, scope := call.CallerSrc, call.CallerScope
-		if src == "" {
-			src, scope = nodeSource(b), nodeScope(b)
-		}
-		if !t.setupHasFunc(src, scope, call.Callee.Prop) {
-			return fmt.Errorf("%s.%s: setup has no function %q", b.node.Kind(), name, call.Callee.Prop)
-		}
-	} else if call.Callee.ID == "store" {
-		if len(call.Callee.Path) != 1 {
-			return fmt.Errorf("%s.%s: %s is not a handler; write store.Name.handler(…)", b.node.Kind(), name, call.Callee.Text())
-		}
-	} else if !schema.NodeMethod(call.Callee.Prop) {
-		return fmt.Errorf("%s.%s: a handler call starts with store.Name., or calls play, pause or stop on an id",
-			b.node.Kind(), name)
 	}
 	switch name {
 	case "onClick":
-		b.Click.On(func(e ClickEvent) { t.fire(b, name, call, e) })
+		b.Click.On(func(ClickEvent) { fire(nil) })
 	case "onClickOutside":
-		b.Outside.On(func(e ClickEvent) { t.fire(b, name, call, e) })
+		b.Outside.On(func(ClickEvent) { fire(nil) })
 	case "onScroll":
-		b.Scroll.On(func(e ScrollEvent) { t.fire(b, name, call, e) })
+		b.Scroll.On(func(e ScrollEvent) { fire([]any{e.X, e.Y, e.MaxX, e.MaxY, e.ByUser}) })
 	case "onScrollToEnd":
-		b.ScrollEnd.On(func(struct{}) { t.fire(b, name, call, nil) })
+		b.ScrollEnd.On(func(struct{}) { fire(nil) })
 	case "onScrollToStart":
-		b.ScrollStart.On(func(struct{}) { t.fire(b, name, call, nil) })
+		b.ScrollStart.On(func(struct{}) { fire(nil) })
 	case "onToggle":
 		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onToggle", b.node.Kind())
 		}
-		c.Toggle.On(func(on bool) { t.fire(b, name, call, on) })
+		c.Toggle.On(func(on bool) { fire([]any{on}) })
 	case "onChange":
 		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onChange", b.node.Kind())
 		}
-		c.Change.On(func(v float64) { t.fire(b, name, call, v) })
+		c.Change.On(func(v float64) { fire([]any{v}) })
 	case "onEdit":
 		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onEdit", b.node.Kind())
 		}
-		c.Edit.On(func(s string) { t.fire(b, name, call, s) })
+		c.Edit.On(func(s string) { fire([]any{s}) })
 	case "onSubmit":
 		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onSubmit", b.node.Kind())
 		}
-		c.Submit.On(func(s string) { t.fire(b, name, call, s) })
+		c.Submit.On(func(s string) { fire([]any{s}) })
 	case "onSelect":
 		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onSelect", b.node.Kind())
 		}
-		c.Select.On(func(i int) { t.fire(b, name, call, i) })
+		c.Select.On(func(i int) { fire([]any{float64(i)}) })
 	case "onPlay", "onPause", "onEnd":
 		m, ok := MediaNode(b.node)
 		if !ok {
 			return fmt.Errorf("%s does not have %s", b.node.Kind(), name)
 		}
 		// The payload is the position in seconds, which is what a design
-		// reading `event` expects from a clock.
+		// reading the value expects from a clock.
 		secs := func(d time.Duration) float64 { return d.Seconds() }
 		switch name {
 		case "onPlay":
 			m.Playback.On(func(on bool) {
 				if on {
-					t.fire(b, name, call, secs(m.Position))
+					fire([]any{secs(m.Position)})
 				}
 			})
 		case "onPause":
 			m.Playback.On(func(on bool) {
 				if !on {
-					t.fire(b, name, call, secs(m.Position))
+					fire([]any{secs(m.Position)})
 				}
 			})
 		case "onEnd":
-			m.End.On(func(d time.Duration) { t.fire(b, name, call, secs(d)) })
+			m.End.On(func(d time.Duration) { fire([]any{secs(d)}) })
 		}
 	case "onCancel", "onOK":
 		switch p := b.node.(type) {
 		case *TimePicker:
 			if name == "onCancel" {
-				p.Cancel.On(func(v string) { t.fire(b, name, call, v) })
+				p.Cancel.On(func(v string) { fire([]any{v}) })
 			} else {
-				p.OK.On(func(v string) { t.fire(b, name, call, v) })
+				p.OK.On(func(v string) { fire([]any{v}) })
 			}
 		case *ColorPicker:
 			if name == "onCancel" {
-				p.Cancel.On(func(v string) { t.fire(b, name, call, v) })
+				p.Cancel.On(func(v string) { fire([]any{v}) })
 			} else {
-				p.OK.On(func(v string) { t.fire(b, name, call, v) })
+				p.OK.On(func(v string) { fire([]any{v}) })
 			}
 		default:
 			return fmt.Errorf("%s does not have %s", b.node.Kind(), name)
@@ -447,125 +456,149 @@ func (t *Tree) bindEvent(b *NodeBase, name string, v syntax.Value) error {
 		}
 		switch name {
 		case "onDoubleTap":
-			g.DoubleTap.On(func(e ClickEvent) { t.fire(b, name, call, nil) })
+			g.DoubleTap.On(func(ClickEvent) { fire(nil) })
 		case "onLongPress":
-			g.LongPress.On(func(e ClickEvent) { t.fire(b, name, call, nil) })
+			g.LongPress.On(func(ClickEvent) { fire(nil) })
 		case "onPanStart":
-			g.PanStart.On(func(e PanEvent) { t.fire(b, name, call, nil) })
+			g.PanStart.On(func(PanEvent) { fire(nil) })
 		case "onPanUpdate":
-			g.PanUpdate.On(func(e PanEvent) { t.fire(b, name, call, nil) })
+			g.PanUpdate.On(func(PanEvent) { fire(nil) })
 		case "onPanEnd":
-			g.PanEnd.On(func(e PanEvent) { t.fire(b, name, call, nil) })
+			g.PanEnd.On(func(PanEvent) { fire(nil) })
 		case "onMouseEnter":
-			g.MouseEnter.On(func(e MouseEvent) { t.fire(b, name, call, nil) })
+			g.MouseEnter.On(func(MouseEvent) { fire(nil) })
 		case "onMouseMove":
-			g.MouseMove.On(func(e MouseEvent) { t.fire(b, name, call, nil) })
+			g.MouseMove.On(func(MouseEvent) { fire(nil) })
 		case "onMouseLeave":
-			g.MouseLeave.On(func(e MouseEvent) { t.fire(b, name, call, nil) })
+			g.MouseLeave.On(func(MouseEvent) { fire(nil) })
 		}
 	case "onHover":
 		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onHover", b.node.Kind())
 		}
-		c.HoverPoint.On(func(i int) { t.fire(b, name, call, i) })
+		c.HoverPoint.On(func(i int) { fire([]any{float64(i)}) })
 	default:
 		return fmt.Errorf("%s.%s: unknown event", b.node.Kind(), name)
 	}
 	return nil
 }
 
-// componentOf returns the component state behind a node, or nil.
+// eventFunc resolves the function value an event property names.
+func (t *Tree) eventFunc(b *NodeBase, name string, p *syntax.Property) (funcValue, error) {
+	src, scopeID := p.Src, nodeScope(b)
+	if src == "" {
+		src = nodeSource(b)
+	}
+	if p.CallerSrc != "" {
+		src, scopeID = p.CallerSrc, p.CallerScope
+	}
+	switch x := p.Value.(type) {
+	case *syntax.FuncLit:
+		return t.inlineFunc(b, x, scopeID)
+	case *syntax.Ident:
+		fn := x.Val
+		return funcValue{call: func(args []any) (any, error) {
+			v, found := t.setupCall(src, scopeID, fn, args)
+			if !found {
+				return nil, fmt.Errorf("goi: setup has no function %q", fn)
+			}
+			return v, nil
+		}}, nil
+	case *syntax.Ref:
+		switch x.ID {
+		case "store":
+			if len(x.Path) != 1 {
+				return funcValue{}, fmt.Errorf("%s.%s: %s is not a handler", b.node.Kind(), name, x.Text())
+			}
+			key := x.Prop + "." + x.Path[0]
+			return funcValue{call: func(args []any) (any, error) {
+				return t.CallStoreHandler(key, args)
+			}}, nil
+		case "setup":
+			fn := x.Prop
+			return funcValue{call: func(args []any) (any, error) {
+				v, found := t.setupCall(src, scopeID, fn, args)
+				if !found {
+					return nil, fmt.Errorf("goi: setup has no function %q", fn)
+				}
+				return v, nil
+			}}, nil
+		case "props":
+			// Expansion normally replaces a prop callback with the value the
+			// instance passed. One that survives names a handler on the
+			// instance's own props.
+			if t.instances[scopeID] == nil {
+				return funcValue{}, fmt.Errorf("%s.%s: props.%s has no callback", b.node.Kind(), name, x.Prop)
+			}
+			ip := t.instances[scopeID].instanceProps[x.Prop]
+			if lit, ok := ip.Value.(*syntax.FuncLit); ok {
+				return t.inlineFunc(t.instances[scopeID], lit, ip.Scope)
+			}
+			return funcValue{}, fmt.Errorf("%s.%s: props.%s is not an inline function", b.node.Kind(), name, x.Prop)
+		case "window":
+			method := x.Prop
+			if !schema.WindowMethod(method) {
+				return funcValue{}, fmt.Errorf("%s.%s: window has no method %q", b.node.Kind(), name, method)
+			}
+			return funcValue{call: func(args []any) (any, error) {
+				t.CallWindowMethod(method, args)
+				return nil, nil
+			}}, nil
+		default:
+			// A no-argument method on an element by id: `spin.pause`.
+			if !schema.NodeMethod(x.Prop) {
+				return funcValue{}, fmt.Errorf("%s.%s: %s is not a handler", b.node.Kind(), name, x.Text())
+			}
+			if _, ok := t.ByID(x.ID); !ok {
+				return funcValue{}, fmt.Errorf("%s.%s: no element with id %q", b.node.Kind(), name, x.ID)
+			}
+			id, method := x.ID, x.Prop
+			return funcValue{call: func(args []any) (any, error) {
+				t.CallNodeMethod(id, method, args)
+				return nil, nil
+			}}, nil
+		}
+	}
+	return funcValue{}, fmt.Errorf("%s.%s: expected a function value", b.node.Kind(), name)
+}
+
+// inlineFunc compiles an inline function in the setup program of the file it
+// was written in, with the loop variables its body captures. Compilation waits
+// until the call: a fragment's props are not readable until the tree is bound,
+// and a loop row's value is read from its own scope.
+func (t *Tree) inlineFunc(b *NodeBase, lit *syntax.FuncLit, scopeID string) (funcValue, error) {
+	return funcValue{call: func(args []any) (any, error) {
+		if b == nil {
+			return nil, fmt.Errorf("goi: inline function has no node")
+		}
+		caps := make([]any, len(lit.Captures))
+		for i, c := range lit.Captures {
+			v, ok := scopeRawVar(b.scope, c.Name)
+			if !ok {
+				return nil, fmt.Errorf("goi: inline function: %s is not in scope", c.Name)
+			}
+			caps[i] = designValue(v)
+		}
+		sc := t.setupScope(lit.Src, scopeID)
+		if sc == nil {
+			return nil, fmt.Errorf("goi: inline functions need the setup build (-tags setup or all)")
+		}
+		fn, err := sc.Inline(lit, caps)
+		if err != nil {
+			return nil, err
+		}
+		return callAnyFunc(fn, args)
+	}}, nil
+}
+
+// eventComponent returns the component state behind a node, or nil.
 func eventComponent(b *NodeBase) *Component {
 	h, ok := b.node.(interface{ M3() *Component })
 	if !ok {
 		return nil
 	}
 	return h.M3()
-}
-
-// fire evaluates the call's arguments at event time and invokes the handler.
-// The identifier `event` is the event's own payload.
-func (t *Tree) fire(b *NodeBase, name string, call *syntax.Call, payload any) {
-	c := evalCtx{tree: t, sc: b.scope, src: nodeSource(b), scopeID: nodeScope(b)}
-	args := make([]any, len(call.Args))
-	callee := call.Name
-	if call.Callee != nil {
-		callee = call.Callee.Text()
-	}
-	for i, a := range call.Args {
-		if id, ok := a.(*syntax.Ident); ok && id.Val == "event" {
-			args[i] = payload
-			continue
-		}
-		// A scroll event carries three fields; the design reads them as
-		// `event.x`, `event.y` and `event.byUser`.
-		if r, ok := a.(*syntax.Ref); ok && r.ID == "event" {
-			if v, ok := eventField(payload, r.Prop); ok {
-				args[i] = v
-				continue
-			}
-		}
-		v, ok := c.eval(a, 0)
-		if !ok {
-			t.storeErr(fmt.Errorf("goi: %s.%s: cannot evaluate argument %d of %s", b.node.Kind(), name, i+1, callee))
-			return
-		}
-		args[i] = v
-	}
-	if call.Callee == nil {
-		if _, found := t.setupCall(nodeSource(b), nodeScope(b), call.Name, args); !found {
-			t.storeErr(fmt.Errorf("goi: setup has no function %q", call.Name))
-		}
-		return
-	}
-	if call.Callee.ID == "window" {
-		t.callWindowMethod(call.Callee.Prop, args)
-		return
-	}
-	if call.Callee.ID == "setup" {
-		src, scope := call.CallerSrc, call.CallerScope
-		if src == "" {
-			src, scope = nodeSource(b), nodeScope(b)
-		}
-		if _, found := t.setupCall(src, scope, call.Callee.Prop, args); !found {
-			t.storeErr(fmt.Errorf("goi: setup has no function %q", call.Callee.Prop))
-		}
-		return
-	}
-	if call.Callee.ID == "store" {
-		if len(call.Callee.Path) != 1 {
-			t.storeErr(fmt.Errorf("goi: %s is not a store handler", call.Callee.Text()))
-			return
-		}
-		if err := t.handlers.Call(call.Callee.Prop+"."+call.Callee.Path[0], args); err != nil {
-			t.storeErr(err)
-		}
-		return
-	}
-	t.callNodeMethodX(call.Callee.ID, call.Callee.Prop, args)
-}
-
-// eventField reads one named field of an event payload.
-func eventField(payload any, name string) (any, bool) {
-	switch e := payload.(type) {
-	case ScrollEvent:
-		switch name {
-		case "x":
-			return e.X, true
-		case "y":
-			return e.Y, true
-		case "byUser":
-			return e.ByUser, true
-		case "maxX":
-			return e.MaxX, true
-		case "maxY":
-			return e.MaxY, true
-		case "progress":
-			return e.Progress, true
-		}
-	}
-	return nil, false
 }
 
 // callWindowMethod runs one window control from an event. The ui layer owns the
@@ -619,6 +652,18 @@ func (t *Tree) callWindowMethod(method string, args []any) {
 	default:
 		t.storeErr(fmt.Errorf("goi: window has no method %q", method))
 	}
+}
+
+// CallWindowMethod runs one window control an inline function named. The ui
+// layer owns the live window, so this forwards the request there.
+func (t *Tree) CallWindowMethod(method string, args []any) {
+	t.callWindowMethod(method, args)
+}
+
+// CallNodeMethod runs one element method an inline function named, such as
+// `splitButton.expand()`.
+func (t *Tree) CallNodeMethod(id, method string, args []any) {
+	t.callNodeMethodX(id, method, args)
 }
 
 // callNodeMethodX drives an element's transport from an event, with the call's
@@ -772,15 +817,35 @@ func callScrollMethod(b *NodeBase, method string, args []any) error {
 		if i >= len(args) {
 			return 0, false
 		}
-		v, ok := args[i].(float64)
-		return v, ok
+		switch v := args[i].(type) {
+		case float64:
+			return v, true
+		case int:
+			return float64(v), true
+		case int64:
+			return float64(v), true
+		}
+		return 0, false
 	}
 	duration := func(i int) (time.Duration, bool) {
 		if i >= len(args) {
 			return 0, false
 		}
-		d, ok := args[i].(time.Duration)
-		return d, ok
+		switch d := args[i].(type) {
+		case time.Duration:
+			return d, true
+		case int:
+			return time.Duration(d), true
+		case int64:
+			return time.Duration(d), true
+		case float64:
+			return time.Duration(d), true
+		case string:
+			if v, err := time.ParseDuration(d); err == nil {
+				return v, true
+			}
+		}
+		return 0, false
 	}
 	childID := func() (string, bool) {
 		if len(args) < 1 {
@@ -887,4 +952,66 @@ func (t *Tree) storeErr(err error) {
 	if t.report != nil {
 		t.report(err)
 	}
+}
+
+// designValue turns an app struct or slice into the map and list form the
+// generated setup program converts from. scalars pass through unchanged.
+func designValue(v any) any {
+	if v == nil {
+		return nil
+	}
+	switch v.(type) {
+	case string, bool, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64, uintptr, float32, float64:
+		return v
+	}
+	rv := reflect.ValueOf(v)
+	for rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
+		if rv.IsNil() {
+			return nil
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Kind() {
+	case reflect.Struct:
+		m := make(map[string]any, rv.NumField())
+		rt := rv.Type()
+		for i := 0; i < rt.NumField(); i++ {
+			f := rt.Field(i)
+			if f.PkgPath != "" {
+				continue
+			}
+			name := f.Name
+			if tag := f.Tag.Get("goi"); tag != "" {
+				name = strings.Split(tag, ",")[0]
+				if name == "-" {
+					continue
+				}
+			} else if name != "" {
+				name = strings.ToLower(name[:1]) + name[1:]
+			}
+			m[name] = designValue(rv.Field(i).Interface())
+		}
+		return m
+	case reflect.Slice, reflect.Array:
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			return v
+		}
+		out := make([]any, rv.Len())
+		for i := range out {
+			out[i] = designValue(rv.Index(i).Interface())
+		}
+		return out
+	case reflect.Map:
+		if rv.Type().Key().Kind() != reflect.String {
+			return v
+		}
+		m := make(map[string]any, rv.Len())
+		iter := rv.MapRange()
+		for iter.Next() {
+			m[iter.Key().String()] = designValue(iter.Value().Interface())
+		}
+		return m
+	}
+	return v
 }

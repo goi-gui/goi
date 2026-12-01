@@ -339,6 +339,52 @@ func StoreParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []sy
 	return storeParts(stores, shapes, props, pkg)
 }
 
+// FuncSignature writes an inline function's Go signature.
+func FuncSignature(params []syntax.Field, result *syntax.Type, shapes []syntax.DataShape) string {
+	shapeMap := make(map[string]*syntax.DataShape, len(shapes))
+	for i := range shapes {
+		shapeMap[shapes[i].Name] = &shapes[i]
+	}
+	ps := make([]string, len(params))
+	for i, p := range params {
+		name := p.Name
+		if name == "" {
+			name = fmt.Sprintf("goiArg%d", i)
+		}
+		if p.Type.Variadic {
+			ps[i] = name + " ..." + goType(*p.Type.Elem, shapeMap)
+		} else {
+			ps[i] = name + " " + goType(p.Type, shapeMap)
+		}
+	}
+	sig := "func(" + strings.Join(ps, ", ") + ")"
+	if result != nil {
+		sig += " " + goType(*result, shapeMap)
+	}
+	return sig
+}
+
+// ConvAll writes one conversion function per capture type and returns the
+// expression that turns a `v any` into that type. It is how an inline function
+// receives a loop variable as its declared Go type.
+func ConvAll(shapes []syntax.DataShape, types []syntax.Type, pkg string) (decl string, exprs []string) {
+	shapeMap := make(map[string]*syntax.DataShape, len(shapes))
+	for i := range shapes {
+		shapeMap[shapes[i].Name] = &shapes[i]
+	}
+	conv := &convGen{
+		shapes: shapeMap, pkg: pkg, prefix: "goiCapConv",
+		names: map[string]string{}, backNames: map[string]string{},
+	}
+	exprs = make([]string, len(types))
+	for i, t := range types {
+		exprs[i] = conv.expr(t, "goiV")
+	}
+	return conv.funcsString(), exprs
+}
+
+// storeParts builds the generated declarations a setup program reads: row
+// types, props and store accessors.
 func storeParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string) (pre, decl string) {
 	if len(stores) == 0 && len(shapes) == 0 && len(props) == 0 {
 		// The setup factory always links Flush; an empty program still answers.
@@ -479,6 +525,7 @@ func storeParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []sy
 type convGen struct {
 	shapes    map[string]*syntax.DataShape
 	pkg       string
+	prefix    string
 	names     map[string]string
 	funcs     []string
 	next      int
@@ -554,7 +601,11 @@ func (c *convGen) conv(t syntax.Type) string {
 	if name, ok := c.names[key]; ok {
 		return name
 	}
-	name := fmt.Sprintf("goiConv%d", c.next)
+	prefix := c.prefix
+	if prefix == "" {
+		prefix = "goiConv"
+	}
+	name := fmt.Sprintf("%s%d", prefix, c.next)
 	c.next++
 	c.names[key] = name
 	gt := goType(t, c.shapes)

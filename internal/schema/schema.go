@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/goi-gui/goi/internal/componentdef"
+	"github.com/goi-gui/goi/internal/syntax"
 )
 
 // ValueType is the literal type a property demands.
@@ -136,21 +137,22 @@ func (e *Element) HasEvent(name string) bool {
 	return false
 }
 
-// EventDef is one event property and the value it carries.
+// EventDef is one event property and the function value an event handler is.
 type EventDef struct {
 	Name string
-	// Type and HasValue describe the event's own payload: onToggle carries a
-	// bool, onChange a number, onEdit and onSubmit a string, onSelect an index.
-	// A click carries a ClickEvent, which no scalar type names.
-	Type     ValueType
-	HasValue bool
+	// Payload are the parameters the handler receives: onToggle a bool,
+	// onChange a number, onEdit and onSubmit a string, onSelect an index, and
+	// onScroll the offsets and whether the user moved them. A click carries no
+	// payload.
+	Payload []syntax.Field
 	// Component marks the events only a component has; onClick is on every
 	// element because every node is a hit area.
 	Component bool
 }
 
 // ScrollMethods are the scroll shortcuts an event can call on a scrolling
-// element by id, as in `onClick: page.scrollToSmooth(0, 300ms)`.
+// element by id inside an inline function, as in
+// `onClick: func() { page.scrollToSmooth(0, "300ms") }`.
 var ScrollMethods = []string{
 	"scrollTo", "scrollToSmooth",
 	"scrollToNthChild", "scrollToNthChildSmooth",
@@ -159,14 +161,14 @@ var ScrollMethods = []string{
 }
 
 // NodeMethods are the methods an event can call on an element by id, as in
-// `onClick: spin.pause()`. They are the transport of an animated Image or SVG,
+// `onClick: spin.pause`. They are the transport of an animated Image or SVG,
 // the transport of a player, and the scroll shortcuts.
 var NodeMethods = append([]string{"play", "pause", "stop", "toggle", "seek", "volume",
 	"fullscreen", "windowed", "toggleFullscreen", "audioTrack", "expand", "setObscureText", "show", "clear"},
 	ScrollMethods...)
 
 // WindowMethods are the window controls an event can call, as in
-// `onClick: window.close()`. The names are the lowerCamel forms the design
+// `onClick: window.close`. The names are the lowerCamel forms the design
 // language uses; the Go methods are the exported equivalents.
 var WindowMethods = []string{"maximize", "toggleMaximize", "minimize", "close", "fullscreen"}
 
@@ -231,40 +233,53 @@ var CursorValues = []string{
 var PointerEventsValues = []string{"auto", "none"}
 
 var eventDefs = []EventDef{
-	{Name: "onClick", Type: TypeString},
-	// A press outside the element's subtree. It carries a ClickEvent, which no
-	// scalar type names, so `event` cannot be passed from a design.
-	{Name: "onClickOutside", Type: TypeString},
-	// Scroll events are on every element: any node may scroll. The payload is a
-	// ScrollEvent, so its fields are read as `event.x`, `event.y` and
-	// `event.byUser`; the scalar `event` is not a value here.
-	{Name: "onScroll"},
+	// A click carries no payload: the handler takes no parameters.
+	{Name: "onClick"},
+	{Name: "onClickOutside"},
+	// The scroll offsets and whether the user moved them.
+	{Name: "onScroll", Payload: []syntax.Field{
+		{Name: "x", Type: syntax.Type{Kind: syntax.TypeScalar, Name: "float64"}},
+		{Name: "y", Type: syntax.Type{Kind: syntax.TypeScalar, Name: "float64"}},
+		{Name: "maxX", Type: syntax.Type{Kind: syntax.TypeScalar, Name: "float64"}},
+		{Name: "maxY", Type: syntax.Type{Kind: syntax.TypeScalar, Name: "float64"}},
+		{Name: "byUser", Type: syntax.Type{Kind: syntax.TypeScalar, Name: "bool"}},
+	}},
 	{Name: "onScrollToEnd"},
 	{Name: "onScrollToStart"},
-	{Name: "onToggle", Type: TypeBool, HasValue: true, Component: true},
-	{Name: "onChange", Type: TypeNumber, HasValue: true, Component: true},
-	{Name: "onEdit", Type: TypeString, HasValue: true, Component: true},
-	{Name: "onSubmit", Type: TypeString, HasValue: true, Component: true},
-	{Name: "onSelect", Type: TypeNumber, HasValue: true, Component: true},
-	{Name: "onHover", Type: TypeNumber, HasValue: true, Component: true},
+	{Name: "onToggle", Payload: []syntax.Field{boolParam("value")}, Component: true},
+	{Name: "onChange", Payload: []syntax.Field{numberParam("value")}, Component: true},
+	{Name: "onEdit", Payload: []syntax.Field{stringParam("value")}, Component: true},
+	{Name: "onSubmit", Payload: []syntax.Field{stringParam("value")}, Component: true},
+	{Name: "onSelect", Payload: []syntax.Field{numberParam("value")}, Component: true},
+	{Name: "onHover", Payload: []syntax.Field{numberParam("value")}, Component: true},
 	// Media: the payload is the position in seconds.
-	{Name: "onPlay", Type: TypeNumber, HasValue: true, Component: true},
-	{Name: "onPause", Type: TypeNumber, HasValue: true, Component: true},
-	{Name: "onEnd", Type: TypeNumber, HasValue: true, Component: true},
+	{Name: "onPlay", Payload: []syntax.Field{numberParam("value")}, Component: true},
+	{Name: "onPause", Payload: []syntax.Field{numberParam("value")}, Component: true},
+	{Name: "onEnd", Payload: []syntax.Field{numberParam("value")}, Component: true},
 	// The pickers' actions; the value is the time or colour the picker holds.
-	{Name: "onCancel", Type: TypeString, HasValue: true},
-	{Name: "onOK", Type: TypeString, HasValue: true},
-	// Gestures: a GestureDetector reports them, and they carry no scalar a
-	// design could use, so `event` is not available in their handlers.
+	{Name: "onCancel", Payload: []syntax.Field{stringParam("value")}},
+	{Name: "onOK", Payload: []syntax.Field{stringParam("value")}},
+	// Gestures and pointer positions carry no payload a design can use.
 	{Name: "onDoubleTap"},
 	{Name: "onLongPress"},
-	// The pointer's position over a GestureDetector; no scalar payload.
 	{Name: "onMouseEnter"},
 	{Name: "onMouseMove"},
 	{Name: "onMouseLeave"},
 	{Name: "onPanStart"},
 	{Name: "onPanUpdate"},
 	{Name: "onPanEnd"},
+}
+
+func boolParam(name string) syntax.Field {
+	return syntax.Field{Name: name, Type: syntax.Type{Kind: syntax.TypeScalar, Name: "bool"}}
+}
+
+func numberParam(name string) syntax.Field {
+	return syntax.Field{Name: name, Type: syntax.Type{Kind: syntax.TypeScalar, Name: "float64"}}
+}
+
+func stringParam(name string) syntax.Field {
+	return syntax.Field{Name: name, Type: syntax.Type{Kind: syntax.TypeScalar, Name: "string"}}
 }
 
 var common = []Prop{

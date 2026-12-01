@@ -12,6 +12,7 @@ type SetupScope interface {
 	Value(name string) (any, bool)
 	HasFunc(name string) bool
 	Call(name string, args []any) (any, bool, error)
+	Inline(lit *syntax.FuncLit, captures []any) (any, error)
 }
 
 // setupScope returns the setup block of src, or nil when the file has none.
@@ -113,6 +114,17 @@ func (t *Tree) InstanceProps(scope string) map[string]any {
 	}
 	out := make(map[string]any, len(b.instanceProps))
 	for name, ip := range b.instanceProps {
+		// An inline function is compiled in the caller's file and scope, then
+		// handed over as the callback the fragment's props block declared.
+		if lit, ok := ip.Value.(*syntax.FuncLit); ok {
+			fn, err := t.inlineFunc(b, lit, ip.Scope)
+			if err != nil {
+				out[name] = HandlerRef{Call: func([]any) (any, error) { return nil, err }}
+				continue
+			}
+			out[name] = HandlerRef{Call: fn.call}
+			continue
+		}
 		// A handler prop is a handler reference, not a value; hand setup a
 		// callable so `props.onOpen(…)` works there too.
 		if r, ok := ip.Value.(*syntax.Ref); ok && r.ID == "store" && len(r.Path) == 1 {

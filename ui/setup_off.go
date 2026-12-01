@@ -15,5 +15,8 @@ func loadSetups(f *syntax.File) (setupBuild, error) {
 	if f != nil && len(f.Setups) > 0 {
 		return setupBuild{}, fmt.Errorf("this design uses setup; build with -tags setup (or all)")
 	}
+	if f != nil && len(syntax.FuncLits(f)) > 0 {
+		return setupBuild{}, fmt.Errorf("this design uses inline functions; build with -tags setup (or all)")
+	}
 	return setupBuild{}, nil
 }

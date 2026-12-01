@@ -831,7 +831,7 @@ func (t *Text) namedProps() []NamedProp {
 }
 
 // Transport runs one of the playback methods an event can call by id, so a
-// design can write `onClick: spin.pause()` without a store handler.
+// design can write `onClick: spin.pause` without a store handler.
 func (i *Image) Transport(method string) bool {
 	switch method {
 	case "play":

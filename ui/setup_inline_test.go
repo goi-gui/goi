@@ -1,0 +1,265 @@
+//go:build setup || all
+
+package ui
+
+import (
+	"testing"
+
+	"github.com/goi-gui/goi/internal/asset"
+	"github.com/goi-gui/goi/internal/schema"
+	"github.com/goi-gui/goi/internal/setup"
+	"github.com/goi-gui/goi/internal/syntax"
+	"github.com/goi-gui/goi/internal/tree"
+	"testing/fstest"
+)
+
+func TestInlineHandlerRuns(t *testing.T) {
+	f, diag := syntax.ParseNamed([]byte(`store S { logout func() }
+Window {
+	Button {
+		id: b
+		onClick: func() {
+			store.S.logout()
+		}
+	}
+}`), "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(f); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	got := 0
+	if err := tr.SetStoreHandler("S.logout", func() { got++ }); err != nil {
+		t.Fatal(err)
+	}
+	n, ok := tr.ByID("b")
+	if !ok {
+		t.Fatal("no b")
+	}
+	n.Base().Click.Emit(tree.ClickEvent{})
+	if got != 1 {
+		t.Fatalf("got %d", got)
+	}
+}
+
+func TestInlineHandlerCapturesLoop(t *testing.T) {
+	f, diag := syntax.ParseNamed([]byte(`store S { pick func(i int) }
+Window {
+	Column {
+		for i := range 2 {
+			Button {
+				onClick: func() {
+					store.S.pick(i)
+				}
+			}
+		}
+	}
+}`), "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(f); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	var got []int
+	if err := tr.SetStoreHandler("S.pick", func(i int) { got = append(got, i) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range tr.All() {
+		if n.Kind() == "Button" {
+			n.Base().Click.Emit(tree.ClickEvent{})
+		}
+	}
+	if err := scopes.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != 0 || got[1] != 1 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestInlineHandlerCapturesRow(t *testing.T) {
+	f, diag := syntax.ParseNamed([]byte(`type Post struct { title string }
+store S { posts []Post open func(title string) }
+Window {
+	Column {
+		for _, post := range store.S.posts {
+			Button {
+				onClick: func() {
+					store.S.open(post.title)
+				}
+			}
+		}
+	}
+}`), "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(f); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	tr.SetStoreData("S", "posts", []any{
+		map[string]any{"title": "a"},
+		map[string]any{"title": "b"},
+	})
+	var got []string
+	if err := tr.SetStoreHandler("S.open", func(title string) { got = append(got, title) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range tr.All() {
+		if n.Kind() == "Button" {
+			n.Base().Click.Emit(tree.ClickEvent{})
+		}
+	}
+	if len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestInlineHandlerAsProp(t *testing.T) {
+	fsys := fstest.MapFS{
+		"Main.goi": {Data: []byte(`import Child "./Child.goi"
+
+setup {
+	var got = ""
+
+	func save(v string) {
+		got = v
+	}
+}
+
+Window {
+	Child {
+		onSave: func(value string) {
+			save(value)
+		}
+	}
+}`)},
+		"Child.goi": {Data: []byte(`props {
+	onSave func(value string)
+}
+TextField {
+	onSubmit: props.onSave
+}`)},
+	}
+	b, diag := asset.Load(fsys, "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(b.File); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	for _, n := range tr.All() {
+		if m, ok := n.(interface{ M3() *tree.Component }); ok && n.Kind() == "TextField" {
+			m.M3().Submit.Emit("hi")
+		}
+	}
+	if err := tr.Err(); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := scopes.For("Main.goi", "").Value("got")
+	if got != "hi" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestInlineHandlerAsPropCapturesLoop(t *testing.T) {
+	fsys := fstest.MapFS{
+		"Main.goi": {Data: []byte(`import Child "./Child.goi"
+
+store Data { rows []row }
+type row struct { title string }
+
+setup {
+	var got = ""
+
+	func save(v string) {
+		got = v
+	}
+}
+
+Window {
+	Column {
+		for _, row := range store.Data.rows {
+			Child {
+				onSave: func(value string) {
+					save(row.title + value)
+				}
+			}
+		}
+	}
+}`)},
+		"Child.goi": {Data: []byte(`props {
+	onSave func(value string)
+}
+TextField {
+	onSubmit: props.onSave
+}`)},
+	}
+	b, diag := asset.Load(fsys, "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(b.File); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	tr.SetStoreData("Data", "rows", []any{map[string]any{"title": "a"}})
+	for _, n := range tr.All() {
+		if m, ok := n.(interface{ M3() *tree.Component }); ok && n.Kind() == "TextField" {
+			m.M3().Submit.Emit("!")
+		}
+	}
+	if err := tr.Err(); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := scopes.For("Main.goi", "").Value("got")
+	if got != "a!" {
+		t.Fatalf("got %v", got)
+	}
+}

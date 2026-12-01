@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/goi-gui/goi/internal/gosetup"
+	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/traefik/yaegi/interp"
 )
@@ -40,6 +41,9 @@ type program struct {
 	synced     uint64
 	flush      reflect.Value
 	last       map[string]any
+	// inline maps a source position to the factory index inside the generated
+	// setup program.
+	inline map[string]int
 }
 
 type programInstance struct {
@@ -49,12 +53,13 @@ type programInstance struct {
 	mount     reflect.Value
 	unmount   reflect.Value
 	syncProps reflect.Value
+	inline    reflect.Value
 }
 
-func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape, index int, m *machine) (*program, error) {
+func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape, inlines []*syntax.FuncLit, ids []string, index int, m *machine) (*program, error) {
 	storePkg := fmt.Sprintf("goisetup%d", index)
 	body, imports := gosetup.PrepareImports(st.Code)
-	src, err := programSource(st, body, imports, stores, shapes, storePkg)
+	src, err := programSource(st, body, imports, stores, shapes, inlines, ids, storePkg)
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +77,12 @@ func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.Data
 	p.funcs, _ = functionNames(st.Code)
 	p.values, _ = valueNames(body)
 	p.writesStore = storeWrites(body)
+	if len(inlines) > 0 {
+		p.inline = make(map[string]int, len(inlines))
+		for i, lit := range inlines {
+			p.inline[syntax.FuncLitKey(lit)] = i
+		}
+	}
 	return p, nil
 }
 
@@ -102,6 +113,16 @@ func (p *program) compile() error {
 			"Field":       reflect.ValueOf(rowField),
 			"IsHandler":   reflect.ValueOf(isHandler),
 			"CallHandler": reflect.ValueOf(callPropHandler),
+			"NodeCall": reflect.ValueOf(func(id, method string, args []any) {
+				if p.m.node != nil {
+					p.m.node(id, method, args)
+				}
+			}),
+			"WindowCall": reflect.ValueOf(func(method string, args []any) {
+				if p.m.window != nil {
+					p.m.window(method, args)
+				}
+			}),
 		},
 	}); err != nil {
 		p.compileErr = err
@@ -147,6 +168,7 @@ func (p *program) newInstance(get func() map[string]any) *programInstance {
 		mount:     state.FieldByName("Mount"),
 		unmount:   state.FieldByName("Unmount"),
 		syncProps: state.FieldByName("SyncProps"),
+		inline:    state.FieldByName("Inline"),
 	}
 }
 
@@ -242,6 +264,34 @@ func (p *programInstance) Value(name string) (any, bool) {
 	return out[0].Interface(), true
 }
 
+// Inline builds one inline function in this instance's setup state. The
+// generated factory makes a fresh closure per call, so a loop row's captured
+// variables stay its own.
+func (p *programInstance) Inline(lit *syntax.FuncLit, captures []any) (any, error) {
+	if p == nil || p.p == nil || lit == nil {
+		return nil, fmt.Errorf("setup inline function is not available")
+	}
+	idx, ok := p.p.inline[syntax.FuncLitKey(lit)]
+	if !ok {
+		return nil, fmt.Errorf("%s: inline function was not compiled", lit.Src)
+	}
+	if !p.inline.IsValid() {
+		return nil, fmt.Errorf("%s: setup has no inline factory", p.p.st.Src)
+	}
+	p.sync()
+	out := p.inline.Call([]reflect.Value{reflect.ValueOf(idx), reflect.ValueOf(captures)})
+	if len(out) != 2 {
+		return nil, fmt.Errorf("%s: inline factory returned no result", p.p.st.Src)
+	}
+	if !out[1].IsNil() {
+		return nil, out[1].Interface().(error)
+	}
+	if !out[0].IsValid() || !out[0].CanInterface() {
+		return nil, fmt.Errorf("%s: inline function is empty", p.p.st.Src)
+	}
+	return out[0].Interface(), nil
+}
+
 func (p *programInstance) HasFunc(name string) bool {
 	return p != nil && p.p != nil && p.p.funcs[name]
 }
@@ -280,7 +330,7 @@ func (p *programInstance) Call(name string, args []any) (result any, found bool,
 // programSource turns top-level setup declarations into one closure factory.
 // Package variables become locals of goiNewSetup, so every call captures its
 // own state while the interpreter compiles the file once.
-func programSource(st syntax.Setup, body string, imports []gosetup.Import, stores []syntax.DataStore, shapes []syntax.DataShape, storePkg string) (string, error) {
+func programSource(st syntax.Setup, body string, imports []gosetup.Import, stores []syntax.DataStore, shapes []syntax.DataShape, inlines []*syntax.FuncLit, ids []string, storePkg string) (string, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "_.go", "package setup\n"+body, parser.ParseComments)
 	if err != nil {
@@ -398,6 +448,10 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 			}
 		}
 	}
+	takenSet := make(map[string]bool, len(taken))
+	for _, name := range taken {
+		takenSet[name] = true
+	}
 	for _, name := range taken {
 		// The factory below uses these names for its own locals.
 		switch name {
@@ -407,7 +461,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		}
 	}
 
-	needsGoisetup := len(stores) > 0
+	needsGoisetup := len(stores) > 0 || len(inlines) > 0
 	for _, fn := range funcs {
 		if fn.Type.Params != nil && len(fn.Type.Params.List) > 0 {
 			needsGoisetup = true
@@ -416,8 +470,13 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 
 	vis := storesVisible(stores, st.Src)
 	pre, decl := gosetup.StoreParts(vis, shapes, st.Props, storePkg)
-	if len(stores) > 0 {
+	var captureTypes []syntax.Type
+	for _, lit := range inlines {
+		for _, c := range lit.Captures {
+			captureTypes = append(captureTypes, c.Type)
+		}
 	}
+	convDecl, convExprs := gosetup.ConvAll(shapes, captureTypes, storePkg)
 	var b strings.Builder
 	b.WriteString(gosetup.ImportBlock(imports))
 	if pre != "" {
@@ -445,17 +504,28 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString("\n")
 	}
 	b.WriteString(decl)
+	b.WriteString(convDecl)
 	b.WriteString("\n")
+	if len(inlines) > 0 {
+		writeNodeProxies(&b, storePkg, ids, takenSet)
+	}
 	if len(vis) > 0 {
 		b.WriteString("func goiSyncStore() { (&store).goiSync() }\n\n")
 	}
-	b.WriteString("type goiSetup struct {\nValue func(string) any\nCall func(string, []any) (any, error)\nMount func()\nUnmount func()\nSyncProps func()\nFlush func() map[string]any\n}\n\n")
+	b.WriteString("type goiSetup struct {\nValue func(string) any\nCall func(string, []any) (any, error)\nInline func(int, []any) (any, error)\nMount func()\nUnmount func()\nSyncProps func()\nFlush func() map[string]any\n}\n\n")
 	b.WriteString("func goiNewSetup(goiGet func() map[string]any) *goiSetup {\n")
 	b.WriteString("syncProps := func() {}\n")
 	if len(st.Props) > 0 {
 		b.WriteString("syncProps = func() { goiSetProps(goiGet()) }\n")
 	}
 	b.WriteString("syncProps()\n")
+	if len(inlines) > 0 {
+		for _, id := range ids {
+			if !takenSet[id] && isGoName(id) {
+				fmt.Fprintf(&b, "%s := goiNode(%q)\n", id, id)
+			}
+		}
+	}
 	for _, decl := range varDecls {
 		writeLine(&b, st, decl.line)
 		b.WriteString(decl.text)
@@ -512,7 +582,23 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString(call)
 	}
 	b.WriteString("}\nreturn nil, nil\n}\n")
-	b.WriteString("return &goiSetup{Value: value, Call: call, Mount: goiMount, Unmount: goiUnmount, SyncProps: syncProps, Flush: goiFlush}\n}\n")
+	if len(inlines) > 0 {
+		b.WriteString("inline := func(goiIndex int, goiCap []any) (any, error) {\n_ = goiCap\nswitch goiIndex {\n")
+		capIndex := 0
+		for i, lit := range inlines {
+			fmt.Fprintf(&b, "case %d:\n", i)
+			for _, c := range lit.Captures {
+				fmt.Fprintf(&b, "goiV := goiCap[%d]\n%s := %s\n_ = %s\n", capIndex, c.Name, convExprs[capIndex], c.Name)
+				capIndex++
+			}
+			sig := gosetup.FuncSignature(lit.Params, lit.Result, shapes)
+			fmt.Fprintf(&b, "return %s {\n%s\n}, nil\n", sig, lit.Body)
+		}
+		b.WriteString("}\nreturn nil, nil\n}\n")
+	} else {
+		b.WriteString("inline := func(int, []any) (any, error) { return nil, nil }\n")
+	}
+	b.WriteString("return &goiSetup{Value: value, Call: call, Inline: inline, Mount: goiMount, Unmount: goiUnmount, SyncProps: syncProps, Flush: goiFlush}\n}\n")
 
 	out, err := format.Source([]byte(b.String()))
 	if err != nil {
@@ -821,4 +907,45 @@ func argConversion(name, expr, storePkg string) (string, bool) {
 		return expr, true
 	}
 	return "", false
+}
+
+// writeNodeProxies generates the element and window handles an inline body can
+// call: `spin.pause()` and `window.close()`. A method takes any arguments, so
+// the runtime keeps the arity check in one place.
+func writeNodeProxies(b *strings.Builder, pkg string, ids []string, taken map[string]bool) {
+	b.WriteString("type goiNode string\n\n")
+	for _, m := range schema.NodeMethods {
+		fmt.Fprintf(b, "func (n goiNode) %s(goiArgs ...any) { %s.NodeCall(string(n), %q, goiArgs) }\n", m, pkg, m)
+	}
+	b.WriteString("\ntype goiWindow struct{}\n\n")
+	for _, m := range schema.WindowMethods {
+		fmt.Fprintf(b, "func (goiWindow) %s(goiArgs ...any) { %s.WindowCall(%q, goiArgs) }\n", m, pkg, m)
+	}
+	if !taken["window"] {
+		b.WriteString("\nvar window = goiWindow{}\n")
+	}
+	b.WriteString("\n")
+}
+
+// isGoName reports whether an id can name a Go variable.
+func isGoName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i, c := range s {
+		if c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			continue
+		}
+		if i > 0 && c >= '0' && c <= '9' {
+			continue
+		}
+		return false
+	}
+	switch s {
+	case "break", "case", "chan", "const", "continue", "default", "defer", "else",
+		"fallthrough", "for", "func", "go", "goto", "if", "import", "interface",
+		"map", "package", "range", "return", "select", "struct", "switch", "type", "var":
+		return false
+	}
+	return true
 }

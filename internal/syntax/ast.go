@@ -775,6 +775,15 @@ type FuncLit struct {
 	Body   string
 	BodyAt Pos
 	End    Pos
+	// Src is the file the literal was written in, so its body compiles in that
+	// file's setup program even after a fragment copies it.
+	Src string
+	// Props is the owning file's props block. A file with inline functions but
+	// no setup still needs it for the generated program.
+	Props []Prop
+	// Captures are the loop variables the body reads, filled by the validator.
+	// The runtime hands their values to the compiled closure factory.
+	Captures []Field
 }
 
 // Kind implements Value.

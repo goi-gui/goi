@@ -49,6 +49,7 @@ func parse(src []byte, name string, allowNoRoot bool) (*File, Diagnostics) {
 		}
 		markSrc(f.Root, name)
 	}
+	MarkFuncLits(f, name)
 	return f, p.diag
 }
 

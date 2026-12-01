@@ -3,16 +3,30 @@ package layout
 import (
 	"testing"
 
+	"github.com/goi-gui/goi/internal/schema"
+	"github.com/goi-gui/goi/internal/setup"
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
 func build(t *testing.T, src string) *tree.Tree {
 	t.Helper()
-	tr, diag := tree.BuildSource([]byte(src), nil)
+	f, diag := syntax.Parse([]byte(src))
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
+	if _, diag := schema.Validate(f); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
 	return tr
 }
 
@@ -1220,6 +1234,8 @@ func (c *changingText) Value(string) (any, bool) { return nil, false }
 func (c *changingText) HasFunc(name string) bool { return name == "label" }
 
 func (c *changingText) Call(string, []any) (any, bool, error) { return c.text, true, nil }
+
+func (c *changingText) Inline(*syntax.FuncLit, []any) (any, error) { return nil, nil }
 
 // TestTextRelayoutsWhenExpressionChanges is the counter's two-digit value: a
 // changing text must ask for layout, or an auto-width Text keeps its old box.

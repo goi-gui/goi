@@ -134,7 +134,7 @@ func (w *Window) Title() string { return w.title }
 func (w *Window) Size() (int, int) { return w.width, w.height }
 
 // windowRequest runs a window control a design called from an event, such as
-// `onClick: window.close()`. It returns false when no live window exists, which
+// `onClick: window.close`. It returns false when no live window exists, which
 // lets a headless tree fall back to the state properties.
 func (a *App) windowRequest(method string, args []any) bool {
 	w := a.win

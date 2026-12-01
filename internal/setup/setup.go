@@ -75,6 +75,8 @@ func (e *errScope) HasFunc(name string) bool { return e.p.funcs[name] }
 
 func (e *errScope) Call(string, []any) (any, bool, error) { return nil, true, e.err }
 
+func (e *errScope) Inline(*syntax.FuncLit, []any) (any, error) { return nil, e.err }
+
 // lazyScope is a fragment instance that has not mutated its setup state yet.
 // Reads share base; the first function call creates a private interpreter (or
 // claims base when it is the last reader).
@@ -143,6 +145,40 @@ type Scope struct {
 // block waits for its first use; Err reports a broken one after the tree has
 // been built, and CompileAll checks them eagerly (goicheck).
 func New(setups []syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape) (*Registry, error) {
+	return newRegistry(setups, stores, shapes, nil, nil)
+}
+
+// NewFile builds the setup registry of a loaded design, including the inline
+// function literals its events and props use.
+func NewFile(f *syntax.File) (*Registry, error) {
+	if f == nil {
+		return newRegistry(nil, nil, nil, nil, nil)
+	}
+	bySrc := map[string][]*syntax.FuncLit{}
+	for _, lit := range syntax.FuncLits(f) {
+		bySrc[lit.Src] = append(bySrc[lit.Src], lit)
+	}
+	have := map[string]bool{}
+	setups := append([]syntax.Setup(nil), f.Setups...)
+	for _, st := range setups {
+		have[st.Src] = true
+	}
+	for src, lits := range bySrc {
+		if have[src] {
+			continue
+		}
+		// A file may have inline handlers without a setup block. It still gets
+		// a program, so its store and props declarations are in scope.
+		props := []syntax.Prop(nil)
+		if len(lits) > 0 {
+			props = lits[0].Props
+		}
+		setups = append(setups, syntax.Setup{Src: src, Props: props})
+	}
+	return newRegistry(setups, f.Stores, f.Shapes, bySrc, idsBySrc(f))
+}
+
+func newRegistry(setups []syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape, inlines map[string][]*syntax.FuncLit, ids map[string][]string) (*Registry, error) {
 	r := &Registry{
 		m:         newMachine(),
 		scopes:    map[string]tree.SetupScope{},
@@ -168,7 +204,7 @@ func New(setups []syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataS
 		if setupHooks(st.Code) {
 			r.hookSrc[st.Src] = true
 		}
-		if p, err := newProgram(st, stores, shapes, len(r.programs), r.m); err == nil {
+		if p, err := newProgram(st, stores, shapes, inlines[st.Src], ids[st.Src], len(r.programs), r.m); err == nil {
 			r.programs[st.Src] = p
 			continue
 		}
@@ -291,6 +327,8 @@ func (r *Registry) Bind(tr *tree.Tree) {
 		r.m.version = r.version
 		r.m.call = r.call
 		r.m.set = r.set
+		r.m.node = tr.CallNodeMethod
+		r.m.window = tr.CallWindowMethod
 	}
 	for _, p := range r.programs {
 		p.synced = ^uint64(0)
@@ -634,6 +672,14 @@ func (l *lazyScope) Call(name string, args []any) (any, bool, error) {
 	return sc.Call(name, args)
 }
 
+func (l *lazyScope) Inline(lit *syntax.FuncLit, captures []any) (any, error) {
+	sc, err := l.materialize()
+	if err != nil {
+		return nil, err
+	}
+	return sc.Inline(lit, captures)
+}
+
 func (l *lazyScope) materialize() (*Scope, error) {
 	if l.private != nil {
 		return l.private, nil
@@ -791,6 +837,12 @@ func (s *Scope) sharedFunc(name string) bool {
 
 // HasFunc reports whether name is a setup function, without evaluating its
 // arguments.
+// Inline compiles an inline function. The fallback interpreter path does not
+// generate a closure factory, so it can only report the limit.
+func (s *Scope) Inline(*syntax.FuncLit, []any) (any, error) {
+	return nil, fmt.Errorf("setup inline functions are not supported in this file")
+}
+
 func (s *Scope) HasFunc(name string) bool {
 	if isLifecycle(name) {
 		return false
@@ -940,4 +992,50 @@ func evalError(st syntax.Setup, err error) error {
 		}
 	}
 	return fmt.Errorf("%s:%d: %v", st.Src, st.Line, err)
+}
+
+// idsBySrc lists the element ids of each file, so an inline body can call a
+// node method such as `spin.pause()`.
+func idsBySrc(f *syntax.File) map[string][]string {
+	out := map[string][]string{}
+	if f == nil {
+		return out
+	}
+	var walkMembers func([]syntax.Member)
+	var walk func(*syntax.Element)
+	walkMembers = func(members []syntax.Member) {
+		for _, m := range members {
+			switch x := m.(type) {
+			case *syntax.Element:
+				walk(x)
+			case *syntax.Block:
+				for _, br := range x.Branches {
+					walkMembers(br.Members)
+				}
+			}
+		}
+	}
+	walk = func(e *syntax.Element) {
+		if e == nil {
+			return
+		}
+		for _, p := range e.Props() {
+			if p.Name != "id" {
+				continue
+			}
+			name := ""
+			switch v := p.Value.(type) {
+			case *syntax.String:
+				name = v.Val
+			case *syntax.Ident:
+				name = v.Val
+			}
+			if isGoName(name) {
+				out[e.Src] = append(out[e.Src], name)
+			}
+		}
+		walkMembers(e.Members)
+	}
+	walk(f.Root)
+	return out
 }

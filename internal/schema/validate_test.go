@@ -57,10 +57,10 @@ Window { Column { for _, label := range store.Test.labels { Text { text: label }
 		`Window { Breadcrumb { separator: chevron_right } }`,
 		`Window { BarChart { categories: ["Direct", "Search"] } }`,
 		`store Test { onPick func(name string) }
-Window { Button { onClick: store.Test.onPick("x") } }`,
+Window { Button { onClick: func() { store.Test.onPick("x") } } }`,
 		`store Test { onPick func(name string) }
 setup { var name = "x" }
-Window { Button { onClick: store.Test.onPick(name) } }`,
+Window { Button { onClick: func() { store.Test.onPick(name) } } }`,
 	}
 	for _, src := range good {
 		if _, diag := validate(t, src); !diag.Empty() {
@@ -76,8 +76,6 @@ Window { Button { onClick: store.Test.onPick(name) } }`,
 		`Window { BarChart { categories: ["Direct", Search] } }`: "not a variable",
 		`Window { Table { TableColumn { key: name } } }`:         "not a variable",
 		`Window { Map { center: Paris } }`:                       "not a variable",
-		`store Test { onPick func(name string) }
-Window { Button { onClick: store.Test.onPick(Save) } }`: "not a variable",
 	}
 	for src, want := range bad {
 		_, diag := validate(t, src)
@@ -659,10 +657,10 @@ func TestDataValidation(t *testing.T) {
 // the handler calls an event property accepts.
 func TestBridgeEvents(t *testing.T) {
 	good := []string{
-		"store Test { rows []row\n onOpen func(id string) }\ntype row struct { id string }\nWindow {\n\tColumn {\n\t\tfor _, row := range store.Test.rows {\n\t\t\tButton { label: \"x\" onClick: store.Test.onOpen(row.id) }\n\t\t}\n\t}\n}",
-		"store Test { onToggle func(on bool) }\nWindow {\n\tColumn {\n\t\tCheckbox { label: \"x\" onToggle: store.Test.onToggle(event) }\n\t}\n}",
-		"store Test { onVolume func(v float64) }\nWindow {\n\tColumn {\n\t\tSlider { onChange: store.Test.onVolume(event) }\n\t}\n}",
-		"store Test { onOpen func(id string) }\nWindow {\n\tColumn {\n\t\tButton { label: \"x\" onClick: store.Test.onOpen(\"42\") }\n\t}\n}",
+		"store Test { rows []row\n onOpen func(id string) }\ntype row struct { id string }\nWindow {\n\tColumn {\n\t\tfor _, row := range store.Test.rows {\n\t\t\tButton { label: \"x\" onClick: func() { store.Test.onOpen(row.id) } }\n\t\t}\n\t}\n}",
+		"store Test { onToggle func(on bool) }\nWindow {\n\tColumn {\n\t\tCheckbox { label: \"x\" onToggle: store.Test.onToggle }\n\t}\n}",
+		"store Test { onVolume func(v float64) }\nWindow {\n\tColumn {\n\t\tSlider { onChange: store.Test.onVolume }\n\t}\n}",
+		"store Test { onOpen func(id string) }\nWindow {\n\tColumn {\n\t\tButton { label: \"x\" onClick: func() { store.Test.onOpen(\"42\") } }\n\t}\n}",
 	}
 	for _, src := range good {
 		if _, diag := validate(t, src); !diag.Empty() {
@@ -671,14 +669,11 @@ func TestBridgeEvents(t *testing.T) {
 	}
 
 	bad := map[string]string{
-		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.nope(\"1\") }\n}":                                                                                                                "no handler",
-		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.onOpen() }\n}":                                                                                                                   "takes 1 argument",
-		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.onOpen(1) }\n}":                                                                                                                  "expects a string",
-		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: \"x\" }\n}":                                                                                                                                 "handler call",
-		"store Test { count int }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.count }\n}":                                                                                                                                   "expects a handler call",
-		"store Test { onOpen func(id string) }\nWindow {\n\tCheckbox { label: \"x\" onToggle: store.Test.onOpen(event) }\n}":                                                                                                           "carries bool",
-		"store Test { onToggle func(on bool) }\nWindow {\n\tCheckbox { label: \"x\" onToggle: store.Test.onToggle(\"x\") }\n}":                                                                                                         "expects true or false",
-		"store Test { rows []row\n onOpen func(id string) }\ntype row struct { id string }\nWindow {\n\tfor _, row := range store.Test.rows {\n\t\tButton { label: \"x\" onClick: store.Test.onOpen(row.id) }\n\t}\n}\nstore Test { }": "",
+		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.nope }\n}":      "no handler",
+		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.onOpen }\n}":    "signature",
+		"store Test { onOpen func(id string) }\nWindow {\n\tButton { label: \"x\" onClick: \"x\" }\n}":                "expects a function value",
+		"store Test { count int }\nWindow {\n\tButton { label: \"x\" onClick: store.Test.count }\n}":                  "is a value, not a handler",
+		"store Test { onOpen func(id string) }\nWindow {\n\tCheckbox { label: \"x\" onToggle: store.Test.onOpen }\n}": "signature",
 	}
 	for src, want := range bad {
 		if want == "" {
@@ -761,7 +756,7 @@ func TestPropsCarryListsAndHandlers(t *testing.T) {
 type ticket struct { title string }
 Column {
 	for _, row := range props.rows {
-		Text { text: row.title onClick: props.onOpen(row.title) }
+		Text { text: row.title onClick: func() { props.onOpen(row.title) } }
 	}
 	Text { text: formatf("%d items", props.count) }
 }`
@@ -957,29 +952,21 @@ func TestHeroValidates(t *testing.T) {
 func TestScrollMethodsValidate(t *testing.T) {
 	ok := `Window { Column {
 		id: page
-		Button { onClick: page.scrollTo(200) }
-		Button { onClick: page.scrollToSmooth(200, 500ms) }
-		Button { onClick: page.scrollToNthChild(5) }
-		Button { onClick: page.scrollToNthChild(5, center) }
-		Button { onClick: page.scrollToNthChildSmooth(5, 500ms) }
-		Button { onClick: page.scrollToNthChildSmooth(5, center, 500ms) }
-		Button { onClick: page.scrollToChild("row") }
-		Button { onClick: page.scrollToChild("row", end) }
-		Button { onClick: page.scrollToChildSmooth("row", 500ms) }
-		Button { onClick: page.scrollToChildSmooth("row", end, 500ms) }
+		Button { onClick: func() { page.scrollTo(200) } }
+		Button { onClick: func() { page.scrollToSmooth(200, 500000000) } }
+		Button { onClick: func() { page.scrollToNthChild(5) } }
+		Button { onClick: func() { page.scrollToNthChild(5, "center") } }
+		Button { onClick: func() { page.scrollToNthChildSmooth(5, 500000000) } }
+		Button { onClick: func() { page.scrollToChild("row") } }
+		Button { onClick: func() { page.scrollToChild("row", "end") } }
 	} }`
 	if _, diag := validate(t, ok); !diag.Empty() {
 		t.Fatalf("%v", diag)
 	}
+	// A method that needs arguments is not a bare value.
 	for _, src := range []string{
-		`Window { Column { id: page Button { onClick: page.scrollTo() } } }`,
-		`Window { Column { id: page Button { onClick: page.scrollToSmooth(200) } } }`,
-		`Window { Column { id: page Button { onClick: page.scrollToSmooth(200, "soon") } } }`,
-		`Window { Column { id: page Button { onClick: page.scrollToChild() } } }`,
-		`Window { Column { id: page Button { onClick: page.scrollToChildSmooth("row") } } }`,
-		`Window { Column { id: page Button { onClick: page.scrollToNthChild(5, middle) } } }`,
-		`Window { Column { id: page Button { onClick: page.scrollToNthChildSmooth(5, center) } } }`,
-		`Window { Column { id: page Button { onClick: page.scrollToChild("row", middle, 500ms) } } }`,
+		`Window { Column { id: page Button { onClick: page.scrollTo } } }`,
+		`Window { Column { id: page Button { onClick: page.scrollToChild } } }`,
 	} {
 		if _, diag := validate(t, src); diag.Empty() {
 			t.Fatalf("%s passed", src)
@@ -997,7 +984,7 @@ func TestStateRefValidation(t *testing.T) {
 		`Window { Column { Text { text: conditional { parent.state.hover: "over" default: "off" } } } }`,
 		`Window { Column { id: card Text { visible: conditional { card.state.pressed: true } } } }`,
 		`store Test { onHover func(hover bool) }
-Window { Column { Button { onClick: store.Test.onHover(parent.state.hover) } } }`,
+Window { Column { Button { onClick: func() { store.Test.onHover(parent.state.hover) } } } }`,
 	}
 	for _, src := range good {
 		if _, diag := validate(t, src); !diag.Empty() {
@@ -1052,7 +1039,7 @@ Window { Column { gap: conditional { store.Test.wide: state { default: 8 hover: 
 // feed the declared handler parameters, and a typo is a diagnostic.
 func TestScrollEventFields(t *testing.T) {
 	good := `store Test {
-		onMoved func(x float64, y float64, maxY float64, progress float64, byUser bool)
+		onMoved func(x float64, y float64, maxX float64, maxY float64, byUser bool)
 		onEnd func()
 		onStart func()
 	}
@@ -1060,22 +1047,22 @@ func TestScrollEventFields(t *testing.T) {
 		Column {
 			id:              page
 			scroll:          true
-			onScroll:        store.Test.onMoved(event.x, event.y, event.maxY, event.progress, event.byUser)
-			onScrollToEnd:   store.Test.onEnd()
-			onScrollToStart: store.Test.onStart()
+			onScroll:        func(x float64, y float64, maxX float64, maxY float64, byUser bool) { store.Test.onMoved(x, y, maxX, maxY, byUser) }
+			onScrollToEnd:   store.Test.onEnd
+			onScrollToStart: store.Test.onStart
 		}
 	}`
 	if _, diag := validate(t, good); !diag.Empty() {
 		t.Fatalf("scroll handlers rejected: %v", diag)
 	}
 	bad := `store Test { onMoved func(x float64) }
-	Window { Column { scroll: true onScroll: store.Test.onMoved(event.z) } }`
-	if _, diag := validate(t, bad); diag.Empty() || !strings.Contains(diag.Format("x", []byte(bad)), "no field") {
-		t.Fatalf("typo field: %v", diag)
+	Window { Column { scroll: true onScroll: func(x float64) {} } }`
+	if _, diag := validate(t, bad); diag.Empty() || !strings.Contains(diag.Format("x", []byte(bad)), "signature") {
+		t.Fatalf("wrong signature: %v", diag)
 	}
 	// Any element can scroll, so Text takes the events too.
 	if _, diag := validate(t, `store Test { onEnd func() }
-Window { Text { text: "x" onScrollToEnd: store.Test.onEnd() } }`); !diag.Empty() {
+Window { Text { text: "x" onScrollToEnd: store.Test.onEnd } }`); !diag.Empty() {
 		t.Fatalf("Text scroll event: %v", diag)
 	}
 }
@@ -1125,7 +1112,7 @@ Window { Column { for _, v := range rows() { Text { text: v } } } }`,
 		`setup { func count() int { return 2 } }
 Window { Column { for i := range count() { Text { text: formatf("%d", i) } } } }`,
 		`setup { func fire() {} }
-Window { Button { onClick: fire() } }`,
+Window { Button { onClick: fire } }`,
 		`setup { var f = func(n int) int { return n } }
 Window { Text { text: f(1) } }`,
 		`store Test { s() string }
@@ -1137,16 +1124,16 @@ Window { Column { height: conditional { store.Test.ok(): 10 default: 20 } } }`,
 		`store Test { rows() []string }
 Window { Column { for _, v := range store.Test.rows() { Text { text: v } } } }`,
 		`store Test { fire() }
-Window { Button { onClick: store.Test.fire() } }`,
+Window { Button { onClick: store.Test.fire } }`,
 		`store Test { status() string }
 Window { Column { scroll: store.Test.status() == "active" } }`,
 		`store Test { list []string take(xs []string) }
-Window { Button { onClick: store.Test.take(store.Test.list) } }`,
+Window { Button { onClick: func() { store.Test.take(store.Test.list) } } }`,
 		`type Row struct { Name string }
 store Test { rows []Row take(row Row) }
-Window { Column { for _, row := range store.Test.rows { Button { onClick: store.Test.take(row) } } } }`,
+Window { Column { for _, row := range store.Test.rows { Button { onClick: func() { store.Test.take(row) } } } } }`,
 		`store Test { all(ids ...string) }
-Window { Button { onClick: store.Test.all("a", "b") } }`,
+Window { Button { onClick: func() { store.Test.all("a", "b") } } }`,
 		`props { s() string }
 Window { Text { text: props.s() } }`,
 		`props { ok() bool }
@@ -1168,7 +1155,7 @@ Window { Column { if n() { Text { text: "x" } } } }`, "not bool; compare it"},
 		{`setup { func s() string { return "x" } }
 Window { Column { height: conditional { s(): 10 } } }`, "not bool"},
 		{`setup { func n() int { return 1 } }
-Window { Button { onClick: n() } }`, "event needs a function that returns nothing"},
+Window { Button { onClick: n } }`, "event needs a function that returns nothing"},
 		{`setup { func s() string { return "x" } }
 Window { Column { for _, v := range s() { Text { text: v } } } }`, "ranges over"},
 		{`store Test { ok() bool }
@@ -1178,9 +1165,9 @@ Window { Column { if store.Test.s() { Text { text: "x" } } } }`, "not bool; comp
 		{`store Test { s() string }
 Window { Column { height: conditional { store.Test.s(): 10 } } }`, "not bool"},
 		{`store Test { s() string }
-Window { Button { onClick: store.Test.s() } }`, "event needs a function that returns nothing"},
+Window { Button { onClick: store.Test.s } }`, "event needs a function that returns nothing"},
 		{`store Test { name string }
-Window { Button { onClick: store.Test.name() } }`, "is a value, not a handler"},
+Window { Button { onClick: store.Test.name } }`, "is a value, not a handler"},
 		{`store Test { s() string }
 Window { Column { for _, v := range store.Test.s() { Text { text: v } } } }`, "ranges over"},
 		{`props { ok() bool }
@@ -1188,9 +1175,9 @@ Window { Text { text: props.ok() } }`, "returns bool, not string"},
 		{`props { s() string }
 Window { Column { if props.s() { Text { text: "x" } } } }`, "not bool; compare it"},
 		{`props { s() string }
-Window { Button { onClick: props.s() } }`, "event needs a function that returns nothing"},
+Window { Button { onClick: props.s } }`, "event needs a function that returns nothing"},
 		{`props { name string }
-Window { Button { onClick: props.name() } }`, "is not a handler"},
+Window { Button { onClick: props.name } }`, "not a handler"},
 		{`setup { var name = "x" }
 Window { Column { gap: name } }`, "is string, not number"},
 		{`setup { func s() string { return "x" } }

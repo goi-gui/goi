@@ -38,7 +38,7 @@ type Hooks struct {
 	// reports whether the node handled it.
 	Media func(n Node, method string, args []any) bool
 	// Window runs one window control a design called, such as
-	// `onClick: window.close()`. The live window lives in the ui layer, so the
+	// `onClick: window.close`. The live window lives in the ui layer, so the
 	// tree forwards the request and reports whether it was handled.
 	Window func(method string, args []any) bool
 	// Post queues fn on the UI goroutine. A Terminal reader runs on its own

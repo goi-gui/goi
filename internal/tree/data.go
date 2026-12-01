@@ -948,6 +948,18 @@ func normalize(v any) (any, bool) {
 	return nil, false
 }
 
+// scopeRawVar reads a loop variable without normalizing it, so an inline
+// function receives a row shape which the generated converter can turn into the
+// declared Go type.
+func scopeRawVar(sc *scope, name string) (any, bool) {
+	for s := sc; s != nil; s = s.parent {
+		if s.name == name {
+			return s.value, true
+		}
+	}
+	return nil, false
+}
+
 // scopeVar resolves a bare loop variable name to its value.
 func scopeVar(sc *scope, name string) (any, bool) {
 	for s := sc; s != nil; s = s.parent {

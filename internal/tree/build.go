@@ -396,7 +396,7 @@ func (t *Tree) build(el *syntax.Element, parent *NodeBase, hooks *Hooks) (Node, 
 			continue
 		}
 		if _, ok := schema.Event(p.Name); ok {
-			if err := t.bindEvent(b, p.Name, p.Value); err != nil {
+			if err := t.bindEvent(b, p.Name, p); err != nil {
 				return nil, fmt.Errorf("%s: %w", el.Name, err)
 			}
 			continue

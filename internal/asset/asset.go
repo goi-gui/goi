@@ -580,6 +580,9 @@ func checkHandlerProps(f *syntax.File, passed map[string]syntax.Value, caller *s
 		case *syntax.Ident:
 			label = v.Val
 			actual = funcs[v.Val]
+		case *syntax.FuncLit:
+			label = "the inline function"
+			actual = &syntax.Type{Kind: syntax.TypeFunc, Args: v.Params, Result: v.Result}
 		default:
 			diag = append(diag, propDiagnostic(f, call, val, pr,
 				fmt.Sprintf("props.%s needs a handler with %s, got a value", pr.Name, pr.Type.String())))
@@ -606,6 +609,8 @@ func propDiagnostic(f *syntax.File, call *syntax.Element, val syntax.Value, pr s
 		end = x.End()
 	case *syntax.Ident:
 		end = at + syntax.Pos(len(x.Val))
+	case *syntax.FuncLit:
+		end = x.End
 	}
 	return syntax.Diagnostic{Pos: at, End: end, Src: call.Src, Message: msg}
 }
@@ -1416,6 +1421,12 @@ func copyValue(v syntax.Value) syntax.Value {
 			callee = &syntax.Ref{At: x.Callee.At, ID: x.Callee.ID, Prop: x.Callee.Prop, Path: append([]string(nil), x.Callee.Path...), Src: x.Callee.Src, Alpha: x.Callee.Alpha, HasAlpha: x.Callee.HasAlpha}
 		}
 		return &syntax.Call{At: x.At, Callee: callee, Name: x.Name, Args: args, CallerSrc: x.CallerSrc, CallerScope: x.CallerScope}
+	case *syntax.FuncLit:
+		out := *x
+		out.Params = append([]syntax.Field(nil), x.Params...)
+		out.Captures = append([]syntax.Field(nil), x.Captures...)
+		out.Props = append([]syntax.Prop(nil), x.Props...)
+		return &out
 	}
 	return v
 }
