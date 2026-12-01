@@ -42,6 +42,11 @@ type program struct {
 	// inline maps a source position to the factory index inside the generated
 	// setup program.
 	inline map[string]int
+	// curProps/curStore hold the state of the instance whose interpreted call
+	// is running, so a package-level setup method can read props/store without
+	// a package global.
+	curProps any
+	curStore any
 }
 
 type programInstance struct {
@@ -52,6 +57,8 @@ type programInstance struct {
 	unmount   reflect.Value
 	syncProps reflect.Value
 	syncStore reflect.Value
+	propsFn   reflect.Value
+	storeFn   reflect.Value
 	inline    reflect.Value
 }
 
@@ -104,6 +111,9 @@ func (p *program) compile() error {
 			"Set":         reflect.ValueOf(p.setStore),
 			"Version":     reflect.ValueOf(p.dataVersion),
 			"Equal":       reflect.ValueOf(func(a, b any) bool { return reflect.DeepEqual(a, b) }),
+			"Props":       reflect.ValueOf(func() any { return p.curProps }),
+			"Store":       reflect.ValueOf(func() any { return p.curStore }),
+			"Enter":       reflect.ValueOf(func(props, store any) { p.curProps, p.curStore = props, store }),
 			"AsString":    reflect.ValueOf(asString),
 			"AsBool":      reflect.ValueOf(asBool),
 			"AsInt":       reflect.ValueOf(asInt),
@@ -165,6 +175,8 @@ func (p *program) newInstance(get func() map[string]any) *programInstance {
 		unmount:   state.FieldByName("Unmount"),
 		syncProps: state.FieldByName("SyncProps"),
 		syncStore: state.FieldByName("SyncStore"),
+		propsFn:   state.FieldByName("Props"),
+		storeFn:   state.FieldByName("Store"),
 		inline:    state.FieldByName("Inline"),
 	}
 }
@@ -204,6 +216,27 @@ func (p *program) dataVersion() uint64 {
 		return 0
 	}
 	return p.m.version()
+}
+
+// enter points the program's current state at this instance, so a package-level
+// setup method sees the right props/store. The returned function restores the
+// previous instance for a nested call.
+func (p *programInstance) enter() func() {
+	if p == nil || p.p == nil {
+		return func() {}
+	}
+	oldProps, oldStore := p.p.curProps, p.p.curStore
+	if p.propsFn.IsValid() && !p.propsFn.IsNil() {
+		if out := p.propsFn.Call(nil); len(out) == 1 && out[0].CanInterface() {
+			p.p.curProps = out[0].Interface()
+		}
+	}
+	if p.storeFn.IsValid() && !p.storeFn.IsNil() {
+		if out := p.storeFn.Call(nil); len(out) == 1 && out[0].CanInterface() {
+			p.p.curStore = out[0].Interface()
+		}
+	}
+	return func() { p.p.curProps, p.p.curStore = oldProps, oldStore }
 }
 
 // sync refreshes props and the bridge before one interpreted call.
@@ -253,7 +286,16 @@ func (p *programInstance) Inline(lit *syntax.FuncLit, captures []any) (any, erro
 	if !out[0].IsValid() || !out[0].CanInterface() {
 		return nil, fmt.Errorf("%s: inline function is empty", p.p.st.Src)
 	}
-	return out[0].Interface(), nil
+	fn := out[0]
+	if fn.Kind() == reflect.Func && ((p.propsFn.IsValid() && !p.propsFn.IsNil()) || (p.storeFn.IsValid() && !p.storeFn.IsNil())) {
+		inner := fn
+		fn = reflect.MakeFunc(inner.Type(), func(args []reflect.Value) []reflect.Value {
+			restore := p.enter()
+			defer restore()
+			return inner.Call(args)
+		})
+	}
+	return fn.Interface(), nil
 }
 
 func (p *programInstance) HasFunc(name string) bool {
@@ -264,6 +306,8 @@ func (p *programInstance) Call(name string, args []any) (result any, found bool,
 	if p == nil || !p.call.IsValid() || !p.p.funcs[name] {
 		return nil, false, nil
 	}
+	restore := p.enter()
+	defer restore()
 	p.sync()
 	if args == nil {
 		args = []any{}
@@ -422,6 +466,23 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		}
 	}
 
+	// A method that reads props or store needs the current instance. Those
+	// names are factory locals, so rewrite the method body to ask the running
+	// instance instead of relying on a package global.
+	stateProps, stateStore := false, false
+	for _, m := range methods {
+		up, us := methodUsesState(m)
+		if up {
+			stateProps = true
+		}
+		if us {
+			stateStore = true
+		}
+		if up || us {
+			rewriteStateRefs(m.Body, up, us)
+		}
+	}
+
 	needsGoisetup := len(stores) > 0 || len(inlines) > 0
 	for _, fn := range funcs {
 		if fn.Type.Params != nil && len(fn.Type.Params.List) > 0 {
@@ -467,6 +528,12 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	b.WriteString(parts.Decl)
 	b.WriteString(convDecl)
 	b.WriteString("\n")
+	if stateProps {
+		fmt.Fprintf(&b, "func goiCurrentProps() *goiProps {\nv, ok := %s.Props().(*goiProps)\nif !ok { panic(\"goi: props is not available outside an instance\") }\nreturn v\n}\n\n", storePkg)
+	}
+	if stateStore {
+		fmt.Fprintf(&b, "func goiCurrentStore() *goiStore {\nv, ok := %s.Store().(*goiStore)\nif !ok { panic(\"goi: store is not available outside an instance\") }\nreturn v\n}\n\n", storePkg)
+	}
 	if len(inlines) > 0 {
 		writeNodeProxies(&b, storePkg, ids, takenSet)
 	}
@@ -474,7 +541,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	if len(inlines) > 0 {
 		b.WriteString("Inline func(int, []any) (any, error)\n")
 	}
-	b.WriteString("Mount func()\nUnmount func()\nSyncProps func()\nSyncStore func()\n}\n\n")
+	b.WriteString("Mount func()\nUnmount func()\nSyncProps func()\nSyncStore func()\nProps func() any\nStore func() any\n}\n\n")
 	b.WriteString("func goiNewSetup(goiGet func() map[string]any) *goiSetup {\n")
 	if len(st.Props) > 0 {
 		b.WriteString("props := goiProps{}\n")
@@ -510,6 +577,20 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	} else {
 		b.WriteString("syncStore := func() {}\n")
 		b.WriteString("flush := func() map[string]any { return nil }\n")
+	}
+	if stateProps || stateStore {
+		var args []string
+		if stateProps {
+			args = append(args, "&props")
+		} else {
+			args = append(args, "nil")
+		}
+		if stateStore {
+			args = append(args, "&store")
+		} else {
+			args = append(args, "nil")
+		}
+		fmt.Fprintf(&b, "%s.Enter(%s)\n", storePkg, strings.Join(args, ", "))
 	}
 	b.WriteString("syncProps()\n")
 	if len(inlines) > 0 {
@@ -585,6 +666,16 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString("v, err := rawCall(goiName, goiArgs)\nflushLocal()\nreturn v, err\n}\n")
 	}
 	fields := "Value: value, Call: setupCall, "
+	if len(st.Props) > 0 {
+		fields += "Props: func() any { return &props }, "
+	} else {
+		fields += "Props: func() any { return nil }, "
+	}
+	if len(vis) > 0 {
+		fields += "Store: func() any { return &store }, "
+	} else {
+		fields += "Store: func() any { return nil }, "
+	}
 	if len(inlines) > 0 {
 		b.WriteString("inline := func(goiIndex int, goiCap []any) (any, error) {\n_ = goiCap\nswitch goiIndex {\n")
 		capIndex := 0
@@ -615,6 +706,61 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		return "", fmt.Errorf("generated setup program: %w", err)
 	}
 	return string(out), nil
+}
+
+// methodUsesState reports whether a setup method reads props or store.
+func methodUsesState(m *ast.FuncDecl) (props, store bool) {
+	if m == nil || m.Body == nil {
+		return false, false
+	}
+	sels := map[*ast.Ident]bool{}
+	ast.Inspect(m.Body, func(n ast.Node) bool {
+		if s, ok := n.(*ast.SelectorExpr); ok {
+			sels[s.Sel] = true
+		}
+		return true
+	})
+	ast.Inspect(m.Body, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if !ok || sels[id] {
+			return true
+		}
+		switch id.Name {
+		case "props":
+			props = true
+		case "store":
+			store = true
+		}
+		return true
+	})
+	return props, store
+}
+
+// rewriteStateRefs turns `props.x` and `store.Auth.x` in a method body into the
+// running instance's value. Setup methods live at package level, where the
+// factory's locals are not visible.
+func rewriteStateRefs(n ast.Node, props, store bool) {
+	ast.Inspect(n, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		var fn string
+		switch {
+		case id.Name == "props" && props:
+			fn = "goiCurrentProps"
+		case id.Name == "store" && store:
+			fn = "goiCurrentStore"
+		default:
+			return true
+		}
+		sel.X = &ast.StarExpr{X: &ast.CallExpr{Fun: ast.NewIdent(fn)}}
+		return true
+	})
 }
 
 type programDecl struct {

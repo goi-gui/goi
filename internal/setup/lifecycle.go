@@ -184,6 +184,8 @@ func (p *programInstance) callHook(name string) error {
 	if !f.IsValid() || f.IsNil() {
 		return nil
 	}
+	restore := p.enter()
+	defer restore()
 	p.sync()
 	var callErr error
 	func() {

@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/goi-gui/goi/internal/gosetup"
+	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/syntax"
+	"github.com/goi-gui/goi/internal/tree"
 	"github.com/traefik/yaegi/stdlib"
 )
 
@@ -663,5 +665,55 @@ Window {}`)
 		if strings.HasPrefix(line, "var ") {
 			t.Errorf("generated package declares a global: %s", line)
 		}
+	}
+}
+
+// TestMethodReadsPropsAndStore keeps a setup method on the shared program:
+// the method asks the running instance instead of a package global.
+func TestMethodReadsPropsAndStore(t *testing.T) {
+	f := parse(t, `props { title string }
+store Test { value string }
+setup {
+	type Label struct{}
+	func (Label) Text() string { return props.title + store.Test.value }
+}
+Window {}`)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.programs[f.Src] == nil {
+		t.Fatal("a method reading props/store forced the fallback interpreter")
+	}
+	if err := r.CompileAll(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMethodReadsStoreAtRuntime(t *testing.T) {
+	f := parse(t, `store Test { value string }
+setup {
+	type Label struct{}
+	func (Label) Text() string { return store.Test.value }
+	func run() string { var l Label; return l.Text() }
+}
+Window { Text { id: out text: run() } }`)
+	if _, diag := schema.Validate(f); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	r, err := New(f.Setups, f.Stores, f.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: r.For, SetupHas: r.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	tr.SetStoreData("Test", "value", "x")
+	tr.ApplyExpressions()
+	n, _ := tr.ByID("out")
+	if v, _ := n.Base().PropValue("text"); v != "x" {
+		t.Fatalf("text = %#v", v)
 	}
 }

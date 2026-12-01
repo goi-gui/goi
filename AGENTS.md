@@ -94,9 +94,9 @@ Tests that enforce the above: `TestEveryComponentValidates`,
   share one interpreter and get a Yaegi package each (`goi0`, `goi1`); a file
   is compiled on first use and each fragment instance only carries its
   variables. Generated programs keep `props` and `store` in the factory
-  instead of package globals, because Yaegi shares those by slot across files.
-  Unsupported bodies fall back to a per-instance interpreter with copy-on-write
-  state.
+  instead of package globals, because Yaegi shares those by slot across files;
+  a method that reads them asks the running instance. Unsupported bodies fall
+  back to a per-instance interpreter with copy-on-write state.
   Register only the stdlib packages a file imports:
   `i.Use(stdlib.Symbols)` costs ~1.3 MB per interpreter and fmt recompiles its
   generic sources on every Use. Setup code can read store data and call store

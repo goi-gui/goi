@@ -3389,5 +3389,7 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   instance that owns it. Only types and functions stay at package level, where
   Yaegi keeps them per package. This keeps the shared interpreter and its
   compiled imports, and a test asserts that a generated program declares no
-  package variables. Setup methods that read `props` or `store` cannot see the
-  factory's locals, so they fall back to the per-instance interpreter.
+  package variables. A setup method that reads `props` or `store` is rewritten
+  to `goiCurrentProps`/`goiCurrentStore`, which read the state of the instance
+  whose interpreted call is running; `programInstance` sets and restores it
+  around calls, hooks and inline functions.

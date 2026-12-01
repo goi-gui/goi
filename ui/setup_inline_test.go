@@ -263,3 +263,50 @@ TextField {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestSetupMethodReadsProps(t *testing.T) {
+	fsys := fstest.MapFS{
+		"Main.goi": {Data: []byte(`import Part "./Part.goi"
+Window {
+	Column {
+		Part { title: "one" }
+		Part { title: "two" }
+	}
+}`)},
+		"Part.goi": {Data: []byte(`props { title string }
+setup {
+	type Label struct{}
+	func (Label) Text() string { return props.title }
+	func label() string { var l Label; return l.Text() }
+}
+Text { text: label() }`)},
+	}
+	b, diag := asset.Load(fsys, "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(b.File); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	tr.ApplyExpressions()
+	var got []string
+	for _, n := range tr.All() {
+		if n.Kind() == "Text" {
+			if v, _ := n.Base().PropValue("text"); v != "" {
+				got = append(got, v.(string))
+			}
+		}
+	}
+	if len(got) != 2 || got[0] != "one" || got[1] != "two" {
+		t.Fatalf("texts = %v", got)
+	}
+}
