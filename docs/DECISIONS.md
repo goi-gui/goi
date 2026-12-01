@@ -3378,11 +3378,16 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   number, and `onScroll` takes `x`, `y`, `maxX`, `maxY` and `byUser`. This
   replaces the old call spelling and the reserved `event` value, and it keeps
   one signature rule for named and inline handlers.
-- **Setup gets one interpreter per file, not one for the design.** Yaegi stores a
-  package's globals in a shared frame per interpreter, so two setup files that
-  both declare `props` and `store` overwrote each other's slots: the second
-  file's `store` could read the first file's `props`, which showed up as a
-  `reflect.Set` panic in a fragment with a local store. Each program now owns
-  its interpreter and its own import registration. This reverses the sharing
-  decision above; isolation is worth the saved compile time because a setup
-  file with globals cannot be compiled into a shared interpreter correctly.
+- **Every setup file shares one interpreter, but no generated package keeps a
+  package global.** Yaegi stores a package's globals in a shared frame per
+  interpreter, so two setup files that both declared `props` and `store`
+  overwrote each other's slots: the second file's `store` could read the first
+  file's `props`, which showed up as a `reflect.Set` panic in a fragment with a
+  local store. The generated factory now keeps `props`, `store`, the prop
+  setter, store callbacks and the flush/sync closures as locals. A store
+  handler method calls a `goiCall` field on its store value, so it reaches the
+  instance that owns it. Only types and functions stay at package level, where
+  Yaegi keeps them per package. This keeps the shared interpreter and its
+  compiled imports, and a test asserts that a generated program declares no
+  package variables. Setup methods that read `props` or `store` cannot see the
+  factory's locals, so they fall back to the per-instance interpreter.

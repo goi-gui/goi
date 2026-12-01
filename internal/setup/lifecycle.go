@@ -185,9 +185,6 @@ func (p *programInstance) callHook(name string) error {
 		return nil
 	}
 	p.sync()
-	if p.p.writesStore {
-		defer p.p.flushLocal()
-	}
 	var callErr error
 	func() {
 		defer func() {

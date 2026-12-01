@@ -335,7 +335,7 @@ func StoreDecls(stores []syntax.DataStore, shapes []syntax.DataShape, props []sy
 
 // StoreParts is the import and declarations a setup program needs, generated
 // once because the shape converters are not cheap to write twice.
-func StoreParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string) (pre, decl string) {
+func StoreParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string) (Pre, Decl string) {
 	return storeParts(stores, shapes, props, pkg)
 }
 
@@ -383,13 +383,51 @@ func ConvAll(shapes []syntax.DataShape, types []syntax.Type, pkg string) (decl s
 	return conv.funcsString(), exprs
 }
 
-// storeParts builds the generated declarations a setup program reads: row
-// types, props and store accessors.
-func storeParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string) (pre, decl string) {
+// storePartsData is the generated source for one setup program. The fallback
+// interpreter path assembles package globals from it; the program path keeps
+// props and store inside the factory, because Yaegi shares package globals by
+// slot across the files of one interpreter.
+type StorePartsData struct {
+	Pre, Decl string
+	// propSet is the body of `setProps(m map[string]any)`; it writes the local
+	// `props` value.
+	PropSet string
+	// flush is the body of a `func() map[string]any` that reads the local
+	// `store` value.
+	Flush string
+	// callbacks assigns the handler-call closure to every store value, so a
+	// store method reaches the instance that owns it.
+	Callbacks string
+}
+
+// ProgramParts is the generated source for a setup program that keeps its
+// props and store in the factory's locals.
+func ProgramParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string) StorePartsData {
+	return buildStoreParts(stores, shapes, props, pkg, true)
+}
+
+// storeParts builds the generated declarations the fallback interpreter reads:
+// props, store and the flush/sync functions are package globals there.
+func storeParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string) (Pre, Decl string) {
 	if len(stores) == 0 && len(shapes) == 0 && len(props) == 0 {
 		// The setup factory always links Flush; an empty program still answers.
 		return "", "func goiFlush() map[string]any { return nil }\n"
 	}
+	d := buildStoreParts(stores, shapes, props, pkg, false)
+	var b strings.Builder
+	b.WriteString(d.Decl)
+	if len(props) > 0 {
+		b.WriteString("var props goiProps\n\nfunc goiSetProps(m map[string]any) {\n")
+		b.WriteString(d.PropSet)
+		b.WriteString("}\n\n")
+	}
+	b.WriteString("var store goiStore\n\nfunc goiFlush() map[string]any {\n")
+	b.WriteString(d.Flush)
+	b.WriteString("}\n\nfunc goiSyncStore() { (&store).goiSync() }\n\n")
+	return d.Pre, b.String()
+}
+
+func buildStoreParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []syntax.Prop, pkg string, local bool) StorePartsData {
 	shapeMap := make(map[string]*syntax.DataShape, len(shapes))
 	for i := range shapes {
 		shapeMap[shapes[i].Name] = &shapes[i]
@@ -406,54 +444,52 @@ func storeParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []sy
 		shapes: shapeMap, pkg: pkg,
 		names: map[string]string{}, backNames: map[string]string{},
 	}
-	var propDecl strings.Builder
+	var propType, propSet strings.Builder
 	if len(props) > 0 {
-		propDecl.WriteString("type goiProps struct {\n")
+		propType.WriteString("type goiProps struct {\n")
 		for _, pr := range props {
 			if pr.Type.Kind == syntax.TypeFunc {
 				sig, _ := funcSig(pr.Type, shapeMap)
-				fmt.Fprintf(&propDecl, "\t%s %s\n", pr.Name, sig)
+				fmt.Fprintf(&propType, "\t%s %s\n", pr.Name, sig)
 				continue
 			}
-			fmt.Fprintf(&propDecl, "\t%s %s\n", pr.Name, goType(pr.Type, shapeMap))
+			fmt.Fprintf(&propType, "\t%s %s\n", pr.Name, goType(pr.Type, shapeMap))
 		}
-		propDecl.WriteString("}\n\nvar props goiProps\n\n")
-		propDecl.WriteString("func goiSetProps(m map[string]any) {\n")
+		propType.WriteString("}\n\n")
 		for _, pr := range props {
 			if pr.Type.Kind == syntax.TypeFunc {
 				sig, names := funcSig(pr.Type, shapeMap)
-				propDecl.WriteString("{\n")
-				fmt.Fprintf(&propDecl, "goiH := %s.Field(m, %q)\nif %s.IsHandler(goiH) {\n", pkg, pr.Name, pkg)
-				fmt.Fprintf(&propDecl, "props.%s = %s {\n", pr.Name, sig)
-				propDecl.WriteString("goiArgs := []any{}\n")
+				propSet.WriteString("{\n")
+				fmt.Fprintf(&propSet, "goiH := %s.Field(m, %q)\nif %s.IsHandler(goiH) {\n", pkg, pr.Name, pkg)
+				fmt.Fprintf(&propSet, "props.%s = %s {\n", pr.Name, sig)
+				propSet.WriteString("goiArgs := []any{}\n")
 				for i, f := range pr.Type.Args {
 					if f.Type.Variadic {
-						fmt.Fprintf(&propDecl, "for _, goiR := range %s { goiArgs = append(goiArgs, goiR) }\n", names[i])
+						fmt.Fprintf(&propSet, "for _, goiR := range %s { goiArgs = append(goiArgs, goiR) }\n", names[i])
 					} else {
-						fmt.Fprintf(&propDecl, "goiArgs = append(goiArgs, %s)\n", names[i])
+						fmt.Fprintf(&propSet, "goiArgs = append(goiArgs, %s)\n", names[i])
 					}
 				}
 				if pr.Type.Result == nil {
-					propDecl.WriteString("if _, err := " + pkg + ".CallHandler(goiH, goiArgs); err != nil { panic(err) }\n")
+					propSet.WriteString("if _, err := " + pkg + ".CallHandler(goiH, goiArgs); err != nil { panic(err) }\n")
 				} else {
-					fmt.Fprintf(&propDecl, "goiV, err := "+pkg+".CallHandler(goiH, goiArgs)\nif err != nil { panic(err) }\nreturn %s\n",
+					fmt.Fprintf(&propSet, "goiV, err := "+pkg+".CallHandler(goiH, goiArgs)\nif err != nil { panic(err) }\nreturn %s\n",
 						conv.expr(*pr.Type.Result, "goiV"))
 				}
-				propDecl.WriteString("}\n} else {\n")
-				fmt.Fprintf(&propDecl, "props.%s = %s { panic(%q) }\n", pr.Name, sig, "goi: prop "+pr.Name+" has no handler")
-				propDecl.WriteString("}\n}\n")
+				propSet.WriteString("}\n} else {\n")
+				fmt.Fprintf(&propSet, "props.%s = %s { panic(%q) }\n", pr.Name, sig, "goi: prop "+pr.Name+" has no handler")
+				propSet.WriteString("}\n}\n")
 				continue
 			}
-			fmt.Fprintf(&propDecl, "props.%s = %s\n", pr.Name,
+			fmt.Fprintf(&propSet, "props.%s = %s\n", pr.Name,
 				conv.expr(pr.Type, fmt.Sprintf("%s.Field(m, %q)", pkg, pr.Name)))
 		}
-		propDecl.WriteString("}\n\n")
 	}
 
 	// Each store becomes a generated struct, with one field per value and one
 	// method per handler. The setup source reads them as store.Auth.username
 	// and store.Auth.login(), mirroring the .goi spelling.
-	var storeFields, storeTypes, syncAll, flatFlush strings.Builder
+	var storeFields, storeTypes, syncAll, flatFlush, callbacks strings.Builder
 	dataFields := 0
 	for _, st := range stores {
 		typeName := "goiStore" + st.Name
@@ -467,20 +503,37 @@ func storeParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []sy
 					result = " " + goType(*f.Type.Result, shapeMap)
 				}
 				fmt.Fprintf(&methods, "func (s %s) %s(%s)%s {\n", typeName, f.Name, params, result)
-				call := pkg + ".Call(" + strconv.Quote(key)
-				if variadic {
-					methods.WriteString("\tgoiVarargs := make([]any, 0, ")
-					fmt.Fprintf(&methods, "%d+len(%s))\n", len(fixed), rest)
-					for _, name := range fixed {
-						fmt.Fprintf(&methods, "\tgoiVarargs = append(goiVarargs, %s)\n", name)
+				var call string
+				if local {
+					fmt.Fprintf(&methods, "\tgoiArgs := make([]any, 0, ")
+					if variadic {
+						fmt.Fprintf(&methods, "%d+len(%s))\n", len(fixed), rest)
+					} else {
+						fmt.Fprintf(&methods, "%d)\n", len(fixed))
 					}
-					fmt.Fprintf(&methods, "\tfor _, goiVar := range %s { goiVarargs = append(goiVarargs, goiVar) }\n", rest)
-					call += ", goiVarargs...)"
+					for _, name := range fixed {
+						fmt.Fprintf(&methods, "\tgoiArgs = append(goiArgs, %s)\n", name)
+					}
+					if variadic {
+						fmt.Fprintf(&methods, "\tfor _, goiVar := range %s { goiArgs = append(goiArgs, goiVar) }\n", rest)
+					}
+					call = "s.goiCall(" + strconv.Quote(key) + ", goiArgs)"
 				} else {
-					for _, name := range fixed {
-						call += ", " + name
+					call = pkg + ".Call(" + strconv.Quote(key)
+					if variadic {
+						methods.WriteString("\tgoiVarargs := make([]any, 0, ")
+						fmt.Fprintf(&methods, "%d+len(%s))\n", len(fixed), rest)
+						for _, name := range fixed {
+							fmt.Fprintf(&methods, "\tgoiVarargs = append(goiVarargs, %s)\n", name)
+						}
+						fmt.Fprintf(&methods, "\tfor _, goiVar := range %s { goiVarargs = append(goiVarargs, goiVar) }\n", rest)
+						call += ", goiVarargs...)"
+					} else {
+						for _, name := range fixed {
+							call += ", " + name
+						}
+						call += ")"
 					}
-					call += ")"
 				}
 				if f.Type.Result == nil {
 					fmt.Fprintf(&methods, "\tif _, err := %s; err != nil { panic(err) }\n", call)
@@ -497,27 +550,28 @@ func storeParts(stores []syntax.DataStore, shapes []syntax.DataShape, props []sy
 				pkg, key, f.Name, conv.expr(f.Type, "v"))
 			fmt.Fprintf(&flatFlush, "\tm[%q] = %s\n", key, conv.backExpr(f.Type, "store."+st.Name+"."+f.Name))
 		}
+		if local {
+			fields.WriteString("\tgoiCall func(string, []any) (any, error)\n")
+			fmt.Fprintf(&callbacks, "store.%s.goiCall = call\n", st.Name)
+		}
 		fmt.Fprintf(&storeFields, "\t%s %s\n", st.Name, typeName)
 		fmt.Fprintf(&storeTypes, "type %s struct {\n%s}\n\n", typeName, fields.String())
 		fmt.Fprintf(&storeTypes, "func (s *%s) goiSync() {\n%s}\n\n", typeName, sync.String())
 		storeTypes.WriteString(methods.String())
 		fmt.Fprintf(&syncAll, "\ts.%s.goiSync()\n", st.Name)
 	}
+	d := StorePartsData{}
 	if len(stores) > 0 || len(props) > 0 {
-		pre = "import " + pkg + " \"" + pkg + "\"\n\n"
+		d.Pre = "import " + pkg + " \"" + pkg + "\"\n\n"
 	}
-	var flush strings.Builder
-	flush.WriteString("func goiFlush() map[string]any {\n")
-	fmt.Fprintf(&flush, "m := make(map[string]any, %d)\n", dataFields)
-	flush.WriteString(flatFlush.String())
-	flush.WriteString("return m\n}\n\n")
-	decl = types.String() + conv.funcsString() + conv.backFuncsString() + propDecl.String() +
+	d.Decl = types.String() + conv.funcsString() + conv.backFuncsString() + propType.String() +
 		storeTypes.String() +
 		"type goiStore struct {\n" + storeFields.String() + "}\n\n" +
-		"var store goiStore\n\n" +
-		flush.String() +
 		"func (s *goiStore) goiSync() {\n" + syncAll.String() + "}\n\n"
-	return pre, decl
+	d.PropSet = propSet.String()
+	d.Flush = fmt.Sprintf("m := make(map[string]any, %d)\n", dataFields) + flatFlush.String() + "return m\n"
+	d.Callbacks = callbacks.String()
+	return d
 }
 
 // convGen writes Go functions that turn the untyped rows the store callback

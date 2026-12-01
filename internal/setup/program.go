@@ -17,22 +17,21 @@ import (
 	"github.com/traefik/yaegi/interp"
 )
 
-// program is one setup file compiled once into its own interpreter. Every
+// program is one setup file compiled once into the shared machine. Every
 // fragment instance is a pair of closures over local variables, not another
-// interpreter.
+// interpreter. The generated package has no variables: Yaegi keeps package
+// globals in one frame per interpreter, so props and store stay in the
+// factory's locals.
 type program struct {
-	m          *machine
-	i          *interp.Interpreter
-	registered map[string]bool
-	st         syntax.Setup
-	code       string
-	src        string
-	pkg        string
-	storePkg   string
-	imports    []gosetup.Import
-	funcs      map[string]bool
-	values     map[string]bool
-	hasStore   bool
+	m        *machine
+	st       syntax.Setup
+	code     string
+	src      string
+	pkg      string
+	storePkg string
+	imports  []gosetup.Import
+	funcs    map[string]bool
+	values   map[string]bool
 	// writesStore is set when the body assigns a bridge field, so only those
 	// files pay to compare and publish the values after a call.
 	writesStore bool
@@ -40,9 +39,6 @@ type program struct {
 	newFn      reflect.Value
 	compiled   bool
 	compileErr error
-	synced     uint64
-	flush      reflect.Value
-	last       map[string]any
 	// inline maps a source position to the factory index inside the generated
 	// setup program.
 	inline map[string]int
@@ -55,6 +51,7 @@ type programInstance struct {
 	mount     reflect.Value
 	unmount   reflect.Value
 	syncProps reflect.Value
+	syncStore reflect.Value
 	inline    reflect.Value
 }
 
@@ -66,17 +63,13 @@ func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.Data
 		return nil, err
 	}
 	p := &program{
-		m:          m,
-		i:          interp.New(interp.Options{}),
-		registered: map[string]bool{},
-		st:         st,
-		code:       body,
-		src:        src,
-		imports:    imports,
-		pkg:        fmt.Sprintf("goi%d", index),
-		storePkg:   storePkg,
-		hasStore:   len(storesVisible(stores, st.Src)) > 0,
-		synced:     ^uint64(0),
+		m:        m,
+		st:       st,
+		code:     body,
+		src:      src,
+		imports:  imports,
+		pkg:      fmt.Sprintf("goi%d", index),
+		storePkg: storePkg,
 	}
 	p.funcs, _ = functionNames(st.Code)
 	p.values, _ = valueNames(body)
@@ -90,8 +83,8 @@ func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.Data
 	return p, nil
 }
 
-// compile evaluates this file on first use. A design with a hundred fragments
-// only pays for the ones the page actually shows.
+// compile evaluates this file in the shared machine on first use. A design
+// with a hundred fragments only pays for the ones the page actually shows.
 func (p *program) compile() error {
 	if p == nil {
 		return nil
@@ -100,14 +93,17 @@ func (p *program) compile() error {
 		return p.compileErr
 	}
 	p.compiled = true
-	if err := useImports(p.i, p.imports, p.registered); err != nil {
+	if err := useImports(p.m.i, p.imports, p.m.registered); err != nil {
 		p.compileErr = evalError(p.st, err)
 		return p.compileErr
 	}
-	if err := p.i.Use(interp.Exports{
+	if err := p.m.i.Use(interp.Exports{
 		p.storePkg + "/" + p.storePkg: {
 			"Data":        reflect.ValueOf(p.storeData),
-			"Call":        reflect.ValueOf(p.storeCall),
+			"Call":        reflect.ValueOf(p.handlerCall),
+			"Set":         reflect.ValueOf(p.setStore),
+			"Version":     reflect.ValueOf(p.dataVersion),
+			"Equal":       reflect.ValueOf(func(a, b any) bool { return reflect.DeepEqual(a, b) }),
 			"AsString":    reflect.ValueOf(asString),
 			"AsBool":      reflect.ValueOf(asBool),
 			"AsInt":       reflect.ValueOf(asInt),
@@ -131,19 +127,16 @@ func (p *program) compile() error {
 		p.compileErr = err
 		return err
 	}
-	if _, err := p.i.Eval("package " + p.pkg + "\n" + p.src); err != nil {
+	if _, err := p.m.i.Eval("package " + p.pkg + "\n" + p.src); err != nil {
 		p.compileErr = evalError(p.st, err)
 		return p.compileErr
 	}
-	v, err := p.i.Eval(p.pkg + ".goiNewSetup")
+	v, err := p.m.i.Eval(p.pkg + ".goiNewSetup")
 	if err != nil || !v.IsValid() || v.Kind() != reflect.Func {
 		p.compileErr = fmt.Errorf("%s: setup made no instance factory", p.st.Src)
 		return p.compileErr
 	}
 	p.newFn = v
-	if fv, err := p.i.Eval(p.pkg + ".goiFlush"); err == nil && fv.IsValid() && fv.Kind() == reflect.Func {
-		p.flush = fv
-	}
 	return nil
 }
 
@@ -171,6 +164,7 @@ func (p *program) newInstance(get func() map[string]any) *programInstance {
 		mount:     state.FieldByName("Mount"),
 		unmount:   state.FieldByName("Unmount"),
 		syncProps: state.FieldByName("SyncProps"),
+		syncStore: state.FieldByName("SyncStore"),
 		inline:    state.FieldByName("Inline"),
 	}
 }
@@ -186,65 +180,30 @@ func (p *program) storeData(name string) (any, bool) {
 	return storeDataValue(v), true
 }
 
-func (p *program) storeCall(name string, args ...any) (any, error) {
+// handlerCall runs one store handler from interpreted setup code. The local
+// closure in the factory flushes and syncs the instance's store around it.
+func (p *program) handlerCall(name string, args ...any) (any, error) {
 	if p == nil || p.m.call == nil {
 		return nil, fmt.Errorf("setup store is not bound to a window yet")
 	}
-	// Publish a local bridge assignment before the handler can change data and
-	// make the next sync overwrite it.
-	p.flushLocal()
 	v, err := p.m.call(name, args)
-	_ = p.syncStore()
 	return storeDataValue(v), err
 }
 
-func (p *program) syncStore() error {
-	if p == nil || !p.hasStore || p.m.version == nil {
-		return nil
+// setStore publishes a value the setup store assigned back to the tree.
+func (p *program) setStore(name string, v any) {
+	if p != nil && p.m.set != nil {
+		p.m.set(name, v)
 	}
-	v := p.m.version()
-	if v == p.synced {
-		return nil
-	}
-	p.synced = v
-	if _, err := p.i.Eval(p.pkg + ".goiSyncStore()"); err != nil {
-		return fmt.Errorf("setup store: %w", err)
-	}
-	p.last = p.storeValues()
-	return nil
 }
 
-func (p *program) storeValues() map[string]any {
-	if p == nil || !p.flush.IsValid() {
-		return nil
+// dataVersion is the tree's store version, so the factory refreshes only when
+// a value changed.
+func (p *program) dataVersion() uint64 {
+	if p == nil || p.m.version == nil {
+		return 0
 	}
-	out := p.flush.Call(nil)
-	if len(out) != 1 || !out[0].IsValid() || !out[0].CanInterface() {
-		return nil
-	}
-	m, _ := out[0].Interface().(map[string]any)
-	return m
-}
-
-// flushLocal writes the bridge fields setup assigned back to the tree.
-func (p *program) flushLocal() {
-	if p == nil || p.m == nil || p.m.set == nil {
-		return
-	}
-	after := p.storeValues()
-	if after == nil {
-		return
-	}
-	if p.last == nil {
-		p.last = after
-		return
-	}
-	for name, v := range after {
-		if !reflect.DeepEqual(p.last[name], v) {
-			p.m.set(name, v)
-		}
-	}
-	p.last = after
+	return p.m.version()
 }
 
 // sync refreshes props and the bridge before one interpreted call.
@@ -252,7 +211,9 @@ func (p *programInstance) sync() {
 	if p != nil && p.syncProps.IsValid() && !p.syncProps.IsNil() {
 		p.syncProps.Call(nil)
 	}
-	_ = p.p.syncStore()
+	if p != nil && p.syncStore.IsValid() && !p.syncStore.IsNil() {
+		p.syncStore.Call(nil)
+	}
 }
 
 func (p *programInstance) Value(name string) (any, bool) {
@@ -304,9 +265,6 @@ func (p *programInstance) Call(name string, args []any) (result any, found bool,
 		return nil, false, nil
 	}
 	p.sync()
-	if p.p.writesStore {
-		defer p.p.flushLocal()
-	}
 	if args == nil {
 		args = []any{}
 	}
@@ -472,7 +430,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	}
 
 	vis := storesVisible(stores, st.Src)
-	pre, decl := gosetup.StoreParts(vis, shapes, st.Props, storePkg)
+	parts := gosetup.ProgramParts(vis, shapes, st.Props, storePkg)
 	var captureTypes []syntax.Type
 	for _, lit := range inlines {
 		for _, c := range lit.Captures {
@@ -482,8 +440,8 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	convDecl, convExprs := gosetup.ConvAll(shapes, captureTypes, storePkg)
 	var b strings.Builder
 	b.WriteString(gosetup.ImportBlock(imports))
-	if pre != "" {
-		b.WriteString(pre)
+	if parts.Pre != "" {
+		b.WriteString(parts.Pre)
 	} else if needsGoisetup {
 		b.WriteString("import " + storePkg + " \"" + storePkg + "\"\n\n")
 	}
@@ -506,24 +464,52 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString(text)
 		b.WriteString("\n")
 	}
-	b.WriteString(decl)
+	b.WriteString(parts.Decl)
 	b.WriteString(convDecl)
 	b.WriteString("\n")
 	if len(inlines) > 0 {
 		writeNodeProxies(&b, storePkg, ids, takenSet)
 	}
-	if len(vis) > 0 {
-		b.WriteString("func goiSyncStore() { (&store).goiSync() }\n\n")
-	}
 	b.WriteString("type goiSetup struct {\nValue func(string) any\nCall func(string, []any) (any, error)\n")
 	if len(inlines) > 0 {
 		b.WriteString("Inline func(int, []any) (any, error)\n")
 	}
-	b.WriteString("Mount func()\nUnmount func()\nSyncProps func()\nFlush func() map[string]any\n}\n\n")
+	b.WriteString("Mount func()\nUnmount func()\nSyncProps func()\nSyncStore func()\n}\n\n")
 	b.WriteString("func goiNewSetup(goiGet func() map[string]any) *goiSetup {\n")
+	if len(st.Props) > 0 {
+		b.WriteString("props := goiProps{}\n")
+		b.WriteString("setProps := func(m map[string]any) {\n")
+		b.WriteString(parts.PropSet)
+		b.WriteString("}\n")
+	}
 	b.WriteString("syncProps := func() {}\n")
 	if len(st.Props) > 0 {
-		b.WriteString("syncProps = func() { goiSetProps(goiGet()) }\n")
+		b.WriteString("syncProps = func() { setProps(goiGet()) }\n")
+	}
+	if len(vis) > 0 {
+		b.WriteString("store := goiStore{}\n")
+		b.WriteString("flush := func() map[string]any {\n")
+		b.WriteString(parts.Flush)
+		b.WriteString("}\n")
+		b.WriteString("var synced uint64 = ^uint64(0)\n")
+		b.WriteString("syncStore := func() {\n")
+		b.WriteString("v := " + storePkg + ".Version()\n")
+		b.WriteString("if v != synced { synced = v; (&store).goiSync() }\n")
+		b.WriteString("}\n")
+		b.WriteString("flushLocal := func() {\n")
+		b.WriteString("m := flush()\n")
+		b.WriteString("for k, v := range m { " + storePkg + ".Set(k, v) }\n")
+		b.WriteString("}\n")
+		b.WriteString("call := func(name string, args []any) (any, error) {\n")
+		b.WriteString("flushLocal()\n")
+		b.WriteString("v, err := " + storePkg + ".Call(name, args...)\n")
+		b.WriteString("syncStore()\n")
+		b.WriteString("return v, err\n")
+		b.WriteString("}\n")
+		b.WriteString(parts.Callbacks)
+	} else {
+		b.WriteString("syncStore := func() {}\n")
+		b.WriteString("flush := func() map[string]any { return nil }\n")
 	}
 	b.WriteString("syncProps()\n")
 	if len(inlines) > 0 {
@@ -580,7 +566,11 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	}
 	b.WriteString("}\nreturn nil\n}\n")
 
-	b.WriteString("call := func(goiName string, goiArgs []any) (any, error) {\nswitch goiName {\n")
+	// A setup function call runs with the instance's store, so a handler it
+	// calls sees the local store callbacks. `call` is the store handler
+	// closure when the file has stores; reuse a distinct name for the setup
+	// dispatch.
+	b.WriteString("rawCall := func(goiName string, goiArgs []any) (any, error) {\nswitch goiName {\n")
 	for _, fn := range funcs {
 		call, err := callCase(fn, storePkg)
 		if err != nil {
@@ -589,7 +579,12 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString(call)
 	}
 	b.WriteString("}\nreturn nil, nil\n}\n")
-	fields := "Value: value, Call: call, "
+	b.WriteString("setupCall := rawCall\n")
+	if len(vis) > 0 {
+		b.WriteString("setupCall = func(goiName string, goiArgs []any) (any, error) {\n")
+		b.WriteString("v, err := rawCall(goiName, goiArgs)\nflushLocal()\nreturn v, err\n}\n")
+	}
+	fields := "Value: value, Call: setupCall, "
 	if len(inlines) > 0 {
 		b.WriteString("inline := func(goiIndex int, goiCap []any) (any, error) {\n_ = goiCap\nswitch goiIndex {\n")
 		capIndex := 0
@@ -600,12 +595,20 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 				capIndex++
 			}
 			sig := gosetup.FuncSignature(lit.Params, lit.Result, shapes)
-			fmt.Fprintf(&b, "return %s {\n%s\n}, nil\n", sig, lit.Body)
+			body := lit.Body
+			if len(vis) > 0 {
+				body = "defer flushLocal()\n" + body
+			}
+			fmt.Fprintf(&b, "return %s {\n%s\n}, nil\n", sig, body)
 		}
 		b.WriteString("}\nreturn nil, nil\n}\n")
 		fields += "Inline: inline, "
 	}
-	b.WriteString("return &goiSetup{" + fields + "Mount: goiMount, Unmount: goiUnmount, SyncProps: syncProps, Flush: goiFlush}\n}\n")
+	if len(vis) > 0 {
+		b.WriteString("if goiMount != nil { raw := goiMount; goiMount = func() { raw(); flushLocal() } }\n")
+		b.WriteString("if goiUnmount != nil { raw := goiUnmount; goiUnmount = func() { raw(); flushLocal() } }\n")
+	}
+	b.WriteString("return &goiSetup{" + fields + "Mount: goiMount, Unmount: goiUnmount, SyncProps: syncProps, SyncStore: syncStore}\n}\n")
 
 	out, err := format.Source([]byte(b.String()))
 	if err != nil {

@@ -90,10 +90,13 @@ Tests that enforce the above: `TestEveryComponentValidates`,
   (`app.dark ? "light_mode" : "dark_mode"`). Behaviour belongs in Go. The one
   exception is a file's optional `setup { … }` block: Go declarations
   interpreted by Yaegi, scoped to that file and to each fragment instance, and
-  meant for value helpers and small local actions, not app logic. Each file
-  has its own interpreter and Yaegi package (`goi0`, `goi1`), and is compiled
-  on first use; each fragment instance only carries its variables. Unsupported
-  bodies fall back to a per-instance interpreter with copy-on-write state.
+  meant for value helpers and small local actions, not app logic. All files
+  share one interpreter and get a Yaegi package each (`goi0`, `goi1`); a file
+  is compiled on first use and each fragment instance only carries its
+  variables. Generated programs keep `props` and `store` in the factory
+  instead of package globals, because Yaegi shares those by slot across files.
+  Unsupported bodies fall back to a per-instance interpreter with copy-on-write
+  state.
   Register only the stdlib packages a file imports:
   `i.Use(stdlib.Symbols)` costs ~1.3 MB per interpreter and fmt recompiles its
   generic sources on every Use. Setup code can read store data and call store

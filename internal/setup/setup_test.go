@@ -196,7 +196,7 @@ Window {}`)
 	}
 }
 
-func TestProgramsUseSeparateInterpretersAcrossFiles(t *testing.T) {
+func TestProgramsShareOneInterpreterAcrossFiles(t *testing.T) {
 	f := parse(t, `setup {
 	import "strings"
 
@@ -227,8 +227,8 @@ Window {}`), "Other.goi")
 	if gp == nil {
 		t.Fatal("the second setup did not compile to a program")
 	}
-	if fp.i == gp.i {
-		t.Fatal("files share one interpreter")
+	if fp.m != gp.m {
+		t.Fatal("files got separate machines")
 	}
 	for i := 0; i < 2; i++ {
 		src := []string{f.Src, g.Src}[i]
@@ -592,10 +592,10 @@ Window {}`)
 	}
 }
 
-// TestSetupPerFileInterpreterAndImports covers isolation: every file has its
-// own interpreter, a file compiles on first use, and only the packages that
-// file imports are registered there.
-func TestSetupPerFileInterpreterAndImports(t *testing.T) {
+// TestSetupSharedMachineAndImports covers the memory work: one interpreter is
+// shared by every file, a file compiles on first use, and only the packages a
+// file imports are registered.
+func TestSetupSharedMachineAndImports(t *testing.T) {
 	setups := []syntax.Setup{
 		{Src: "A.goi", Code: `func label() string { return fmt.Sprintf("%d", 1) }`},
 		{Src: "B.goi", Code: `import "strings"
@@ -613,8 +613,8 @@ func inc() { count++ }`},
 	if a == nil || b == nil || c == nil {
 		t.Fatal("a setup did not compile to a program")
 	}
-	if a.i == b.i || b.i == c.i || a.i == c.i {
-		t.Fatal("files share one interpreter")
+	if a.m != b.m || b.m != c.m {
+		t.Fatal("files did not share one machine")
 	}
 	if a.compiled || b.compiled || c.compiled {
 		t.Fatal("a file compiled before first use")
@@ -626,19 +626,42 @@ func inc() { count++ }`},
 	if !a.compiled || b.compiled || c.compiled {
 		t.Fatal("first use compiled the wrong files")
 	}
-	if !a.registered["fmt/fmt"] {
+	if !a.m.registered["fmt/fmt"] {
 		t.Fatal("fmt was not registered for the file that uses it")
 	}
-	before := len(a.registered)
+	before := len(a.m.registered)
 	sc := r.For("C.goi", "x")
 	if _, _, err := sc.Call("inc", nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.registered) != before {
-		t.Fatal("another file's compile changed this interpreter")
+	if len(a.m.registered) != before {
+		t.Fatal("a file with no imports registered another package")
 	}
 	clean := r.For("B.goi", "")
 	if v, _, err := clean.Call("clean", []any{"  x "}); err != nil || v != "x" {
 		t.Fatalf("clean = %v, %v", v, err)
+	}
+}
+
+// TestProgramHasNoPackageGlobals keeps the shared interpreter safe: Yaegi
+// stores package globals by slot, so a generated file must keep props and
+// store inside the factory instead.
+func TestProgramHasNoPackageGlobals(t *testing.T) {
+	f := parse(t, `store Test { value string onOpen func(id string) }
+props { title string }
+setup { func label() string { return props.title } }
+Window {}`)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := r.programs[f.Src]
+	if p == nil {
+		t.Fatal("the setup did not compile to a program")
+	}
+	for _, line := range strings.Split(p.src, "\n") {
+		if strings.HasPrefix(line, "var ") {
+			t.Errorf("generated package declares a global: %s", line)
+		}
 	}
 }
