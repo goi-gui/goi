@@ -24,6 +24,15 @@ type loopRow struct {
 	// value is the item the row was built for, kept so an OnEach hook can be
 	// replayed over a row a keyed fill reused.
 	value any
+	// fullLen is how many nodes the row built before a continue or break
+	// trimmed it, so a refresh can tell whether it needs a rebuild.
+	fullLen int
+	// revivable is true while every node of a leaving row is still there and
+	// no nested loop was pruned, so re-adding its key can bring it back.
+	revivable bool
+	// hasNested marks a row that contains its own loop; its inner blocks are
+	// pruned when the row leaves, so it cannot be revived in place.
+	hasNested bool
 	// idxSc and valSc are the loop-variable scopes the row was built with.
 	// A keyed fill updates their values in place, so the expressions in the
 	// reused nodes read the new item without being rebuilt.
@@ -97,10 +106,6 @@ type eachBlock struct {
 	// leaving holds the rows that are still playing their out effect after the
 	// data stopped naming them.
 	leaving []*leavingRow
-	// controls marks a loop whose body uses break or continue; identity reuse
-	// is off there, because the set of built members can change without the
-	// data changing.
-	controls bool
 	// keyable is true when the body writes a key, so an empty list still knows
 	// that its rows can leave with an effect instead of vanishing.
 	keyable bool
@@ -343,6 +348,7 @@ func (t *Tree) buildFor(blk *syntax.Block, parent *NodeBase, hooks *Hooks) error
 	var owner *loopRow
 	if t.loop != nil {
 		owner = t.loop.row
+		owner.hasNested = true
 	}
 	eb := &eachBlock{
 		key:    blk.LoopKey(),
@@ -363,7 +369,6 @@ func (t *Tree) buildFor(blk *syntax.Block, parent *NodeBase, hooks *Hooks) error
 	if len(blk.Branches) > 0 {
 		eb.arm = blk.Branches[0].Members
 		eb.keyable = armKeyable(eb.arm)
-		eb.controls = armHasControl(eb.arm)
 	}
 	if ref, ok := blk.Range.(*syntax.Ref); ok && ref.ID == "store" && len(ref.Path) > 0 {
 		eb.listName = ref.Prop + "." + strings.Join(ref.Path, ".")
@@ -399,19 +404,18 @@ func (t *Tree) fillEach(eb *eachBlock) {
 	if eb.dead || !t.live(eb.parent) {
 		return // its row is gone; prune marked the registration
 	}
-	// A new fill starts from a clean list: a row still playing its out cannot
-	// share a slot with the new order.
-	t.dropLeaving(eb)
-
 	pairs, ok := t.rangePairs(eb)
 	if !ok || len(pairs) == 0 {
 		old := eb.rows
 		eb.rows, eb.nodes = nil, nil
 		if eb.initialized && eb.keyable {
 			for i, row := range old {
-				t.leaveRow(eb, row, i)
+				if t.leaveRow(eb, row, i) {
+					eb.leaving = append(eb.leaving, &leavingRow{row: row, index: i})
+				}
 			}
 		} else {
+			t.dropLeaving(eb)
 			for _, row := range old {
 				t.removeRow(row)
 			}
@@ -423,7 +427,7 @@ func (t *Tree) fillEach(eb *eachBlock) {
 	}
 
 	iters := make([]eachIter, len(pairs))
-	keyed := eb.keyable && !eb.controls
+	keyed := eb.keyable
 	for i, p := range pairs {
 		sc := eb.scope
 		var idxSc, valSc *scope
@@ -465,6 +469,7 @@ type eachIter struct {
 // rebuildEach is the index path: every row is new, which is what a loop with no
 // key, a missing key, or break/continue does.
 func (t *Tree) rebuildEach(eb *eachBlock, iters []eachIter) {
+	t.dropLeaving(eb)
 	for _, row := range eb.rows {
 		row.dead = true
 	}
@@ -493,6 +498,7 @@ func (t *Tree) rebuildEach(eb *eachBlock, iters []eachIter) {
 // place, builds only the new keys, and lets a dropped row paint its out before
 // it goes.
 func (t *Tree) reuseEach(eb *eachBlock, iters []eachIter) {
+	t.pruneLeaving(eb)
 	old := eb.rows
 	byKey := make(map[string]*loopRow, len(old))
 	for i, row := range old {
@@ -504,43 +510,77 @@ func (t *Tree) reuseEach(eb *eachBlock, iters []eachIter) {
 			byKey[row.key] = row
 		}
 	}
+	leavingByKey := make(map[string]*leavingRow, len(eb.leaving))
+	for _, lr := range eb.leaving {
+		if lr.row.revivable && t.rowNodesLive(lr.row) {
+			if _, exists := leavingByKey[lr.row.key]; !exists {
+				leavingByKey[lr.row.key] = lr
+			}
+		}
+	}
 	used := make(map[*loopRow]bool, len(old))
+	revived := make(map[*leavingRow]bool, len(eb.leaving))
 	seen := make(map[string]bool, len(iters))
 	active := make([]*loopRow, 0, len(iters))
 	order := make([]*NodeBase, 0, len(iters))
+	stopped := false
 	for _, it := range iters {
+		if stopped {
+			continue
+		}
 		if seen[it.key] {
 			t.warnf("for: duplicate key %q; the first row wins", it.key)
 		}
 		seen[it.key] = true
+
 		if row, ok := byKey[it.key]; ok && !used[row] {
 			used[row] = true
 			row.dead = false
-			// The expressions in the kept nodes point at these scopes, so
-			// changing the value in place is what makes them read the new row.
-			if row.idxSc != nil {
-				row.idxSc.value = it.pair.key
+			t.updateRowScope(row, it)
+			stop, ok := t.refreshControls(row)
+			if !ok {
+				// The row's controls now keep fewer nodes than it has, or would
+				// need nodes a continue removed: build it again. It stays used so
+				// a later duplicate key does not resurrect the old nodes.
+				row.dead = true
+				t.removeRow(row)
+			} else {
+				active = append(active, row)
+				order = append(order, row.nodes...)
+				t.refillNested(row)
+				stopped = stop
+				continue
 			}
-			row.value = it.pair.value
-			if row.valSc != nil {
-				row.valSc.value = it.pair.value
-			}
-			active = append(active, row)
-			order = append(order, row.nodes...)
-			t.refillNested(row)
-			continue
 		}
+
+		if lr, ok := leavingByKey[it.key]; ok && !revived[lr] {
+			row := lr.row
+			if t.reviveRow(row, it) {
+				revived[lr] = true
+				active = append(active, row)
+				order = append(order, row.nodes...)
+				continue
+			}
+		}
+
 		row := t.buildRow(eb, it)
-		if eb.initialized {
+		stop := t.applyLoopControls(row)
+		if eb.initialized && t.syncDone {
 			for _, n := range row.nodes {
 				n.startEnterOnBuild()
 			}
 		}
 		active = append(active, row)
 		order = append(order, row.nodes...)
+		stopped = stop
 	}
 
-	leaving := make([]*leavingRow, 0)
+	leaving := make([]*leavingRow, 0, len(eb.leaving)+len(old))
+	for _, lr := range eb.leaving {
+		if !revived[lr] {
+			leaving = append(leaving, lr)
+		}
+	}
 	for i, row := range old {
 		if used[row] {
 			continue
@@ -556,10 +596,11 @@ func (t *Tree) reuseEach(eb *eachBlock, iters []eachIter) {
 	for _, row := range active {
 		eb.nodes = append(eb.nodes, row.nodes...)
 	}
-	eb.leaving = append(eb.leaving, leaving...)
+	eb.leaving = leaving
 
-	// A leaving row keeps its old slot so a delete does not move the row that
-	// is still fading out; the surviving rows already sit in their new order.
+	// A leaving row keeps the slot it had when it left, so a delete does not
+	// move the row that is still fading out; the surviving rows sit in their
+	// new order around it.
 	seq := order
 	for _, lr := range leaving {
 		seq = insertNodes(seq, lr.index, lr.row.nodes)
@@ -567,6 +608,103 @@ func (t *Tree) reuseEach(eb *eachBlock, iters []eachIter) {
 	t.placeRows(eb, seq, old, active, leaving)
 	t.prune()
 	eb.parent.mark(DirtyLayout)
+}
+
+// updateRowScope points a reused row's loop variables at the item the new fill
+// gives it. The expressions inside the row hold these scope objects, so the
+// values change without rebuilding a node.
+func (t *Tree) updateRowScope(row *loopRow, it eachIter) {
+	if row.idxSc != nil {
+		row.idxSc.value = it.pair.key
+	}
+	row.value = it.pair.value
+	if row.valSc != nil {
+		row.valSc.value = it.pair.value
+	}
+}
+
+// rowNodesLive reports whether every node of a leaving row is still attached.
+func (t *Tree) rowNodesLive(row *loopRow) bool {
+	if len(row.nodes) == 0 {
+		return false
+	}
+	for _, n := range row.nodes {
+		if !t.live(n) {
+			return false
+		}
+	}
+	return true
+}
+
+// reviveRow brings a leaving row back when its key is named again. The out
+// effect reverses from the values on screen because the visibility pass sees
+// the node shown again.
+func (t *Tree) reviveRow(row *loopRow, it eachIter) bool {
+	if !row.revivable || !t.rowNodesLive(row) {
+		return false
+	}
+	row.revivable = false
+	row.dead = false
+	t.updateRowScope(row, it)
+	for _, n := range row.nodes {
+		n.removeAfterExit = false
+		n.SetVisible(true)
+	}
+	return true
+}
+
+// refreshControls re-evaluates a reused row's continue/break with its new item.
+// It reports the stop flag and whether the existing nodes can still express the
+// result; when they cannot, the caller rebuilds the row.
+func (t *Tree) refreshControls(row *loopRow) (stop, ok bool) {
+	if len(row.controls) == 0 {
+		return false, len(row.nodes) >= row.fullLen
+	}
+	done := make(map[*condBranch]bool, len(row.controls))
+	for _, c := range row.controls {
+		if c.arm != nil && !t.branchOK(c.arm, done) {
+			continue
+		}
+		keep := min(c.after, row.fullLen)
+		if keep > len(row.nodes) {
+			return false, false
+		}
+		if keep < len(row.nodes) {
+			for _, n := range row.nodes[keep:] {
+				if t.live(n) {
+					t.Remove(n.Node())
+				}
+			}
+			row.nodes = row.nodes[:keep]
+		}
+		return c.brk, true
+	}
+	if len(row.nodes) < row.fullLen {
+		return false, false
+	}
+	return false, true
+}
+
+// pruneLeaving forgets rows whose out finished and its nodes left the tree.
+func (t *Tree) pruneLeaving(eb *eachBlock) {
+	kept := eb.leaving[:0]
+	for _, lr := range eb.leaving {
+		if t.anyNodeLive(lr.row) {
+			kept = append(kept, lr)
+		}
+	}
+	eb.leaving = kept
+}
+
+// anyNodeLive reports whether any node of a row is still attached, which keeps
+// a partly removed row in the leaving list until its last effect ends.
+func (t *Tree) anyNodeLive(row *loopRow) bool {
+	for _, n := range row.nodes {
+		if t.live(n) {
+			return true
+		}
+	}
+	return false
 }
 
 // buildRow builds one iteration and runs the app's row hooks for it. A reused
@@ -583,6 +721,7 @@ func (t *Tree) buildRow(eb *eachBlock, it eachIter) *loopRow {
 		t.setErr(err)
 	}
 	row.nodes = nodes
+	row.fullLen = len(nodes)
 	if len(row.nodes) > 0 && !t.suppressHooks {
 		for _, fn := range t.eachHooks[eb.listName] {
 			fn(row.nodes[0].node, it.pair.value)
@@ -616,6 +755,7 @@ func (t *Tree) removeRow(row *loopRow) {
 func (t *Tree) leaveRow(eb *eachBlock, row *loopRow, index int) bool {
 	kept := row.nodes[:0]
 	animating := false
+	missing := false
 	for _, n := range row.nodes {
 		if n.Visible() && n.hasExit() {
 			n.removeAfterExit = true
@@ -624,11 +764,13 @@ func (t *Tree) leaveRow(eb *eachBlock, row *loopRow, index int) bool {
 			animating = true
 			continue
 		}
+		missing = true
 		if t.live(n) {
 			t.Remove(n.Node())
 		}
 	}
 	row.nodes = kept
+	row.revivable = animating && !missing && !row.hasNested && len(row.controls) == 0 && t.rowNodesLive(row)
 	return animating
 }
 
@@ -770,28 +912,6 @@ func armKeyable(members []syntax.Member) bool {
 	for _, m := range members {
 		if el, ok := m.(*syntax.Element); ok && el.Prop("key") != nil {
 			return true
-		}
-	}
-	return false
-}
-
-// armHasControl reports whether a loop body uses continue or break, in which
-// case the set of built members can change without the data changing, and
-// identity reuse stays off.
-func armHasControl(members []syntax.Member) bool {
-	for _, m := range members {
-		blk, ok := m.(*syntax.Block)
-		if !ok {
-			continue
-		}
-		switch blk.Kind {
-		case syntax.BlockContinue, syntax.BlockBreak:
-			return true
-		}
-		for _, br := range blk.Branches {
-			if armHasControl(br.Members) {
-				return true
-			}
 		}
 	}
 	return false

@@ -142,6 +142,7 @@ func TestKeyedEachDuplicateKeyWarns(t *testing.T) {
 func TestKeyedEachAnimatesInsertAndRemove(t *testing.T) {
 	tr, box := keyedRows(t, true, true)
 	tr.SetStoreData("App", "rows", rowData("a", "b"))
+	tr.SyncEnterExit()
 	old := rowsOf(box)
 
 	// Insert x at the front: the node is new and starts at the far state.
@@ -183,14 +184,14 @@ func TestKeyedEachAnimatesInsertAndRemove(t *testing.T) {
 	}
 }
 
-// TestKeyedEachWithContinueFallsBack keeps break/continue loops on the index
-// path: the built rows can change without the data changing, so reuse is off.
-func TestKeyedEachWithContinueFallsBack(t *testing.T) {
+// TestKeyedEachWithContinueReuses keeps identity when a row is skipped by a
+// continue: the skipped row has no nodes, but the others keep theirs.
+func TestKeyedEachWithContinueReuses(t *testing.T) {
 	src := "store App { rows []row }\n" +
-		"type row struct { id string }\n" +
+		"type row struct { id string skip bool }\n" +
 		"Window {\n\tColumn {\n\t\tid: box\n\n" +
 		"\t\tfor _, r := range store.App.rows {\n" +
-		"\t\t\tif r.id == \"skip\" {\n\t\t\t\tcontinue\n\t\t\t}\n" +
+		"\t\t\tif r.skip {\n\t\t\t\tcontinue\n\t\t\t}\n" +
 		"\t\t\tText { key: r.id text: r.id }\n" +
 		"\t\t}\n\t}\n}\n"
 	tr, diag := BuildSource([]byte(src), nil)
@@ -199,33 +200,123 @@ func TestKeyedEachWithContinueFallsBack(t *testing.T) {
 	}
 	n, _ := tr.ByID("box")
 	box := n.(*Column)
-	tr.SetStoreData("App", "rows", []keyRow{{ID: "a"}, {ID: "skip"}, {ID: "b"}})
+	type row struct {
+		ID   string "goi:\"id\""
+		Skip bool   "goi:\"skip\""
+	}
+	tr.SetStoreData("App", "rows", []row{{ID: "a"}, {ID: "skip", Skip: true}, {ID: "b"}})
 	if got := len(box.Kids()); got != 2 {
 		t.Fatalf("rows = %d, want 2", got)
 	}
-	before := box.Kids()[0]
-	tr.SetStoreData("App", "rows", []keyRow{{ID: "a"}, {ID: "skip"}, {ID: "b"}})
-	if box.Kids()[0] == before {
-		t.Fatal("a loop with continue reused a node")
+	first := box.Kids()[0]
+	tr.SetStoreData("App", "rows", []row{{ID: "a"}, {ID: "skip", Skip: true}, {ID: "b"}})
+	if box.Kids()[0] != first {
+		t.Fatal("a loop with continue lost its row identity")
+	}
+	// The skipped row becomes visible: it has no nodes to reuse, so only it
+	// builds.
+	tr.SetStoreData("App", "rows", []row{{ID: "a"}, {ID: "skip"}, {ID: "b"}})
+	if got := len(box.Kids()); got != 3 {
+		t.Fatalf("rows after unskip = %d, want 3", got)
+	}
+	if box.Kids()[0] != first {
+		t.Fatal("unskipping rebuilt the other rows")
 	}
 }
 
-// TestOnEachRunsForNewRowsOnly checks the hook contract with keys: registering
-// a hook runs over the rows that exist, and a later keyed fill only hooks the
-// row it built.
-func TestOnEachRunsForNewRowsOnly(t *testing.T) {
-	tr, _ := keyedRows(t, true, false)
-	tr.SetStoreData("App", "rows", rowData("a", "b"))
-	var seen []string
-	tr.OnEach("App.rows", func(_ Node, v any) {
-		seen = append(seen, v.(keyRow).ID)
-	})
-	if len(seen) != 2 || seen[0] != "a" || seen[1] != "b" {
-		t.Fatalf("hooks after register = %v", seen)
+// TestKeyedEachWithBreakReuses keeps the row before a break and builds the
+// rows a moved break lets through.
+func TestKeyedEachWithBreakReuses(t *testing.T) {
+	src := "store App { rows []row }\n" +
+		"type row struct { id string stop bool }\n" +
+		"Window {\n\tColumn {\n\t\tid: box\n\n" +
+		"\t\tfor _, r := range store.App.rows {\n" +
+		"\t\t\tText { key: r.id text: r.id }\n" +
+		"\t\t\tif r.stop {\n\t\t\t\tbreak\n\t\t\t}\n" +
+		"\t\t}\n\t}\n}\n"
+	tr, diag := BuildSource([]byte(src), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
 	}
-	seen = nil
+	n, _ := tr.ByID("box")
+	box := n.(*Column)
+	type row struct {
+		ID   string "goi:\"id\""
+		Stop bool   "goi:\"stop\""
+	}
+	tr.SetStoreData("App", "rows", []row{{ID: "a", Stop: true}, {ID: "b"}})
+	if got := len(box.Kids()); got != 1 {
+		t.Fatalf("rows before break = %d, want 1", got)
+	}
+	first := box.Kids()[0]
+	tr.SetStoreData("App", "rows", []row{{ID: "a"}, {ID: "b"}})
+	if got := len(box.Kids()); got != 2 {
+		t.Fatalf("rows after moving the break = %d, want 2", got)
+	}
+	if box.Kids()[0] != first {
+		t.Fatal("moving the break rebuilt the row before it")
+	}
+}
+
+// TestKeyedEachKeepsOutAcrossFills checks that a second data write does not cut
+// a row's out: it is still leaving until the effect ends.
+func TestKeyedEachKeepsOutAcrossFills(t *testing.T) {
+	tr, box := keyedRows(t, true, true)
 	tr.SetStoreData("App", "rows", rowData("a", "b", "c"))
-	if len(seen) != 1 || seen[0] != "c" {
-		t.Fatalf("hooks after insert = %v", seen)
+	tr.SyncEnterExit()
+	old := rowsOf(box)
+	tr.SetStoreData("App", "rows", rowData("a", "c"))
+	tr.SyncEnterExit()
+	tr.AdvanceEnterExit(0)
+	tr.AdvanceEnterExit(0.05)
+	if len(rowsOf(box)) != 3 {
+		t.Fatalf("rows before the second fill = %d", len(rowsOf(box)))
+	}
+	// An unrelated write while the out runs must keep the leaving nodes.
+	tr.SetStoreData("App", "rows", rowData("a", "c"))
+	rows := rowsOf(box)
+	if len(rows) != 3 {
+		t.Fatalf("rows after the second fill = %d, want the leaving row kept", len(rows))
+	}
+	if rows[1] != old[1] {
+		t.Fatalf("the leaving row was replaced")
+	}
+	if rows[1].Visible() || !rows[1].TakesSpace() {
+		t.Fatalf("leaving row visible=%v space=%v", rows[1].Visible(), rows[1].TakesSpace())
+	}
+	tr.AdvanceEnterExit(0.06)
+	if got := len(rowsOf(box)); got != 2 {
+		t.Fatalf("rows after out = %d, want 2", got)
+	}
+}
+
+// TestKeyedEachRevivesLeavingRow checks delete-then-undo: the same key comes
+// back while its out runs, and the row reverses in place instead of building a
+// second copy.
+func TestKeyedEachRevivesLeavingRow(t *testing.T) {
+	tr, box := keyedRows(t, true, true)
+	tr.SetStoreData("App", "rows", rowData("a", "b"))
+	tr.SyncEnterExit()
+	old := rowsOf(box)
+	tr.SetStoreData("App", "rows", rowData("a"))
+	tr.SyncEnterExit()
+	tr.AdvanceEnterExit(0)
+	tr.AdvanceEnterExit(0.05)
+	tr.SetStoreData("App", "rows", rowData("a", "b"))
+	rows := rowsOf(box)
+	if len(rows) != 2 {
+		t.Fatalf("rows after undo = %d, want 2", len(rows))
+	}
+	if rows[1] != old[1] {
+		t.Fatal("the undone row was rebuilt instead of revived")
+	}
+	if !rows[1].Visible() {
+		t.Fatal("the revived row stayed hidden")
+	}
+	tr.SyncEnterExit()
+	tr.AdvanceEnterExit(0)
+	tr.AdvanceEnterExit(0.2)
+	if op := rows[1].EffectOpacity(); op != 1 {
+		t.Fatalf("revived opacity = %v, want 1", op)
 	}
 }

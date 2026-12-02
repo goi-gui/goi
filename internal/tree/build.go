@@ -41,6 +41,10 @@ type Tree struct {
 	// suppressHooks keeps buildRow quiet while OnEach replays a hook over the
 	// rows that already exist, so one registration does not run it twice.
 	suppressHooks bool
+	// syncDone marks that the effect pass has run at least once. A data fill
+	// before the first frame is the startup state, not an insertion, so it
+	// must not play an in effect.
+	syncDone bool
 	// viewW and viewH are the last viewport in logical pixels, so an expression
 	// can read window.width and window.height. modifierW is the width the last
 	// breakpoint pass used; layout may measure at another width in a test, so

@@ -3400,7 +3400,8 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   `key` on a direct child of the loop body names the row: matching keys keep
   their nodes, update the loop scopes in place and move to the new order. All
   rows must have a key or the fill falls back to position; duplicate keys keep
-  the first row and log a warning; loops with `break`/`continue` stay on the
-  position path because their built members can change without the data. The
+  the first row and log a warning. A reused row re-evaluates its own
+  `break`/`continue`: it is rebuilt only when the control now keeps more nodes
+  than it has, and a moved break drops or builds the rows after it. The
   name `key` was already TableColumn's data-field name, which is now
   `columnKey`, so the common property has one meaning.

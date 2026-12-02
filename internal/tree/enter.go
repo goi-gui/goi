@@ -206,6 +206,7 @@ func (b *NodeBase) resetPaint() {
 // SyncEnterExit watches the visibility cells and starts an effect when one
 // changes. It runs before layout, so an outgoing node can keep its space.
 func (t *Tree) SyncEnterExit() bool {
+	t.syncDone = true
 	changed := false
 	for _, b := range t.enterExitNodes {
 		vis := b.visible.Get()
