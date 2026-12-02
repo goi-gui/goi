@@ -47,10 +47,13 @@ func TestInlineBodyTypeChecksAndCompletes(t *testing.T) {
 		}
 		return out
 	}
-	for _, needle := range []string{"label: lang.", "selectLang(lang."} {
-		got := items(at(t, src, needle, len(needle)))
+	for _, tc := range []struct {
+		needle string
+		delta  int
+	}{{"lang.Title", len("lang.")}, {"selectLang(lang.", len("selectLang(lang.")}} {
+		got := items(at(t, src, tc.needle, tc.delta))
 		if !got["Title"] || !got["Code"] {
-			t.Fatalf("%s offered %v", needle, got)
+			t.Fatalf("%s offered %v", tc.needle, got)
 		}
 	}
 	store := items(at(t, src, "store.Lang.", len("store.Lang.")))
