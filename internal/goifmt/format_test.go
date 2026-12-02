@@ -717,3 +717,14 @@ func TestInlineFunctionBodyIsFormatted(t *testing.T) {
 		t.Fatalf("not idempotent:\n%s", again)
 	}
 }
+
+// TestNestedMultilineSourceStaysQuoted keeps text that contains the multiline
+// delimiter on one quoted line: rewriting it as a block would close it early
+// and leave the file unparseable.
+func TestNestedMultilineSourceStaysQuoted(t *testing.T) {
+	src := "Window {\n\tCode {\n\t\ttext: \"a\\n b \\\"! c\"\n\t}\n}\n"
+	got := string(Source([]byte(src)))
+	if _, diag := syntax.Parse([]byte(got)); !diag.Empty() {
+		t.Fatalf("formatted source does not parse: %v\n%s", diag, got)
+	}
+}

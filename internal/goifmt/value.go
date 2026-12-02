@@ -45,8 +45,10 @@ func printProperty(name string, v syntax.Value, depth, valueCol int) string {
 		return printModifier(m, depth)
 	case *syntax.String:
 		// A string with a line break goes back out in the form it was written
-		// in: one line per source line, indented under the property.
-		if strings.Contains(m.Val, "\n") {
+		// in: one line per source line, indented under the property. Text that
+		// itself contains the closing delimiter stays quoted: rewriting it as a
+		// block would end it early and leave the file unparseable.
+		if strings.Contains(m.Val, "\n") && !strings.Contains(m.Val, "\"!") {
 			return printMultiline(m.Val, depth, valueCol)
 		}
 		if csscolor.IsGradient(m.Val) {
