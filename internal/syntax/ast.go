@@ -193,6 +193,9 @@ type Field struct {
 	Type   Type
 	// At is the type's position, for diagnostics.
 	At Pos
+	// Raw marks an inline capture that must keep the Go value it came from,
+	// rather than the map form the tree uses for a design row.
+	Raw bool
 }
 
 // DataField is one field of a shape, or a handler parameter.

@@ -2946,7 +2946,7 @@ func (v *validator) checkFuncBody(e *syntax.Element, pname string, lit *syntax.F
 				t = &syntax.Type{Kind: syntax.TypeScalar, Name: "any", At: lit.BodyAt}
 			}
 		}
-		list = append(list, syntax.Field{Name: name, Type: *t, At: lit.BodyAt})
+		list = append(list, syntax.Field{Name: name, Type: *t, At: lit.BodyAt, Raw: rawCaptureType(t, v.file)})
 	}
 	key := syntax.FuncLitKey(lit)
 	if cached, ok := v.funcCaptures[key]; ok {
@@ -2955,6 +2955,28 @@ func (v *validator) checkFuncBody(e *syntax.Element, pname string, lit *syntax.F
 	}
 	v.funcCaptures[key] = list
 	lit.Captures = list
+}
+
+// rawCaptureType reports a capture whose Go value must be passed through: a
+// type declared in setup, which the tree cannot turn into a design row map.
+func rawCaptureType(t *syntax.Type, f *syntax.File) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case syntax.TypeSlice, syntax.TypeMap:
+		return rawCaptureType(t.Elem, f)
+	case syntax.TypeFunc:
+		return false
+	}
+	switch t.Name {
+	case "any", "string", "bool", "color",
+		"int", "int8", "int16", "int32", "int64",
+		"uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+		"float32", "float64", "byte", "rune":
+		return false
+	}
+	return f == nil || f.Shape(t.Name) == nil
 }
 
 // identOrder lists every identifier in the parsed body once, in source order.

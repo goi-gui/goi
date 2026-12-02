@@ -578,7 +578,11 @@ func (t *Tree) inlineFunc(b *NodeBase, lit *syntax.FuncLit, scopeID string) (fun
 			if !ok {
 				return nil, fmt.Errorf("goi: inline function: %s is not in scope", c.Name)
 			}
-			caps[i] = designValue(v)
+			if c.Raw {
+				caps[i] = v
+			} else {
+				caps[i] = designValue(v)
+			}
 		}
 		sc := t.setupScope(lit.Src, scopeID)
 		if sc == nil {
