@@ -365,6 +365,11 @@ func (a *App) frame() {
 	if a.win.tree.AdvanceTransitions(dt) {
 		a.needsFrame = true
 	}
+	// A visibility change starts its in or out effect here, before layout: an
+	// outgoing node has to keep its box so the effect can play in place.
+	if a.win.tree.SyncEnterExit() {
+		a.needsFrame = true
+	}
 	// A role may just have given an SVG its colour, and Go may have changed it
 	// between frames. This runs before layout, so a changed src can still size.
 	a.syncSVGs()
@@ -407,6 +412,10 @@ func (a *App) frame() {
 		a.win.tree.ApplyAutoScroll()
 		// A relayout moves children, so everything must be repainted.
 		markAll(root.Base(), tree.DirtyPaint)
+	}
+	// Effects step after layout, so a slide can move the box the node just got.
+	if a.win.tree.AdvanceEnterExit(dt) {
+		a.needsFrame = true
 	}
 	// Auto focus runs after layout, when a newly shown field has its bounds for
 	// the IME anchor, and before the display list is built.

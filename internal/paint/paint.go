@@ -353,7 +353,7 @@ func (l *List) panelPlace(b *tree.NodeBase, r tree.Rect, k *tree.NodeBase, kb tr
 // clip bounds the node's own content; shadowClip is the wider bound its outer
 // shadow may use.
 func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) {
-	if !b.Visible() {
+	if !b.TakesSpace() {
 		return
 	}
 	br := b.Bounds()
@@ -417,7 +417,8 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	l.roundClip(b, r, fromClip)
 	l.applyRotate(from, b, r)
 	l.applyScale(from, b, r)
-	l.applyOpacity(from, b.Opacity())
+	l.applyTranslate(from, b)
+	l.applyOpacity(from, b.Opacity()*b.EffectOpacity())
 	l.applyDisabled(from, b)
 	l.family = outerFamily
 	l.scrollClip = outerScroll
@@ -475,10 +476,11 @@ func (l *List) applyRotate(from int, b *tree.NodeBase, r tree.Rect) {
 // approximation when the two meet; upgrade by carrying a matrix per op.
 func (l *List) applyScale(from int, b *tree.NodeBase, r tree.Rect) {
 	sc := b.Scaling()
-	if sc.IsIdentity() || from >= len(l.Ops) {
+	es := b.EffectScale()
+	if (sc.IsIdentity() && es == 1) || from >= len(l.Ops) {
 		return
 	}
-	sx, sy := float32(sc.X), float32(sc.Y)
+	sx, sy := float32(sc.X*es), float32(sc.Y*es)
 	px, py := float32(r.X+r.W/2), float32(r.Y+r.H/2)
 	for i := from; i < len(l.Ops); i++ {
 		op := &l.Ops[i]
@@ -500,7 +502,7 @@ func (l *List) applyScale(from int, b *tree.NodeBase, r tree.Rect) {
 
 // walkOffset is walk with an explicit bounds override, used for scrolled lists.
 func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowClip tree.Rect) {
-	if !b.Visible() {
+	if !b.TakesSpace() {
 		return
 	}
 	x += bounds.X
@@ -558,7 +560,8 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 	l.roundClip(b, r, fromClip)
 	l.applyRotate(from, b, r)
 	l.applyScale(from, b, r)
-	l.applyOpacity(from, b.Opacity())
+	l.applyTranslate(from, b)
+	l.applyOpacity(from, b.Opacity()*b.EffectOpacity())
 	l.applyDisabled(from, b)
 	l.heroFinish(b, r, from)
 	l.family = outerFamily
@@ -1035,6 +1038,38 @@ func (l *List) gradient(r tree.Rect, color uint32, dir float32, radius float64, 
 		Kind: Fill, Shape: Gradient, Rect: rectArr(r), Color: color,
 		StartAngle: dir, Thickness: float32(radius), Clip: clipArr(clip),
 	})
+}
+
+// applyTranslate shifts every op a subtree emitted by the in or out effect's
+// paint offset. The box keeps its place in layout; the node's own rounded clip
+// moves with the pixels, while the ancestor clip (a scissor in window space)
+// stays where it is, so a slide is cut at the parent's edge. Text runs carry
+// their own origin, so both the op rect and TextX/TextY move.
+func (l *List) applyTranslate(from int, b *tree.NodeBase) {
+	dx, dy := b.EffectOffset()
+	l.translateOps(from, dx, dy)
+}
+
+// translateOps is applyTranslate after the node's values are read, so the op
+// shift can be tested without a tree.
+func (l *List) translateOps(from int, dx, dy float64) {
+	if (dx == 0 && dy == 0) || from >= len(l.Ops) {
+		return
+	}
+	tx, ty := float32(dx), float32(dy)
+	for i := from; i < len(l.Ops); i++ {
+		op := &l.Ops[i]
+		op.Rect[0] += tx
+		op.Rect[1] += ty
+		op.TextX += tx
+		op.TextY += ty
+		if op.ClipBox[2] != 0 || op.ClipBox[3] != 0 {
+			op.ClipBox[0] += tx
+			op.ClipBox[1] += ty
+		}
+		op.PivotX += tx
+		op.PivotY += ty
+	}
 }
 
 // applyOpacity multiplies the alpha of every op a subtree emitted. The renderer

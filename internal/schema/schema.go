@@ -46,6 +46,9 @@ const (
 	// TypeBackdropBlur is a blur radius, or a linear/radial gradient of radii
 	// with percentage or dp stops.
 	TypeBackdropBlur
+	// TypeEffect is an `in` or `out` effect: a name and its parameters, such as
+	// `fade { delay: 200ms duration: 200ms }`.
+	TypeEffect
 )
 
 func (t ValueType) String() string {
@@ -80,6 +83,8 @@ func (t ValueType) String() string {
 		return "a theme transition"
 	case TypeBackdropBlur:
 		return "a number or a blur gradient"
+	case TypeEffect:
+		return "an enter or exit effect"
 	}
 	return "unknown"
 }
@@ -350,6 +355,10 @@ var common = []Prop{
 	{Name: "shadow", Type: TypeShadow, Dirty: DirtyPaint, Common: true},
 	// transition names the properties that animate when their value changes.
 	{Name: "transition", Type: TypeTransition, Dirty: DirtyNone, Common: true},
+	// in and out describe the visual state a visibility change comes from and
+	// goes to; see the Enter and exit guide.
+	{Name: "in", Type: TypeEffect, Dirty: DirtyNone, Common: true},
+	{Name: "out", Type: TypeEffect, Dirty: DirtyNone, Common: true},
 	{Name: "visible", Type: TypeBool, Dirty: DirtyLayout, Default: true, Common: true},
 	// ripple asks for press feedback on any element. Unwritten keeps the host's
 	// default: a component that paints one keeps it, a plain element has none.

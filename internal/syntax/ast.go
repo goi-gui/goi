@@ -518,6 +518,7 @@ const (
 	RotateKind
 	ScaleKind
 	TransitionKind
+	EffectKind
 	ModifierValueKind
 	ListKind
 	SlotRefKind
@@ -594,6 +595,31 @@ type TransitionEntry struct {
 	Timing string
 	Delay  time.Duration
 }
+
+// Effect is `fade { delay: 200ms duration: 200ms }`: how an element enters or
+// leaves when its visibility changes. The name picks the effect and the entries
+// are its parameters; both are validated against the schema, so an unknown name
+// or key is a diagnostic rather than a silently ignored line.
+type Effect struct {
+	At      Pos
+	Name    string
+	Entries []EffectEntry
+}
+
+// EffectEntry is one parameter of an Effect: `delay: 200ms`, `x: 100`,
+// `axis: y`.
+type EffectEntry struct {
+	At    Pos
+	Key   string
+	KeyAt Pos
+	Value Value
+}
+
+// Kind implements Value.
+func (*Effect) Kind() ValueKind { return EffectKind }
+
+// Pos implements Value.
+func (e *Effect) Pos() Pos { return e.At }
 
 // Kind implements Value.
 func (*Transition) Kind() ValueKind { return TransitionKind }

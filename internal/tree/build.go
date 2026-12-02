@@ -32,6 +32,9 @@ type Tree struct {
 	colorNodes    []*NodeBase
 	shadowNodes   []*NodeBase
 	gradientNodes []*NodeBase
+	// enterExitNodes lists the nodes with an in or out effect, which the frame
+	// pass watches for visibility changes and steps while one runs.
+	enterExitNodes []*NodeBase
 	// viewW and viewH are the last viewport in logical pixels, so an expression
 	// can read window.width and window.height. modifierW is the width the last
 	// breakpoint pass used; layout may measure at another width in a test, so
@@ -661,6 +664,8 @@ func newNodeBase() NodeBase {
 		scrollSnapAlign:   newProp(nil, "scrollSnapAlign", DirtyPaint, "none"),
 		scrollPadding:     newProp(nil, "scrollPadding", DirtyPaint, 0.0),
 		opacity:           newProp(nil, "opacity", DirtyPaint, 1.0),
+		enter:             newProp(nil, "in", DirtyPaint, Effect{}),
+		exit:              newProp(nil, "out", DirtyPaint, Effect{}),
 		backdropBlur:      newProp(nil, "backdropBlur", DirtyPaint, BackdropBlur{}),
 		zIndex:            newProp(nil, "zIndex", DirtyPaint, 0.0),
 		cursor:            newProp(nil, "cursor", DirtyPaint, ""),

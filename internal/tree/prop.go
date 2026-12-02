@@ -171,6 +171,8 @@ const (
 	propThemeTransition
 	// propBackdropBlur is `6` or a linear/radial gradient of radii.
 	propBackdropBlur
+	// propEffect is an `in` or `out` definition: a name plus its parameters.
+	propEffect
 )
 
 // Get returns the value as an interface, boxing it. The expression layer reads
@@ -185,6 +187,8 @@ func (p *NamedProp) Get() any {
 		return p.cell.(*Prop[ThemeTransition]).val
 	case propBackdropBlur:
 		return p.cell.(*Prop[BackdropBlur]).val
+	case propEffect:
+		return p.cell.(*Prop[Effect]).val
 	case propRotate:
 		return p.cell.(*Prop[Rotation]).val
 	case propScale:
@@ -222,6 +226,8 @@ func (p *NamedProp) Written() bool {
 		return p.cell.(*Prop[ThemeTransition]).written
 	case propBackdropBlur:
 		return p.cell.(*Prop[BackdropBlur]).written
+	case propEffect:
+		return p.cell.(*Prop[Effect]).written
 	case propString, propEnum, propScalar:
 		return p.cell.(*Prop[string]).written
 	case propBool:
@@ -257,6 +263,9 @@ func (p *NamedProp) Same(v any) bool {
 			return sameBackdropBlur(p.cell.(*Prop[BackdropBlur]).val, x)
 		}
 		return false
+	case propEffect:
+		e, ok := v.(Effect)
+		return ok && p.cell.(*Prop[Effect]).val == e
 	case propString, propEnum, propScalar:
 		s, ok := v.(string)
 		return ok && p.cell.(*Prop[string]).val == s
@@ -326,6 +335,8 @@ func (p *NamedProp) written() bool {
 		return c.Written()
 	case *Prop[Scale]:
 		return c.Written()
+	case *Prop[Effect]:
+		return c.Written()
 	}
 	return false
 }
@@ -348,6 +359,8 @@ func (p *NamedProp) markWritten() {
 	case *Prop[Rotation]:
 		c.written = true
 	case *Prop[Scale]:
+		c.written = true
+	case *Prop[Effect]:
 		c.written = true
 	}
 }
@@ -548,6 +561,17 @@ func (p *NamedProp) setLiteral(v syntax.Value) bool {
 			return false
 		}
 		return true
+	case propEffect:
+		eff, ok := v.(*syntax.Effect)
+		if !ok {
+			return false
+		}
+		cell := p.cell.(*Prop[Effect])
+		cell.val = effectFromSyntax(eff)
+		if cell.base != nil && cell.val.Kind != "" && cell.val.Kind != "none" {
+			cell.base.listEnterExit()
+		}
+		return true
 	case propShadow:
 		sh, ok := v.(*syntax.Shadow)
 		if !ok {
@@ -634,6 +658,12 @@ func (p *NamedProp) CopyFrom(src NamedProp) bool {
 		default:
 			return false
 		}
+	case propEffect:
+		v, ok := src.Get().(Effect)
+		if !ok {
+			return false
+		}
+		p.cell.(*Prop[Effect]).val = v
 	case propString, propEnum:
 		v, ok := src.Get().(string)
 		if !ok || (p.kind == propEnum && !p.allows(v)) {
@@ -691,6 +721,8 @@ func (p *NamedProp) GoSet() bool {
 		return p.cell.(*Prop[ThemeTransition]).goSet
 	case propBackdropBlur:
 		return p.cell.(*Prop[BackdropBlur]).goSet
+	case propEffect:
+		return p.cell.(*Prop[Effect]).goSet
 	case propString, propEnum:
 		return p.cell.(*Prop[string]).goSet
 	case propBool:
@@ -713,6 +745,8 @@ func (p *NamedProp) setGoSet(v bool) {
 		p.cell.(*Prop[ThemeTransition]).goSet = v
 	case propBackdropBlur:
 		p.cell.(*Prop[BackdropBlur]).goSet = v
+	case propEffect:
+		p.cell.(*Prop[Effect]).goSet = v
 	case propString, propEnum:
 		p.cell.(*Prop[string]).goSet = v
 	case propBool:

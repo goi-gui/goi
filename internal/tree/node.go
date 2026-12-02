@@ -261,6 +261,12 @@ type NodeBase struct {
 	transitions      map[string]transitionDef
 	transitionStates map[string]*transitionState
 	transitionListed bool
+	// enter and exit are the visibility effects the design wrote with `in` and
+	// `out`; ee is their live state, and enterExitListed keeps the node in the
+	// tree-level step list.
+	enter, exit     Prop[Effect]
+	ee              enterExitState
+	enterExitListed bool
 }
 
 // NodeBase returns the node's shared state.

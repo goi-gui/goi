@@ -1,0 +1,378 @@
+package tree
+
+import (
+	"time"
+
+	"github.com/goi-gui/goi/internal/syntax"
+)
+
+// Effect is one `in` or `out` definition: the visual state an element enters
+// from or leaves to when its visibility changes, and how long the move takes.
+//
+// The values describe the far state. `in` starts there and eases to normal;
+// `out` starts normal and eases there. A zero Kind means "no effect".
+type Effect struct {
+	Kind     string
+	Delay    time.Duration
+	Duration time.Duration
+	// Easing is one of the timing functions; empty takes the direction's
+	// default: ease-out for in, ease-in for out.
+	Easing string
+	// X and Y are the fly offset in logical pixels.
+	X, Y float64
+	// Opacity is the far opacity and HasOpacity records whether the design
+	// wrote one; fade always uses 0.
+	Opacity    float64
+	HasOpacity bool
+	// Start is the scale the effect starts or ends at.
+	Start float64
+	// Axis is "x" or "y" for slide.
+	Axis string
+	// Amount is the blur radius; blur is not drawn yet.
+	Amount float64
+}
+
+// DefaultEffectDuration is how long an effect runs when the design leaves the
+// duration out.
+const DefaultEffectDuration = 200 * time.Millisecond
+
+// effectFromSyntax fills the defaults and reads the entries the design wrote.
+// The checker has already rejected unknown names and keys; a value that does
+// not fit is ignored here so a bad design still builds.
+func effectFromSyntax(e *syntax.Effect) Effect {
+	out := Effect{
+		Kind:     e.Name,
+		Duration: DefaultEffectDuration,
+		Opacity:  1,
+		Start:    0.9,
+		Axis:     "x",
+		Amount:   10,
+	}
+	switch e.Name {
+	case "fade":
+		out.Opacity = 0
+		out.HasOpacity = true
+	case "none", "":
+		return Effect{}
+	}
+	for _, entry := range e.Entries {
+		switch entry.Key {
+		case "delay":
+			if d, ok := entry.Value.(*syntax.Duration); ok {
+				out.Delay = d.Val
+			}
+		case "duration":
+			if d, ok := entry.Value.(*syntax.Duration); ok {
+				out.Duration = d.Val
+			}
+		case "easing":
+			if id, ok := entry.Value.(*syntax.Ident); ok {
+				out.Easing = id.Val
+			}
+		case "x":
+			if n, ok := entry.Value.(*syntax.Number); ok {
+				out.X = n.Val
+			}
+		case "y":
+			if n, ok := entry.Value.(*syntax.Number); ok {
+				out.Y = n.Val
+			}
+		case "opacity":
+			if n, ok := entry.Value.(*syntax.Number); ok {
+				out.Opacity = n.Val
+				out.HasOpacity = true
+			}
+		case "start":
+			if n, ok := entry.Value.(*syntax.Number); ok {
+				out.Start = n.Val
+			}
+		case "axis":
+			if id, ok := entry.Value.(*syntax.Ident); ok {
+				out.Axis = id.Val
+			}
+		case "amount":
+			if n, ok := entry.Value.(*syntax.Number); ok {
+				out.Amount = n.Val
+			}
+		}
+	}
+	return out
+}
+
+// off returns the visual state the effect moves away from or towards. The size
+// is the node's box, which slide needs and the other effects ignore.
+func (e Effect) off(w, h float64) (dx, dy, scale, opacity float64) {
+	scale, opacity = 1, 1
+	switch e.Kind {
+	case "fade":
+		opacity = 0
+		return
+	case "fly":
+		dx, dy = e.X, e.Y
+	case "scale":
+		scale = e.Start
+	case "slide":
+		if e.Axis == "y" {
+			dy = -h
+		} else {
+			dx = -w
+		}
+	}
+	if e.HasOpacity {
+		opacity = e.Opacity
+	}
+	return
+}
+
+// enterExitState is the live effect of one node. The values are paint-only: the
+// layout box stays where it is, and an outgoing node keeps its space until the
+// effect ends.
+type enterExitState struct {
+	synced      bool
+	lastVisible bool
+	pendingIn   bool
+
+	active   bool
+	entering bool
+	leaving  bool
+	stepped  bool
+
+	delay, dur time.Duration
+	easing     string
+	elapsed    time.Duration
+	needSlide  bool
+
+	fx, fy, fs, fo float64
+	tx, ty, ts, to float64
+	opacity        float64
+	dx, dy         float64
+	scale          float64
+}
+
+// NamedEffect builds the named prop for an `in` or `out` cell.
+func NamedEffect(b *NodeBase, name string, p *Prop[Effect]) NamedProp {
+	wire(b, name, p)
+	return NamedProp{Name: name, Dirty: DirtyPaint, kind: propEffect, cell: p}
+}
+
+// listEnterExit registers the node for the visibility pass once.
+func (b *NodeBase) listEnterExit() {
+	if b.tree == nil || b.enterExitListed {
+		return
+	}
+	b.enterExitListed = true
+	b.ee.opacity, b.ee.scale = 1, 1
+	b.tree.enterExitNodes = append(b.tree.enterExitNodes, b)
+}
+
+// TakesSpace reports whether layout and paint still include the node. A node
+// playing its out effect has already left Visible, but keeps its box and its
+// picture until the effect ends.
+func (b *NodeBase) TakesSpace() bool {
+	return b.visible.Get() || b.ee.leaving
+}
+
+// EffectOpacity is the opacity the effect adds to the node's own opacity.
+func (b *NodeBase) EffectOpacity() float64 {
+	if !b.ee.active && !b.ee.leaving {
+		return 1
+	}
+	return b.ee.opacity
+}
+
+// EffectScale is the scale the effect multiplies into the node's own scale.
+func (b *NodeBase) EffectScale() float64 {
+	if !b.ee.active && !b.ee.leaving {
+		return 1
+	}
+	return b.ee.scale
+}
+
+// EffectOffset is the paint-time translation the effect adds, in logical
+// pixels. Layout is untouched.
+func (b *NodeBase) EffectOffset() (dx, dy float64) {
+	if !b.ee.active && !b.ee.leaving {
+		return 0, 0
+	}
+	return b.ee.dx, b.ee.dy
+}
+
+// resetPaint puts the effect back at the identity transform.
+func (b *NodeBase) resetPaint() {
+	b.ee.opacity, b.ee.scale = 1, 1
+	b.ee.dx, b.ee.dy = 0, 0
+}
+
+// SyncEnterExit watches the visibility cells and starts an effect when one
+// changes. It runs before layout, so an outgoing node can keep its space.
+func (t *Tree) SyncEnterExit() bool {
+	changed := false
+	for _, b := range t.enterExitNodes {
+		vis := b.visible.Get()
+		ee := &b.ee
+		if !ee.synced {
+			ee.synced = true
+			ee.lastVisible = vis
+			continue
+		}
+		if vis == ee.lastVisible {
+			continue
+		}
+		ee.lastVisible = vis
+		if vis {
+			ee.leaving = false
+			if b.enter.Get().Kind == "" || b.enter.Get().Kind == "none" {
+				b.resetPaint()
+				ee.active, ee.entering, ee.pendingIn = false, false, false
+				continue
+			}
+			// The box is only known after layout, so the enter starts there.
+			ee.pendingIn = true
+			changed = true
+			continue
+		}
+		if ee.pendingIn {
+			// Shown and hidden before the first paint: there is nothing to
+			// show, so no out is owed.
+			ee.pendingIn = false
+			b.resetPaint()
+			ee.active, ee.entering, ee.leaving = false, false, false
+			continue
+		}
+		if b.beginExit() {
+			changed = true
+		}
+	}
+	return changed
+}
+
+// beginEnter starts the enter effect from the current state, or from the
+// effect's far state when nothing is running.
+func (b *NodeBase) beginEnter() bool {
+	eff := b.enter.Get()
+	if eff.Kind == "" || eff.Kind == "none" {
+		b.resetPaint()
+		b.ee.active, b.ee.entering, b.ee.leaving = false, false, false
+		return false
+	}
+	ee := &b.ee
+	wasActive := ee.active
+	ee.entering, ee.leaving, ee.active = true, false, true
+	ee.delay, ee.dur, ee.easing = eff.Delay, eff.Duration, eff.Easing
+	ee.elapsed, ee.stepped = 0, false
+	ee.tx, ee.ty, ee.ts, ee.to = 0, 0, 1, 1
+	if wasActive {
+		// A reversal keeps the values the screen shows.
+		ee.fx, ee.fy, ee.fs, ee.fo = ee.dx, ee.dy, ee.scale, ee.opacity
+	} else {
+		w, h := b.bounds.W, b.bounds.H
+		ee.fx, ee.fy, ee.fs, ee.fo = eff.off(w, h)
+		ee.dx, ee.dy, ee.scale, ee.opacity = ee.fx, ee.fy, ee.fs, ee.fo
+	}
+	ee.needSlide = eff.Kind == "slide"
+	if ee.delay <= 0 && ee.dur <= 0 {
+		ee.dx, ee.dy, ee.scale, ee.opacity = 0, 0, 1, 1
+		ee.active, ee.entering = false, false
+		return true
+	}
+	b.mark(DirtyPaint)
+	return true
+}
+
+// beginExit starts the out effect from whatever the node currently shows.
+func (b *NodeBase) beginExit() bool {
+	eff := b.exit.Get()
+	ee := &b.ee
+	if eff.Kind == "" || eff.Kind == "none" {
+		b.resetPaint()
+		ee.active, ee.entering, ee.leaving, ee.pendingIn = false, false, false, false
+		return false
+	}
+	wasActive := ee.active
+	ee.entering, ee.leaving, ee.active = false, true, true
+	ee.delay, ee.dur, ee.easing = eff.Delay, eff.Duration, eff.Easing
+	ee.elapsed, ee.stepped = 0, false
+	if wasActive {
+		// A reversal keeps the values the screen shows.
+		ee.fx, ee.fy, ee.fs, ee.fo = ee.dx, ee.dy, ee.scale, ee.opacity
+	} else {
+		// No live enter: start from the identity, even if a previous effect
+		// left the paint values somewhere else.
+		ee.fx, ee.fy, ee.fs, ee.fo = 0, 0, 1, 1
+		ee.dx, ee.dy, ee.scale, ee.opacity = 0, 0, 1, 1
+	}
+	ee.tx, ee.ty, ee.ts, ee.to = eff.off(b.bounds.W, b.bounds.H)
+	ee.needSlide = eff.Kind == "slide"
+	if ee.delay <= 0 && ee.dur <= 0 {
+		b.resetPaint()
+		ee.leaving, ee.active = false, false
+		b.mark(DirtyLayout)
+		return true
+	}
+	b.mark(DirtyPaint)
+	return true
+}
+
+// AdvanceEnterExit steps every live effect one frame forward and reports
+// whether a frame is still needed. It runs after layout, so a slide can use the
+// box the node just got.
+func (t *Tree) AdvanceEnterExit(dt float64) bool {
+	if len(t.enterExitNodes) == 0 {
+		return false
+	}
+	changed := false
+	elapsed := time.Duration(dt * float64(time.Second))
+	for _, b := range t.enterExitNodes {
+		ee := &b.ee
+		if ee.pendingIn {
+			ee.pendingIn = false
+			b.beginEnter()
+		}
+		if !ee.active {
+			continue
+		}
+		changed = true
+		if !ee.stepped {
+			// The first painted frame is the start state, not one step in.
+			ee.stepped = true
+		} else {
+			ee.elapsed += elapsed
+		}
+		p := 1.0
+		if ee.elapsed < ee.delay {
+			p = 0
+		} else if ee.dur > 0 {
+			p = float64(ee.elapsed-ee.delay) / float64(ee.dur)
+			if p > 1 {
+				p = 1
+			}
+		}
+		if p > 0 {
+			easing := ee.easing
+			if easing == "" {
+				if ee.entering {
+					easing = "ease-out"
+				} else {
+					easing = "ease-in"
+				}
+			}
+			p = timingCurve(easing, p)
+		}
+		ee.dx = ee.fx + (ee.tx-ee.fx)*p
+		ee.dy = ee.fy + (ee.ty-ee.fy)*p
+		ee.scale = ee.fs + (ee.ts-ee.fs)*p
+		ee.opacity = ee.fo + (ee.to-ee.fo)*p
+		b.mark(DirtyPaint)
+		if ee.elapsed >= ee.delay && (ee.dur <= 0 || ee.elapsed >= ee.delay+ee.dur) {
+			if ee.entering {
+				b.resetPaint()
+				ee.active, ee.entering = false, false
+			} else {
+				b.resetPaint()
+				ee.active, ee.leaving = false, false
+				b.mark(DirtyLayout)
+			}
+		}
+	}
+	return changed
+}

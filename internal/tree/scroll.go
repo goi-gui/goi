@@ -162,7 +162,7 @@ func (b *NodeBase) ScrollMaxFor(axis Axis) float64 {
 	}
 	end := 0.0
 	for _, k := range b.kids {
-		if !k.Visible() {
+		if !k.TakesSpace() {
 			continue
 		}
 		// A sticky header does not scroll, so it cannot widen the vertical
@@ -532,7 +532,7 @@ func (b *NodeBase) nthChildOffset(n int, align ScrollAlign) (float64, bool) {
 	}
 	i := 0
 	for _, k := range b.kids {
-		if !k.Visible() {
+		if !k.TakesSpace() {
 			continue
 		}
 		i++

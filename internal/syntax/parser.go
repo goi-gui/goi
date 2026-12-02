@@ -1144,12 +1144,79 @@ func (p *parser) parsePropValue(name string) (Value, bool) {
 		return p.parseScale()
 	case "transition":
 		return p.parseTransition()
+	case "in", "out":
+		return p.parseEffect()
 	case "crossfadeSrc", "duration":
 		return p.parseDurationValue()
 	case "themeTransition":
 		return p.parseThemeTransition()
 	}
 	return p.parseValue()
+}
+
+// parseEffect reads `fade { delay: 200ms duration: 200ms }`: an effect name,
+// then its parameters. `none` turns the effect off. A parameter that reads as
+// a duration keeps that form; every other one is an ordinary value, so a typo
+// reaches the checker instead of failing at the brace.
+func (p *parser) parseEffect() (Value, bool) {
+	if t := p.peek(); t.kind == tokIdent && t.text == "none" {
+		p.next()
+		return &Effect{At: t.pos, Name: "none"}, true
+	}
+	name := p.next()
+	if name.kind != tokIdent {
+		p.errorf(name, "expected an effect name such as fade, fly, scale, slide or blur")
+		return nil, false
+	}
+	if p.peek().kind != tokLBrace {
+		p.errorf(p.peek(), "expected '{' after the effect name")
+		return nil, false
+	}
+	p.next()
+	e := &Effect{At: name.pos, Name: name.text}
+	for p.peek().kind != tokRBrace && p.peek().kind != tokEOF {
+		key := p.next()
+		if key.kind != tokIdent {
+			p.errorf(key, "expected a parameter name")
+			return nil, false
+		}
+		if p.peek().kind != tokColon {
+			p.errorf(p.peek(), "expected ':' after the parameter name")
+			return nil, false
+		}
+		p.next()
+		var v Value
+		var ok bool
+		if key.text == "delay" || key.text == "duration" || p.durationAhead() {
+			v, ok = p.parseDurationValue()
+		} else {
+			v, ok = p.parseValue()
+		}
+		if !ok {
+			return nil, false
+		}
+		e.Entries = append(e.Entries, EffectEntry{At: key.pos, Key: key.text, KeyAt: key.pos, Value: v})
+		if p.peek().kind == tokComma {
+			p.next()
+		}
+	}
+	if p.peek().kind != tokRBrace {
+		p.errorf(p.peek(), "expected '}' to close the effect")
+		return nil, false
+	}
+	p.next()
+	return e, true
+}
+
+// durationAhead reports whether the next tokens are a duration literal, so an
+// unknown parameter still reads as one instead of leaving its unit behind.
+func (p *parser) durationAhead() bool {
+	t := p.peek()
+	if t.kind != tokNumber {
+		return false
+	}
+	unit := p.peek2()
+	return unit.kind == tokIdent && unit.pos == t.end && (unit.text == "ms" || unit.text == "s")
 }
 
 // timingFunctions are the CSS timing-function keywords a transition accepts.

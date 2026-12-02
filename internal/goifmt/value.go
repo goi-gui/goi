@@ -43,6 +43,8 @@ func printProperty(name string, v syntax.Value, depth, valueCol int) string {
 		return printResponsive(m, depth)
 	case *syntax.Modifier:
 		return printModifier(m, depth)
+	case *syntax.Effect:
+		return printEffect(m, depth)
 	case *syntax.String:
 		// A string with a line break goes back out in the form it was written
 		// in: one line per source line, indented under the property. Text that
@@ -151,6 +153,25 @@ func printEntryValue(v syntax.Value, depth int) string {
 		return printResponsive(x, depth)
 	}
 	return printValue(v)
+}
+
+// printEffect writes `fade {\n\tdelay: 200ms\n}` with the entries one level
+// under the property, the same shape a state block takes.
+func printEffect(e *syntax.Effect, depth int) string {
+	if e.Name == "none" || len(e.Entries) == 0 {
+		if e.Name == "none" {
+			return "none"
+		}
+		return e.Name + " {}"
+	}
+	pad := strings.Repeat("\t", depth+1)
+	var b strings.Builder
+	b.WriteString(e.Name + " {")
+	for _, en := range e.Entries {
+		b.WriteString("\n" + pad + en.Key + ": " + printValue(en.Value))
+	}
+	b.WriteString("\n" + strings.Repeat("\t", depth) + "}")
+	return b.String()
 }
 
 // isDecorationText reports whether a string is only the keywords `decoration`

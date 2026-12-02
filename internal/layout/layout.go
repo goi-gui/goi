@@ -161,7 +161,7 @@ func (e *Engine) growAutoHeight(b *tree.NodeBase, h float64) {
 	pe, be := b.PaddingEdges(), b.BorderEdges()
 	bottom := 0.0
 	for _, k := range b.Kids() {
-		if !k.Visible() {
+		if !k.TakesSpace() {
 			continue
 		}
 		kb := k.Bounds()
@@ -566,10 +566,10 @@ func (e *Engine) buttonChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, i
 func visibleChildren(b *tree.NodeBase) []*tree.NodeBase {
 	all := b.Kids()
 	for _, k := range all {
-		if !k.Visible() {
+		if !k.TakesSpace() {
 			out := make([]*tree.NodeBase, 0, len(all))
 			for _, k := range all {
-				if k.Visible() {
+				if k.TakesSpace() {
 					out = append(out, k)
 				}
 			}
@@ -1178,7 +1178,7 @@ func (e *Engine) stackChildren(b *tree.NodeBase, w, h, insetL, insetT, insetR, i
 		cross, main = c.CrossAlign.Get(), c.MainAlign.Get()
 	}
 	for _, k := range b.Kids() {
-		if !k.Visible() {
+		if !k.TakesSpace() {
 			continue
 		}
 		innerW, innerH := maxf(w-insetL-insetR, 0), maxf(h-insetT-insetB, 0)

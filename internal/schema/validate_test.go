@@ -286,7 +286,9 @@ func TestEveryPropertyAcceptsPlainAndResponsive(t *testing.T) {
 	for _, name := range ElementNames() {
 		def, _ := Lookup(name)
 		for _, pd := range def.Attrs {
-			if pd.Type == TypeID || pd.Type == TypeTransition {
+			if pd.Type == TypeID || pd.Type == TypeTransition || pd.Type == TypeEffect {
+				// An id names a node, a transition and an effect are blocks that
+				// describe motion rather than a value a breakpoint can swap.
 				continue
 			}
 			val := plainValue(pd)
@@ -1225,6 +1227,46 @@ func TestVariantIsNarrowedPerKind(t *testing.T) {
 	for _, src := range bad {
 		if _, diag := validate(t, src); diag.Empty() {
 			t.Errorf("invalid variant accepted: %s", src)
+		}
+	}
+}
+
+// TestValidateEffect checks the effect language: an unknown name and a
+// parameter that belongs to another effect are both diagnosed, and blur says
+// it is not drawn yet.
+func TestValidateEffect(t *testing.T) {
+	_, diag := validate(t, `Window {
+	Column {
+		in: fade {
+			duration: 100ms
+			x: 10
+		}
+
+		out: nope {
+			duration: 1s
+		}
+	}
+
+	Column {
+		in: blur {
+			amount: 4
+		}
+	}
+}`)
+	if diag.Empty() {
+		t.Fatal("the bad effects validated")
+	}
+	text := diag[0].Message
+	for _, d := range diag {
+		text += "\n" + d.Message
+	}
+	for _, want := range []string{
+		"fade has no parameter x",
+		"unknown effect nope",
+		"blur is not drawn yet",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("diagnostics = %v, want %q", diag, want)
 		}
 	}
 }

@@ -728,3 +728,19 @@ func TestNestedMultilineSourceStaysQuoted(t *testing.T) {
 		t.Fatalf("formatted source does not parse: %v\n%s", diag, got)
 	}
 }
+
+// TestEffectFormat keeps an effect block on its own lines and reads back the
+// same name and parameters.
+func TestEffectFormat(t *testing.T) {
+	src := "Window {\n\tColumn {\n\t\tin: fade {\n\t\t\tdelay: 200ms duration: 200ms\n\t\t}\n\t\tout: fly {\n\t\t\tx: 100\n\t\t\topacity: 0\n\t\t}\n\t}\n}\n"
+	got := string(Source([]byte(src)))
+	if !strings.Contains(got, "fade {") || !strings.Contains(got, "delay: 200ms") {
+		t.Fatalf("format =\n%s", got)
+	}
+	if again := string(Source([]byte(got))); again != got {
+		t.Fatalf("not idempotent:\n%s", again)
+	}
+	if _, diag := syntax.Parse([]byte(got)); !diag.Empty() {
+		t.Fatalf("formatted source does not parse: %v\n%s", diag, got)
+	}
+}
