@@ -179,6 +179,9 @@ func TestKeyedEachAnimatesInsertAndRemove(t *testing.T) {
 	}
 	tr.AdvanceEnterExit(0.05)
 	tr.AdvanceEnterExit(0.06)
+	for i := 0; i < 4; i++ {
+		tr.AdvanceSpace(0.05)
+	}
 	tr.SyncEnterExit()
 	if got := len(rowsOf(box)); got != 2 {
 		t.Fatalf("rows after out = %d, want 2", got)
@@ -286,6 +289,9 @@ func TestKeyedEachKeepsOutAcrossFills(t *testing.T) {
 		t.Fatalf("leaving row visible=%v space=%v", rows[1].Visible(), rows[1].TakesSpace())
 	}
 	tr.AdvanceEnterExit(0.06)
+	for i := 0; i < 4; i++ {
+		tr.AdvanceSpace(0.05)
+	}
 	tr.SyncEnterExit()
 	if got := len(rowsOf(box)); got != 2 {
 		t.Fatalf("rows after out = %d, want 2", got)
@@ -320,5 +326,38 @@ func TestKeyedEachRevivesLeavingRow(t *testing.T) {
 	tr.AdvanceEnterExit(0.2)
 	if op := rows[1].EffectOpacity(); op != 1 {
 		t.Fatalf("revived opacity = %v, want 1", op)
+	}
+}
+
+// TestKeyedNeverShownRowLeavesWithoutOut: a row dropped while its delayed in
+// is still waiting never showed a picture, so it goes without an out.
+func TestKeyedNeverShownRowLeavesWithoutOut(t *testing.T) {
+	src := "store App { rows []row }\n" +
+		"type row struct { id string title string }\n" +
+		"Window {\n\tColumn {\n\t\tid: box\n\n" +
+		"\t\tfor _, r := range store.App.rows {\n" +
+		"\t\t\tText {\n\t\t\t\tkey: r.id\n" +
+		"\t\t\t\tin: fade { duration: 100ms delay: 300ms }\n" +
+		"\t\t\t\tout: fade { duration: 100ms }\n" +
+		"\t\t\t\ttext: r.title\n\t\t\t}\n" +
+		"\t\t}\n\t}\n}\n"
+	tr, diag := BuildSource([]byte(src), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	n, _ := tr.ByID("box")
+	box := n.(*Column)
+	tr.SetStoreData("App", "rows", rowData("a"))
+	tr.SyncEnterExit()
+
+	tr.SetStoreData("App", "rows", rowData("a", "b"))
+	if got := len(rowsOf(box)); got != 2 {
+		t.Fatalf("rows after insert = %d", got)
+	}
+	tr.SetStoreData("App", "rows", rowData("a"))
+	tr.SyncEnterExit()
+	tr.SyncEnterExit()
+	if got := len(rowsOf(box)); got != 1 {
+		t.Fatalf("the never shown row stayed: %d rows", got)
 	}
 }

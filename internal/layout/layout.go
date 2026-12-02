@@ -619,9 +619,13 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 		} else {
 			used += s + me.Top + me.Bottom
 		}
+		// The gap after a child belongs to it, so it opens and closes with the
+		// child's space instead of leaving the rows below one gap ahead.
+		if i < len(kids)-1 {
+			used += spacing * k.LayoutSpace()
+		}
 		totalFlex += k.Flex()
 	}
-	used += spacing * float64(len(kids)-1)
 
 	// Flex children take the leftover space, and give space back when the
 	// content overflows, so a flex scroll container stays bounded by its parent.
@@ -639,13 +643,18 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 	var occupied float64
 	for i, k := range kids {
 		me := k.MarginEdges()
+		// An enter/exit effect may still be opening or closing the room this
+		// child takes; the main-axis alignment has to see that room.
+		size := sizes[i] * k.LayoutSpace()
 		if horizontal {
-			occupied += sizes[i] + me.Left + me.Right
+			occupied += size + me.Left + me.Right
 		} else {
-			occupied += sizes[i] + me.Top + me.Bottom
+			occupied += size + me.Top + me.Bottom
+		}
+		if i < len(kids)-1 {
+			occupied += spacing * k.LayoutSpace()
 		}
 	}
-	occupied += spacing * float64(len(kids)-1)
 	lead, extra := distribute(mainAlign, main-occupied, len(kids))
 
 	pos := offsetY + lead
@@ -755,16 +764,26 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 		}
 
 		me := k.MarginEdges()
+		space := k.LayoutSpace()
 		var r tree.Rect
 		if horizontal {
 			r = tree.Rect{X: pos + me.Left, Y: crossPos + me.Top, W: sz, H: cs}
-			pos += me.Left + sz + me.Right + spacing + extra
 		} else {
 			r = tree.Rect{X: crossPos + me.Left, Y: pos + me.Top, W: cs, H: sz}
-			pos += me.Top + sz + me.Bottom + spacing + extra
 		}
+		// Lay the content out in the full box, then expose only the share of
+		// it the space animation has opened. The paint pass clips the rest.
 		k.SetBounds(r)
 		e.children(k, r.W, r.H)
+		shown := sz * space
+		if horizontal {
+			r.W = shown
+			pos += me.Left + shown + me.Right + spacing*space + extra
+		} else {
+			r.H = shown
+			pos += me.Top + shown + me.Bottom + spacing*space + extra
+		}
+		k.SetBounds(r)
 	}
 }
 
@@ -802,6 +821,7 @@ func (e *Engine) wrap(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH, o
 	type item struct {
 		k        *tree.NodeBase
 		x, w, h  float64
+		fw, fh   float64
 		run, idx int
 	}
 	// Most Wrap containers hold a handful of children. Keeping the working
@@ -825,6 +845,10 @@ func (e *Engine) wrap(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH, o
 		if mw > availW {
 			mw = availW
 		}
+		fw, fh := mw, mh
+		space := k.LayoutSpace()
+		mw *= space
+		mh *= space
 		if x > 0 && x+mw > availW {
 			x = 0
 		}
@@ -838,9 +862,9 @@ func (e *Engine) wrap(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH, o
 			runs[run] = mh
 		}
 		runW[run] = x + mw
-		items = append(items, item{k: k, x: x, w: mw, h: mh, run: run, idx: runN[run]})
+		items = append(items, item{k: k, x: x, w: mw, h: mh, fw: fw, fh: fh, run: run, idx: runN[run]})
 		runN[run]++
-		x += mw + spacing
+		x += mw + spacing*space
 	}
 
 	y, run := offsetY, 0
@@ -863,8 +887,10 @@ func (e *Engine) wrap(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH, o
 		me := it.k.MarginEdges()
 		yy := y + crossAlign(a, runs[it.run], h)
 		xx := offsetX + lead + it.x + float64(it.idx)*extra + me.Left
+		// The cell content keeps its full size; only the exposed box shrinks.
+		it.k.SetBounds(tree.Rect{X: xx, Y: yy + me.Top, W: it.fw, H: it.fh})
+		e.children(it.k, it.fw, it.fh)
 		it.k.SetBounds(tree.Rect{X: xx, Y: yy + me.Top, W: it.w, H: h})
-		e.children(it.k, it.w, h)
 	}
 }
 
@@ -1450,7 +1476,7 @@ func (e *Engine) contentHeight(k *tree.NodeBase, availW float64, mt m3.Metrics) 
 	spacing := e.containerSpacing(k)
 	total := mt.Top + mt.Bottom
 	horizontal := flowHorizontal(k)
-	first := true
+	first, prev := true, 1.0
 	for _, c := range visibleChildren(k) {
 		_, h := e.natural(c, availW-mt.Left-mt.Right, 0)
 		if v := c.Height(); v >= 0 {
@@ -1461,11 +1487,15 @@ func (e *Engine) contentHeight(k *tree.NodeBase, availW float64, mt m3.Metrics) 
 			total = maxf(total, h+mt.Top+mt.Bottom+me.Top+me.Bottom)
 			continue
 		}
+		space := c.LayoutSpace()
 		if !first {
-			total += spacing
+			total += spacing * prev
 		}
-		total += h + me.Top + me.Bottom
-		first = false
+		// An enter/exit space animation shrinks the room the row reserves, and
+		// a hugging parent must follow it or the content behind it jumps when
+		// the animation ends.
+		total += h*space + me.Top + me.Bottom
+		prev, first = space, false
 	}
 	return total
 }
@@ -1476,7 +1506,7 @@ func (e *Engine) contentWidth(k *tree.NodeBase, availW, h float64, mt m3.Metrics
 	spacing := e.containerSpacing(k)
 	total := mt.Left + mt.Right
 	horizontal := flowHorizontal(k)
-	first := true
+	first, prev := true, 1.0
 	for _, c := range visibleChildren(k) {
 		w, _ := e.natural(c, availW-mt.Left-mt.Right, h)
 		if v := c.Width(); v >= 0 {
@@ -1489,11 +1519,12 @@ func (e *Engine) contentWidth(k *tree.NodeBase, availW, h float64, mt m3.Metrics
 			total = maxf(total, w+mt.Left+mt.Right+me.Left+me.Right)
 			continue
 		}
+		space := c.LayoutSpace()
 		if !first {
-			total += spacing
+			total += spacing * prev
 		}
-		total += w + me.Left + me.Right
-		first = false
+		total += w*space + me.Left + me.Right
+		prev, first = space, false
 	}
 	return total
 }
@@ -1972,7 +2003,8 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 	innerH := maxf(availH-insetH, 0)
 	var mainSum, maxW, maxH float64
 	widths := make([]float64, len(kids))
-	var usedMain, totalFlex float64
+	var usedMain, totalFlex, prev float64
+	prev = 1
 	for i, c := range kids {
 		var cw, ch float64
 		if stack && c.Node().Kind() == "Positioned" {
@@ -1998,15 +2030,17 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 		// the children it then laid out, and it chose to scroll instead of
 		// hugging its content.
 		me := c.MarginEdges()
+		// Only the main axis opens or closes; the cross axis keeps its size.
+		space := c.LayoutSpace()
 		switch {
 		case horizontal:
-			mainSum += cw + me.Left + me.Right
+			mainSum += cw*space + me.Left + me.Right
 			usedMain += cw + me.Left + me.Right
 			totalFlex += c.Flex()
 		case stack:
 			mainSum = maxf(mainSum, cw)
 		default:
-			mainSum += ch + me.Top + me.Bottom
+			mainSum += ch*space + me.Top + me.Bottom
 		}
 		if stack {
 			maxW = maxf(maxW, cw)
@@ -2016,11 +2050,14 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 			maxH = maxf(maxH, ch+me.Top+me.Bottom)
 		}
 		if i > 0 && !stack {
-			mainSum += spacing
 			if horizontal {
+				mainSum += spacing * prev
 				usedMain += spacing
+			} else {
+				mainSum += spacing * prev
 			}
 		}
+		prev = space
 	}
 	if horizontal {
 		// A flex child's width is its share, not the whole row. Measuring every

@@ -646,11 +646,33 @@ func (t *Tree) reviveRow(row *loopRow, it eachIter) bool {
 	row.revivable = false
 	row.dead = false
 	t.updateRowScope(row, it)
+	t.cancelRemovals(row.nodes)
 	for _, n := range row.nodes {
 		n.removeAfterExit = false
 		n.SetVisible(true)
 	}
 	return true
+}
+
+// cancelRemovals keeps a revived row out of the pending-removal queue.
+func (t *Tree) cancelRemovals(nodes []*NodeBase) {
+	if len(t.removeOnExit) == 0 {
+		return
+	}
+	keep := t.removeOnExit[:0]
+	for _, n := range t.removeOnExit {
+		drop := false
+		for _, r := range nodes {
+			if r == n {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			keep = append(keep, n)
+		}
+	}
+	t.removeOnExit = keep
 }
 
 // refreshControls re-evaluates a reused row's continue/break with its new item.

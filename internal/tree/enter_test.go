@@ -58,6 +58,12 @@ func TestEnterExitOutKeepsItsSpace(t *testing.T) {
 		t.Fatalf("halfway opacity = %v", op)
 	}
 	tr.AdvanceEnterExit(0.06)
+	tr.AdvanceSpace(0)
+	tr.AdvanceSpace(0.05)
+	if box.LayoutSpace() <= 0 || box.LayoutSpace() >= 1 {
+		t.Fatalf("space halfway = %v", box.LayoutSpace())
+	}
+	tr.AdvanceSpace(0.06)
 	if box.TakesSpace() {
 		t.Fatal("the box still takes space after the effect")
 	}
@@ -194,5 +200,170 @@ func TestEnterExitFlyOffset(t *testing.T) {
 	dx, dy := box.EffectOffset()
 	if dx <= 0 || dy <= 0 {
 		t.Fatalf("offset = %v,%v", dx, dy)
+	}
+}
+
+// TestEnterExitSpaceFollowsVisibility: the layout box opens with the in and
+// closes only after the out has finished.
+func TestEnterExitSpaceFollowsVisibility(t *testing.T) {
+	tr, box := enterExitTree(t)
+	box.SetVisible(false)
+	tr.SyncEnterExit()
+	tr.AdvanceEnterExit(0)
+	tr.AdvanceEnterExit(0.2)
+	if got := box.LayoutSpace(); got != 1 {
+		t.Fatalf("space before the shrink = %v", got)
+	}
+	tr.AdvanceSpace(0)
+	tr.AdvanceSpace(0.05)
+	if got := box.LayoutSpace(); got <= 0 || got >= 1 {
+		t.Fatalf("space halfway through the shrink = %v", got)
+	}
+	tr.AdvanceSpace(0.06)
+	if box.ee.space != 0 {
+		t.Fatalf("space after the shrink = %v", box.ee.space)
+	}
+	if box.TakesSpace() {
+		t.Fatal("the box still takes space after the shrink")
+	}
+
+	box.SetVisible(true)
+	tr.SyncEnterExit()
+	if got := box.LayoutSpace(); got != 0 {
+		t.Fatalf("space at the start of the in = %v", got)
+	}
+	tr.AdvanceSpace(0)
+	tr.AdvanceSpace(0.05)
+	if got := box.LayoutSpace(); got <= 0 || got >= 1 {
+		t.Fatalf("space halfway through the grow = %v", got)
+	}
+	tr.AdvanceSpace(0.06)
+	if got := box.LayoutSpace(); got != 1 {
+		t.Fatalf("space after the grow = %v", got)
+	}
+}
+
+// TestEnterExitReopensSpaceWithoutIn: a node with only an out loses its room
+// while leaving; showing it again before the room is gone must reopen it
+// instead of leaving the node collapsed.
+func TestEnterExitReopensSpaceWithoutIn(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window {
+	Column {
+		id: box
+
+		out: fade {
+			duration: 100ms
+		}
+
+		Text { text: "x" }
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	n, _ := tr.ByID("box")
+	box := n.(*Column)
+	tr.SyncEnterExit()
+
+	box.SetVisible(false)
+	tr.SyncEnterExit()
+	tr.AdvanceEnterExit(0)
+	tr.AdvanceEnterExit(0.06)
+	tr.AdvanceEnterExit(0.06)
+	tr.AdvanceSpace(0)
+	tr.AdvanceSpace(0.05)
+	if s := box.LayoutSpace(); s <= 0 || s >= 1 {
+		t.Fatalf("space halfway closed = %v", s)
+	}
+
+	box.SetVisible(true)
+	tr.SyncEnterExit()
+	if s := box.LayoutSpace(); s <= 0 || s >= 1 {
+		t.Fatalf("space after showing again = %v, want the open share kept", s)
+	}
+	for i := 0; i < 3; i++ {
+		tr.AdvanceSpace(0.05)
+	}
+	if s := box.LayoutSpace(); s != 1 {
+		t.Fatalf("space after reopening = %v", s)
+	}
+	if !box.TakesSpace() {
+		t.Fatal("the shown node does not take space")
+	}
+}
+
+// TestEnterExitDelayedInWaits: an in with a delay keeps the row collapsed
+// until the effect starts, then opens the room with it.
+func TestEnterExitDelayedInWaits(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window {
+	Column {
+		id: box
+		in: fade {
+			duration: 100ms
+			delay: 200ms
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	n, _ := tr.ByID("box")
+	box := n.(*Column)
+	tr.SyncEnterExit()
+
+	box.SetVisible(false)
+	tr.SyncEnterExit()
+	tr.AdvanceEnterExit(0.2)
+	box.SetVisible(true)
+	tr.SyncEnterExit()
+	if got := box.LayoutSpace(); got != 0 {
+		t.Fatalf("space during the delay = %v, want 0", got)
+	}
+	tr.AdvanceEnterExit(0)
+	tr.AdvanceEnterExit(0.1)
+	tr.AdvanceSpace(0)
+	if got := box.LayoutSpace(); got != 0 {
+		t.Fatalf("space before the delay ended = %v, want 0", got)
+	}
+	tr.AdvanceEnterExit(0.11)
+	tr.AdvanceSpace(0)
+	tr.AdvanceSpace(0.05)
+	if got := box.LayoutSpace(); got <= 0 || got >= 1 {
+		t.Fatalf("space after the delay = %v", got)
+	}
+	tr.AdvanceSpace(0.06)
+	if got := box.LayoutSpace(); got != 1 {
+		t.Fatalf("space at the end of the open = %v", got)
+	}
+}
+
+// TestEnterExitInstantTakesItsRoom: a zero-duration effect changes the room in
+// the same frame, so it does not leave a 100ms gap with no picture.
+func TestEnterExitInstantTakesItsRoom(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window {
+	Column {
+		id: box
+		in: fade { duration: 0ms }
+		out: fade { duration: 0ms }
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	n, _ := tr.ByID("box")
+	box := n.(*Column)
+	tr.SyncEnterExit()
+
+	box.SetVisible(false)
+	tr.SyncEnterExit()
+	tr.AdvanceEnterExit(0)
+	tr.AdvanceEnterExit(0.01)
+	if box.ee.leaving || box.ee.spaceActive {
+		t.Fatal("an instant out left an animation")
+	}
+	box.SetVisible(true)
+	tr.SyncEnterExit()
+	if got := box.LayoutSpace(); got != 1 {
+		t.Fatalf("space after an instant in = %v, want 1", got)
 	}
 }

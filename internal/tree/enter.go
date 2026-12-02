@@ -36,6 +36,11 @@ type Effect struct {
 // duration out.
 const DefaultEffectDuration = 200 * time.Millisecond
 
+// SpaceDuration is how long the layout box takes to open or close around an
+// in/out effect. The picture keeps its own effect timing; this one is about the
+// room the row takes in its parent.
+const SpaceDuration = 100 * time.Millisecond
+
 // effectFromSyntax fills the defaults and reads the entries the design wrote.
 // The checker has already rejected unknown names and keys; a value that does
 // not fit is ignored here so a bad design still builds.
@@ -147,6 +152,17 @@ type enterExitState struct {
 	opacity        float64
 	dx, dy         float64
 	scale          float64
+
+	// space is the share of the row's main-axis box the node currently
+	// reserves. An in effect opens it from 0 over SpaceDuration; an out
+	// shrinks it after the picture is gone.
+	space        float64
+	spaceActive  bool
+	spaceGrow    bool
+	spaceStepped bool
+	spaceElapsed time.Duration
+	spaceFrom    float64
+	spaceWait    bool // an in with a delay has not opened its room yet
 }
 
 // NamedEffect builds the named prop for an `in` or `out` cell.
@@ -161,7 +177,7 @@ func (b *NodeBase) listEnterExit() {
 		return
 	}
 	b.enterExitListed = true
-	b.ee.opacity, b.ee.scale = 1, 1
+	b.ee.opacity, b.ee.scale, b.ee.space = 1, 1, 1
 	b.tree.enterExitNodes = append(b.tree.enterExitNodes, b)
 }
 
@@ -195,6 +211,148 @@ func (b *NodeBase) EffectOffset() (dx, dy float64) {
 		return 0, 0
 	}
 	return b.ee.dx, b.ee.dy
+}
+
+// LayoutSpace is the share of the node's box its parent's flow reserves while
+// the enter/exit space animation runs. A value of 1 means the full box.
+func (b *NodeBase) LayoutSpace() float64 {
+	if b.ee.spaceWait {
+		// A delayed in has not started: the row keeps no room and shows
+		// nothing until the effect begins.
+		return 0
+	}
+	if b.ee.spaceActive {
+		return clamp01(b.ee.space)
+	}
+	if b.ee.leaving && b.ee.space < 1 {
+		return clamp01(b.ee.space)
+	}
+	return 1
+}
+
+// startSpaceGrow opens the row's space from from over SpaceDuration.
+func (b *NodeBase) startSpaceGrow(from float64) {
+	ee := &b.ee
+	if ee.spaceActive && ee.spaceGrow {
+		return
+	}
+	ee.space = from
+	ee.spaceFrom = from
+	ee.spaceActive, ee.spaceGrow, ee.spaceStepped = true, true, false
+	ee.spaceElapsed = 0
+	b.mark(DirtyLayout)
+}
+
+// enterSpace starts the room an in effect needs. A fresh enter opens from
+// nothing; a node that was still shrinking keeps the part already open, so
+// showing it again does not jump the rows back up.
+func (b *NodeBase) enterSpace() {
+	ee := &b.ee
+	if ee.spaceActive {
+		if !ee.spaceGrow {
+			b.startSpaceGrow(ee.space)
+		}
+		return
+	}
+	from := 0.0
+	if ee.space < 1 {
+		from = ee.space
+	}
+	b.startSpaceGrow(from)
+}
+
+// reopenSpace restores the room of a node that becomes visible again without
+// an in effect of its own; a node that never closed its room stays put.
+func (b *NodeBase) reopenSpace() {
+	if !b.ee.spaceActive && b.ee.space >= 1 {
+		return
+	}
+	b.enterSpace()
+}
+
+// openEnterSpace starts the room an in effect needs. An effect with a delay
+// opens it when the delay is over, so the box is not empty while it waits.
+func (b *NodeBase) openEnterSpace() {
+	ee := &b.ee
+	eff := b.enter.Get()
+	if eff.Delay <= 0 && eff.Duration <= 0 {
+		// An instant in takes its room at once, like its picture.
+		ee.spaceWait, ee.spaceActive, ee.space = false, false, 1
+		return
+	}
+	ee.spaceWait = eff.Delay > 0 && !ee.spaceActive && ee.space >= 1
+	if !ee.spaceWait {
+		b.enterSpace()
+	}
+}
+
+// startSpaceShrink closes the row's space after its out has finished.
+func (b *NodeBase) startSpaceShrink() {
+	ee := &b.ee
+	if ee.spaceActive && !ee.spaceGrow {
+		return
+	}
+	ee.spaceFrom = ee.space
+	ee.spaceActive, ee.spaceGrow, ee.spaceStepped = true, false, false
+	ee.spaceElapsed = 0
+	b.mark(DirtyLayout)
+}
+
+// AdvanceSpace steps the layout-box animation. It runs before layout, so the
+// parent places the row at the size it has this frame.
+func (t *Tree) AdvanceSpace(dt float64) bool {
+	if len(t.enterExitNodes) == 0 {
+		return false
+	}
+	running := false
+	elapsed := time.Duration(dt * float64(time.Second))
+	for _, b := range t.enterExitNodes {
+		ee := &b.ee
+		if ee.spaceWait {
+			if ee.elapsed < ee.delay {
+				continue
+			}
+			ee.spaceWait = false
+			if ee.dur <= 0 {
+				ee.spaceActive, ee.space = false, 1
+				b.mark(DirtyLayout)
+				continue
+			}
+			b.startSpaceGrow(0)
+		}
+		if !ee.spaceActive {
+			continue
+		}
+		running = true
+		if !ee.spaceStepped {
+			ee.spaceStepped = true
+		} else {
+			ee.spaceElapsed += elapsed
+		}
+		p := float64(ee.spaceElapsed) / float64(SpaceDuration)
+		if p > 1 {
+			p = 1
+		}
+		if ee.spaceGrow {
+			p = timingCurve("ease-out", p)
+			ee.space = ee.spaceFrom + (1-ee.spaceFrom)*p
+		} else {
+			p = timingCurve("ease-in", p)
+			ee.space = ee.spaceFrom * (1 - p)
+		}
+		b.mark(DirtyLayout)
+		if ee.spaceElapsed < SpaceDuration {
+			continue
+		}
+		ee.spaceActive = false
+		if ee.spaceGrow {
+			ee.space = 1
+			continue
+		}
+		ee.space = 0
+		b.finishExit(t)
+	}
+	return running
 }
 
 // resetPaint puts the effect back at the identity transform.
@@ -237,19 +395,37 @@ func (t *Tree) SyncEnterExit() bool {
 			if b.enter.Get().Kind == "" || b.enter.Get().Kind == "none" {
 				b.resetPaint()
 				ee.active, ee.entering, ee.pendingIn = false, false, false
+				// An out that was cut short still owes the room it closed.
+				b.reopenSpace()
 				continue
 			}
-			// The box is only known after layout, so the enter starts there.
+			// The box is only known after layout, so the enter starts there;
+			// the space opens from this frame on.
 			ee.pendingIn = true
+			b.openEnterSpace()
 			changed = true
 			continue
 		}
 		if ee.pendingIn {
 			// Shown and hidden before the first paint: there is nothing to
-			// show, so no out is owed.
+			// show, so no out is owed and the room was never seen.
 			ee.pendingIn = false
 			b.resetPaint()
 			ee.active, ee.entering, ee.leaving = false, false, false
+			ee.spaceActive, ee.spaceWait, ee.space = false, false, 1
+			b.mark(DirtyLayout)
+			b.queueRemoval(t)
+			continue
+		}
+		if ee.spaceWait {
+			// The in never began, so there is no picture to animate out and
+			// the row should not pop open just to leave.
+			ee.spaceWait = false
+			b.resetPaint()
+			ee.active, ee.entering, ee.leaving = false, false, false
+			ee.spaceActive, ee.space = false, 1
+			b.mark(DirtyLayout)
+			b.queueRemoval(t)
 			continue
 		}
 		if b.beginExit() {
@@ -303,6 +479,7 @@ func (b *NodeBase) beginExit() bool {
 	}
 	wasActive := ee.active
 	ee.entering, ee.leaving, ee.active = false, true, true
+	ee.spaceWait = false
 	ee.delay, ee.dur, ee.easing = eff.Delay, eff.Duration, eff.Easing
 	ee.elapsed, ee.stepped = 0, false
 	if wasActive {
@@ -380,14 +557,17 @@ func (t *Tree) AdvanceEnterExit(dt float64) bool {
 			if ee.entering {
 				b.resetPaint()
 				ee.active, ee.entering = false, false
-			} else {
+			} else if ee.dur <= 0 {
+				// An instant out leaves at once, with no room to close.
 				b.resetPaint()
-				ee.active, ee.leaving = false, false
-				b.mark(DirtyLayout)
-				if b.removeAfterExit {
-					b.removeAfterExit = false
-					t.removeOnExit = append(t.removeOnExit, b)
-				}
+				b.finishExit(t)
+			} else {
+				// The picture stays gone while the gap closes: the out's far
+				// values remain on screen until the space shrink ends.
+				ee.opacity = 0
+				ee.active, ee.entering = false, false
+				b.startSpaceShrink()
+				b.mark(DirtyPaint)
 			}
 		}
 	}
@@ -407,6 +587,24 @@ func (b *NodeBase) startEnterOnBuild() {
 	b.ee.synced = true
 	b.ee.lastVisible = true
 	b.ee.pendingIn = true
+	b.openEnterSpace()
+}
+
+// finishExit ends an out: the node hides, or leaves the tree when a fill
+// already dropped it.
+func (b *NodeBase) finishExit(t *Tree) {
+	b.ee.leaving = false
+	b.mark(DirtyLayout)
+	b.queueRemoval(t)
+}
+
+// queueRemoval takes a row the fill already dropped out of the tree once the
+// effect pass ends.
+func (b *NodeBase) queueRemoval(t *Tree) {
+	if b.removeAfterExit {
+		b.removeAfterExit = false
+		t.removeOnExit = append(t.removeOnExit, b)
+	}
 }
 
 // hasExit reports whether the node has an out effect to play when a keyed loop

@@ -360,6 +360,12 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	x += br.X
 	y += br.Y
 	r := tree.Rect{X: x, Y: y, W: br.W, H: br.H}
+	if b.LayoutSpace() < 1 {
+		// The enter/exit space animation exposes the box a slice at a time;
+		// the content keeps its full layout and is cut at the opening edge.
+		clip = intersect(clip, r)
+		shadowClip = intersect(shadowClip, r)
+	}
 	// A node laid out with no area has nothing to show: its fill would be
 	// invisible anyway, and an icon or a label would otherwise land on the
 	// parent's origin (a collapsed FAB menu, for one). Children still walk, so
@@ -508,6 +514,10 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 	x += bounds.X
 	y += bounds.Y
 	r := tree.Rect{X: x, Y: y, W: bounds.W, H: bounds.H}
+	if b.LayoutSpace() < 1 {
+		clip = intersect(clip, r)
+		shadowClip = intersect(shadowClip, r)
+	}
 	empty := bounds.W <= 0 || bounds.H <= 0
 
 	from := len(l.Ops)

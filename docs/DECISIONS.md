@@ -3405,3 +3405,18 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   than it has, and a moved break drops or builds the rows after it. The
   name `key` was already TableColumn's data-field name, which is now
   `columnKey`, so the common property has one meaning.
+
+- **An in/out effect opens and closes its room over 100ms.** A row that appeared
+  or left used to take its full box in the frame its visibility changed, so the
+  rows around it jumped by a row height even though the picture animated. The
+  layout now reserves a share of the child's main-axis box (LayoutSpace) that
+  grows from 0 with the in and shrinks to 0 after the out has finished; the
+  content keeps its full layout and the paint pass clips it at the moving edge.
+  The gap after the child scales with it, and a hugging parent measures the
+  opened share, so the content around the box follows the animation too. The
+  100ms is fixed rather than taken from the effect, because the effect's
+  duration is about the picture and the room must be gone by the time a removed
+  row leaves the tree. A delayed in keeps the row closed until the delay ends.
+  Flow containers are covered (Column, Row, Flex, Wrap); a Grid cell keeps its
+  slot because its columns are shared, and a Stack/Positioned child takes no
+  room in the flow.
