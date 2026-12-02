@@ -254,6 +254,10 @@ func (d *gpuDriver) close() {
 		d.app.watcher = nil
 	}
 	d.app.closeWebviews()
+	// Audio streams are SDL objects: destroying one after SDL_Quit frees
+	// memory SDL has already torn down. Run's close happens before App.Close,
+	// so the players go here and Close's second call finds none.
+	d.app.closeMedia()
 	if d.gpu != nil {
 		d.gpu.Release()
 		d.gpu = nil
