@@ -14,9 +14,9 @@ const tableUI = `Window {
 			id: table
 			width: 400
 			selectable: single
-			TableColumn { key: "name" label: "Name" width: 200 sortable: true }
-			TableColumn { key: "role" label: "Role" sortable: true }
-			TableColumn { key: "age" label: "Age" width: 80 align: end numeric: true sortable: true }
+			TableColumn { columnKey: "name" label: "Name" width: 200 sortable: true }
+			TableColumn { columnKey: "role" label: "Role" sortable: true }
+			TableColumn { columnKey: "age" label: "Age" width: 80 align: end numeric: true sortable: true }
 
 			TableRow { TableCell { value: "Kaan" Text { text: "Kaan" } } TableCell { value: "Engineer" Text { text: "Engineer" } } TableCell { value: "31" Text { text: "31" } } }
 			TableRow { TableCell { value: "Ada" Text { text: "Ada" } } TableCell { value: "Mathematician" Text { text: "Mathematician" } } TableCell { value: "36" Text { text: "36" } } }
@@ -227,9 +227,9 @@ const tableUIMulti = `Window { Column { Table {
 	id: table
 	width: 400
 	selectable: multiple
-	TableColumn { key: "name" label: "Name" width: 200 sortable: true }
-	TableColumn { key: "role" label: "Role" sortable: true }
-	TableColumn { key: "age" label: "Age" width: 80 align: end numeric: true sortable: true }
+	TableColumn { columnKey: "name" label: "Name" width: 200 sortable: true }
+	TableColumn { columnKey: "role" label: "Role" sortable: true }
+	TableColumn { columnKey: "age" label: "Age" width: 80 align: end numeric: true sortable: true }
 	TableRow { TableCell { value: "Kaan" Text { text: "Kaan" } } TableCell { value: "Engineer" Text { text: "Engineer" } } TableCell { value: "31" Text { text: "31" } } }
 	TableRow { TableCell { value: "Ada" Text { text: "Ada" } } TableCell { value: "Mathematician" Text { text: "Mathematician" } } TableCell { value: "36" Text { text: "36" } } }
 	TableRow { TableCell { value: "Linus" Text { text: "Linus" } } TableCell { value: "Kernel" Text { text: "Kernel" } } TableCell { value: "54" Text { text: "54" } } }

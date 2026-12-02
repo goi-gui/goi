@@ -68,7 +68,10 @@ type Hooks struct {
 type NodeBase struct {
 	id     string
 	parent *NodeBase
-	kids   []*NodeBase
+	// key is the row identity a for loop matches on. It never paints; a
+	// keyed fill uses it to keep the same node for the same item.
+	key  Prop[string]
+	kids []*NodeBase
 
 	bounds Rect
 	// autoW and autoH are the sizes layout last gave a node whose width or
@@ -267,6 +270,9 @@ type NodeBase struct {
 	enter, exit     Prop[Effect]
 	ee              enterExitState
 	enterExitListed bool
+	// removeAfterExit marks a loop row the fill dropped: once its out effect
+	// ends, the node goes with it.
+	removeAfterExit bool
 }
 
 // NodeBase returns the node's shared state.

@@ -291,7 +291,7 @@ Window {
 // magnitude rather than by its text: 9 before 42, not after.
 func TestTableCellNumericValueSortsAsNumber(t *testing.T) {
 	const src = `Window { Table {
-		TableColumn { key: "n" label: "N" sortable: true }
+		TableColumn { columnKey: "n" label: "N" sortable: true }
 		TableRow { TableCell { value: 42 } }
 		TableRow { TableCell { value: 9 } }
 		TableRow { TableCell { value: 7.5 } }

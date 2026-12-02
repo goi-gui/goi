@@ -135,7 +135,7 @@ var props = map[string][]string{
 	"List":             {},
 	"ListItem":         {"label", "supporting", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "labelColor", "supportingColor", "disabled", "selected"},
 	"Table":            {"variant", "striped", "showHeader", "stickyHeader", "rowHeight", "headerHeight", "sortColumn", "sortAscending", "selectable", "selectedRow", "selectionColor", "resizable"},
-	"TableColumn":      {"label", "icon", "filledIcon", "key", "align", "sortable", "numeric"},
+	"TableColumn":      {"label", "icon", "filledIcon", "columnKey", "align", "sortable", "numeric"},
 	"TableRow":         {"selected", "disabled"},
 	"TableCell":        {"value", "icon", "filledIcon", "align"},
 	"Menu":             {},

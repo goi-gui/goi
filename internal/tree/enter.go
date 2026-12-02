@@ -371,8 +371,43 @@ func (t *Tree) AdvanceEnterExit(dt float64) bool {
 				b.resetPaint()
 				ee.active, ee.leaving = false, false
 				b.mark(DirtyLayout)
+				if b.removeAfterExit {
+					b.removeAfterExit = false
+					t.removeOnExit = append(t.removeOnExit, b)
+				}
 			}
 		}
 	}
+	// A loop row that finished its out leaves the tree now; the walk above must
+	// not be mutated under itself, so the removals land here.
+	if len(t.removeOnExit) > 0 {
+		for _, n := range t.removeOnExit {
+			if t.live(n) {
+				t.Remove(n.Node())
+			}
+		}
+		t.removeOnExit = t.removeOnExit[:0]
+		changed = true
+	}
 	return changed
+}
+
+// startEnterOnBuild makes a row that a data fill just inserted play its in
+// effect. A node that is already in the tree at startup does not animate; a
+// later insert does.
+func (b *NodeBase) startEnterOnBuild() {
+	if b.enter.Get().Kind == "" || b.enter.Get().Kind == "none" || !b.Visible() {
+		return
+	}
+	b.listEnterExit()
+	b.ee.synced = true
+	b.ee.lastVisible = true
+	b.ee.pendingIn = true
+}
+
+// hasExit reports whether the node has an out effect to play when a keyed loop
+// drops it.
+func (b *NodeBase) hasExit() bool {
+	e := b.exit.Get()
+	return e.Kind != "" && e.Kind != "none"
 }

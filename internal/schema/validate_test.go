@@ -74,7 +74,7 @@ Window { Button { onClick: func() { store.Test.onPick(name) } } }`,
 		`Window { Image { src: cover } }`:                        "not a variable",
 		`Window { Text { fontFamily: Roboto } }`:                 "not a variable",
 		`Window { BarChart { categories: ["Direct", Search] } }`: "not a variable",
-		`Window { Table { TableColumn { key: name } } }`:         "not a variable",
+		`Window { Table { TableColumn { columnKey: name } } }`:   "not a variable",
 		`Window { Map { center: Paris } }`:                       "not a variable",
 	}
 	for src, want := range bad {
@@ -1268,5 +1268,34 @@ func TestValidateEffect(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("diagnostics = %v, want %q", diag, want)
 		}
+	}
+}
+
+// TestKeyOnlyOnLoopRows checks where a key can be written.
+func TestKeyOnlyOnLoopRows(t *testing.T) {
+	ok, diag := validate(t, `store App { rows []row }
+type row struct { id string }
+Window {
+	Column {
+		for _, r := range store.App.rows {
+			Text { key: r.id text: r.id }
+		}
+	}
+}`)
+	if ok == nil || !diag.Empty() {
+		t.Fatalf("a keyed row did not validate: %v", diag)
+	}
+	_, diag = validate(t, `Window {
+	Column {
+		Text { key: "stray" }
+		for _, r := range store.App.rows {
+			Row {
+				Text { key: r.id }
+			}
+		}
+	}
+}`)
+	if diag.Empty() {
+		t.Fatal("keys outside the row root validated")
 	}
 }

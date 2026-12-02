@@ -357,6 +357,9 @@ var common = []Prop{
 	{Name: "transition", Type: TypeTransition, Dirty: DirtyNone, Common: true},
 	// in and out describe the visual state a visibility change comes from and
 	// goes to; see the Enter and exit guide.
+	// key names a row for a for loop, so a data fill can keep the same nodes
+	// for the same item; see the Lists guide.
+	{Name: "key", Type: TypeScalar, Dirty: DirtyNone, Common: true},
 	{Name: "in", Type: TypeEffect, Dirty: DirtyNone, Common: true},
 	{Name: "out", Type: TypeEffect, Dirty: DirtyNone, Common: true},
 	{Name: "visible", Type: TypeBool, Dirty: DirtyLayout, Default: true, Common: true},

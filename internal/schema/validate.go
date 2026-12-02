@@ -151,6 +151,9 @@ type validator struct {
 	// its props and its body, and the caller's loop is only in scope at the
 	// first copy.
 	funcCaptures map[string][]syntax.Field
+	// keyProps marks the key properties a loop body may write: a row's direct
+	// children. Any other key has no row to name.
+	keyProps map[*syntax.Property]bool
 }
 
 func (v *validator) add(at, end syntax.Pos, msg, hint string) {
@@ -477,6 +480,10 @@ func (v *validator) walk(e *syntax.Element, parent string) {
 		}
 		seen[p.Name] = at
 
+		if p.Name == "key" && !v.keyProps[p] {
+			v.add(at, at+syntax.Pos(len(p.Name)),
+				"key is only allowed on a direct child of a for loop", "write it on the element the loop repeats")
+		}
 		pd := def.Prop(p.Name)
 		if pd == nil {
 			if _, ok := Event(p.Name); ok && def.HasEvent(p.Name) {
@@ -644,6 +651,24 @@ func (v *validator) walkArm(members []syntax.Member, parent string) {
 
 // walkFor validates a range loop and binds its loop variables.
 func (v *validator) walkFor(blk *syntax.Block, parent string) {
+	// A key names the row, so it belongs to the direct children of the loop
+	// body; one written on a nested element has no row to name.
+	if len(blk.Branches) > 0 {
+		if v.keyProps == nil {
+			v.keyProps = map[*syntax.Property]bool{}
+		}
+		for _, m := range blk.Branches[0].Members {
+			el, ok := m.(*syntax.Element)
+			if !ok {
+				continue
+			}
+			for _, p := range el.Props() {
+				if p.Name == "key" {
+					v.keyProps[p] = true
+				}
+			}
+		}
+	}
 	keyShape, valShape, keyType, valType := v.checkForRange(blk)
 	defer func() {
 		v.scopes = v.scopes[:len(v.scopes)-1]

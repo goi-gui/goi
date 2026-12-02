@@ -35,6 +35,12 @@ type Tree struct {
 	// enterExitNodes lists the nodes with an in or out effect, which the frame
 	// pass watches for visibility changes and steps while one runs.
 	enterExitNodes []*NodeBase
+	// removeOnExit collects nodes whose out finished on the frame it ended, so
+	// the effect walk is not mutated while it runs.
+	removeOnExit []*NodeBase
+	// suppressHooks keeps buildRow quiet while OnEach replays a hook over the
+	// rows that already exist, so one registration does not run it twice.
+	suppressHooks bool
 	// viewW and viewH are the last viewport in logical pixels, so an expression
 	// can read window.width and window.height. modifierW is the width the last
 	// breakpoint pass used; layout may measure at another width in a test, so
@@ -618,6 +624,7 @@ func defaultValueLiteral(v any) syntax.Value {
 func newNodeBase() NodeBase {
 	return NodeBase{
 		visible:           newProp(nil, "visible", DirtyLayout, true),
+		key:               newProp(nil, "key", DirtyPaint, ""),
 		margin:            newProp(nil, "margin", DirtyLayout, 0.0),
 		padding:           newProp(nil, "padding", DirtyLayout, 0.0),
 		paddingX:          newProp(nil, "paddingX", DirtyLayout, -1.0),

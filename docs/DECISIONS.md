@@ -3393,3 +3393,14 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   to `goiCurrentProps`/`goiCurrentStore`, which read the state of the instance
   whose interpreted call is running; `programInstance` sets and restores it
   around calls, hooks and inline functions.
+
+- **A key gives a loop row identity; `TableColumn.key` became `columnKey`.** A
+  `for` fill used to remove every row and build it again, so an editing field
+  lost its focus, a scroll its offset and an open popover its state. A
+  `key` on a direct child of the loop body names the row: matching keys keep
+  their nodes, update the loop scopes in place and move to the new order. All
+  rows must have a key or the fill falls back to position; duplicate keys keep
+  the first row and log a warning; loops with `break`/`continue` stay on the
+  position path because their built members can change without the data. The
+  name `key` was already TableColumn's data-field name, which is now
+  `columnKey`, so the common property has one meaning.

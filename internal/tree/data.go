@@ -1,8 +1,10 @@
 package tree
 
 import (
+	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/goi-gui/goi/internal/syntax"
@@ -17,6 +19,24 @@ type loopRow struct {
 	// dead marks a row the next fill replaced. A nested loop built in it keeps a
 	// pointer to the row, so it can tell that its own empty result is stale.
 	dead bool
+	// key is the identity the design gave this row, when it wrote one.
+	key string
+	// value is the item the row was built for, kept so an OnEach hook can be
+	// replayed over a row a keyed fill reused.
+	value any
+	// idxSc and valSc are the loop-variable scopes the row was built with.
+	// A keyed fill updates their values in place, so the expressions in the
+	// reused nodes read the new item without being rebuilt.
+	idxSc, valSc *scope
+	// oldIndex is the row's position before the last keyed fill, used to keep
+	// a row that is playing its out in its old place.
+	oldIndex int
+}
+
+// leavingRow is an out-of-date row that is still painting its out effect.
+type leavingRow struct {
+	row   *loopRow
+	index int
 }
 
 // loopControl is one continue or break in a loop row. arm is the enclosing if
@@ -74,6 +94,19 @@ type eachBlock struct {
 	// rows are the rows the last fill produced, so the next fill can mark them
 	// dead for their nested loops.
 	rows []*loopRow
+	// leaving holds the rows that are still playing their out effect after the
+	// data stopped naming them.
+	leaving []*leavingRow
+	// controls marks a loop whose body uses break or continue; identity reuse
+	// is off there, because the set of built members can change without the
+	// data changing.
+	controls bool
+	// keyable is true when the body writes a key, so an empty list still knows
+	// that its rows can leave with an effect instead of vanishing.
+	keyable bool
+	// initialized separates the first build from a later data fill: only a
+	// later fill makes a new row play its in effect.
+	initialized bool
 	// dead marks a nested loop whose parent row was removed. A SetData snapshot
 	// can still name it after an outer fill pruned it, so fillEach must skip it.
 	dead bool
@@ -289,8 +322,18 @@ func (t *Tree) OnEach(data string, fn func(Node, any)) {
 	// Rows that already exist are hooked now, so registering after the first
 	// fill still works.
 	for _, eb := range append([]*eachBlock(nil), t.eachs...) {
-		if eb.listName == data && t.live(eb.parent) {
+		if eb.listName != data || !t.live(eb.parent) {
+			continue
+		}
+		if !eb.initialized {
+			t.suppressHooks = true
 			t.fillEach(eb)
+			t.suppressHooks = false
+		}
+		for _, row := range eb.rows {
+			if len(row.nodes) > 0 {
+				fn(row.nodes[0].node, row.value)
+			}
 		}
 	}
 }
@@ -319,6 +362,8 @@ func (t *Tree) buildFor(blk *syntax.Block, parent *NodeBase, hooks *Hooks) error
 	}
 	if len(blk.Branches) > 0 {
 		eb.arm = blk.Branches[0].Members
+		eb.keyable = armKeyable(eb.arm)
+		eb.controls = armHasControl(eb.arm)
 	}
 	if ref, ok := blk.Range.(*syntax.Ref); ok && ref.ID == "store" && len(ref.Path) > 0 {
 		eb.listName = ref.Prop + "." + strings.Join(ref.Path, ".")
@@ -354,57 +399,296 @@ func (t *Tree) fillEach(eb *eachBlock) {
 	if eb.dead || !t.live(eb.parent) {
 		return // its row is gone; prune marked the registration
 	}
+	// A new fill starts from a clean list: a row still playing its out cannot
+	// share a slot with the new order.
+	t.dropLeaving(eb)
+
+	pairs, ok := t.rangePairs(eb)
+	if !ok || len(pairs) == 0 {
+		old := eb.rows
+		eb.rows, eb.nodes = nil, nil
+		if eb.initialized && eb.keyable {
+			for i, row := range old {
+				t.leaveRow(eb, row, i)
+			}
+		} else {
+			for _, row := range old {
+				t.removeRow(row)
+			}
+		}
+		t.prune()
+		eb.parent.mark(DirtyLayout)
+		eb.initialized = true
+		return
+	}
+
+	iters := make([]eachIter, len(pairs))
+	keyed := eb.keyable && !eb.controls
+	for i, p := range pairs {
+		sc := eb.scope
+		var idxSc, valSc *scope
+		if eb.val != "" {
+			valSc = &scope{name: eb.val, value: p.value, parent: sc}
+			sc = valSc
+		}
+		if eb.key != "" {
+			idxSc = &scope{name: eb.key, value: p.key, parent: sc}
+			sc = idxSc
+		}
+		iters[i] = eachIter{pair: p, sc: sc, idxSc: idxSc, valSc: valSc}
+		if keyed {
+			k, ok := t.rowKey(eb, sc)
+			if !ok {
+				keyed = false
+				continue
+			}
+			iters[i].key = k
+		}
+	}
+	if keyed {
+		t.reuseEach(eb, iters)
+	} else {
+		t.rebuildEach(eb, iters)
+	}
+	eb.initialized = true
+}
+
+// eachIter is one prepared iteration: the range values, the scope chain a
+// reused row keeps, and the identity the design's key gives it.
+type eachIter struct {
+	pair         rangePair
+	sc           *scope
+	idxSc, valSc *scope
+	key          string
+}
+
+// rebuildEach is the index path: every row is new, which is what a loop with no
+// key, a missing key, or break/continue does.
+func (t *Tree) rebuildEach(eb *eachBlock, iters []eachIter) {
 	for _, row := range eb.rows {
 		row.dead = true
 	}
 	eb.rows = nil
 	for _, n := range eb.nodes {
-		t.Remove(n.node)
+		t.Remove(n.Node())
 	}
 	eb.nodes = nil
 
-	pairs, ok := t.rangePairs(eb)
-	if !ok || len(pairs) == 0 {
-		t.prune()
-		eb.parent.mark(DirtyLayout)
-		return
-	}
 	start := len(eb.parent.kids)
-	for _, p := range pairs {
-		sc := eb.scope
-		if eb.val != "" {
-			sc = &scope{name: eb.val, value: p.value, parent: sc}
-		}
-		if eb.key != "" {
-			sc = &scope{name: eb.key, value: p.key, parent: sc}
-		}
-		row := &loopRow{}
-		prevLoop := t.loop
-		prevBuilding := t.building
-		t.loop = &loopBuild{parent: eb.parent, row: row}
-		t.building = true
-		rows, err := t.buildInto(eb, eb.arm, sc, true)
-		t.building = prevBuilding
-		t.loop = prevLoop
-		if err != nil {
-			t.setErr(err)
-			break
-		}
-		row.nodes = rows
-		eb.rows = append(eb.rows, row)
+	for _, it := range iters {
+		row := t.buildRow(eb, it)
 		stop := t.applyLoopControls(row)
+		eb.rows = append(eb.rows, row)
 		eb.nodes = append(eb.nodes, row.nodes...)
-		if len(row.nodes) > 0 {
-			for _, fn := range t.eachHooks[eb.listName] {
-				fn(row.nodes[0].node, p.value)
-			}
-		}
 		if stop {
 			break
 		}
 	}
-	// buildInto appends to the parent; move the new rows back to the slot the
-	// loop occupied, so a sibling declared after the loop still paints after it.
+	t.moveRowsToSlot(eb, start)
+	t.prune()
+	eb.parent.mark(DirtyLayout)
+}
+
+// reuseEach keeps the row a key already named, updates its loop scopes in
+// place, builds only the new keys, and lets a dropped row paint its out before
+// it goes.
+func (t *Tree) reuseEach(eb *eachBlock, iters []eachIter) {
+	old := eb.rows
+	byKey := make(map[string]*loopRow, len(old))
+	for i, row := range old {
+		row.oldIndex = i
+		if row.key == "" {
+			continue
+		}
+		if _, exists := byKey[row.key]; !exists {
+			byKey[row.key] = row
+		}
+	}
+	used := make(map[*loopRow]bool, len(old))
+	seen := make(map[string]bool, len(iters))
+	active := make([]*loopRow, 0, len(iters))
+	order := make([]*NodeBase, 0, len(iters))
+	for _, it := range iters {
+		if seen[it.key] {
+			t.warnf("for: duplicate key %q; the first row wins", it.key)
+		}
+		seen[it.key] = true
+		if row, ok := byKey[it.key]; ok && !used[row] {
+			used[row] = true
+			row.dead = false
+			// The expressions in the kept nodes point at these scopes, so
+			// changing the value in place is what makes them read the new row.
+			if row.idxSc != nil {
+				row.idxSc.value = it.pair.key
+			}
+			row.value = it.pair.value
+			if row.valSc != nil {
+				row.valSc.value = it.pair.value
+			}
+			active = append(active, row)
+			order = append(order, row.nodes...)
+			t.refillNested(row)
+			continue
+		}
+		row := t.buildRow(eb, it)
+		if eb.initialized {
+			for _, n := range row.nodes {
+				n.startEnterOnBuild()
+			}
+		}
+		active = append(active, row)
+		order = append(order, row.nodes...)
+	}
+
+	leaving := make([]*leavingRow, 0)
+	for i, row := range old {
+		if used[row] {
+			continue
+		}
+		row.dead = true
+		if t.leaveRow(eb, row, i) {
+			leaving = append(leaving, &leavingRow{row: row, index: i})
+		}
+	}
+
+	eb.rows = active
+	eb.nodes = eb.nodes[:0]
+	for _, row := range active {
+		eb.nodes = append(eb.nodes, row.nodes...)
+	}
+	eb.leaving = append(eb.leaving, leaving...)
+
+	// A leaving row keeps its old slot so a delete does not move the row that
+	// is still fading out; the surviving rows already sit in their new order.
+	seq := order
+	for _, lr := range leaving {
+		seq = insertNodes(seq, lr.index, lr.row.nodes)
+	}
+	t.placeRows(eb, seq, old, active, leaving)
+	t.prune()
+	eb.parent.mark(DirtyLayout)
+}
+
+// buildRow builds one iteration and runs the app's row hooks for it. A reused
+// row skips both, which is the point of the key.
+func (t *Tree) buildRow(eb *eachBlock, it eachIter) *loopRow {
+	row := &loopRow{key: it.key, value: it.pair.value, idxSc: it.idxSc, valSc: it.valSc}
+	prevLoop, prevBuilding := t.loop, t.building
+	t.loop = &loopBuild{parent: eb.parent, row: row}
+	t.building = true
+	nodes, err := t.buildInto(eb, eb.arm, it.sc, true)
+	t.building = prevBuilding
+	t.loop = prevLoop
+	if err != nil {
+		t.setErr(err)
+	}
+	row.nodes = nodes
+	if len(row.nodes) > 0 && !t.suppressHooks {
+		for _, fn := range t.eachHooks[eb.listName] {
+			fn(row.nodes[0].node, it.pair.value)
+		}
+	}
+	return row
+}
+
+// refillNested brings the loops built inside a reused row up to date with the
+// item's new fields.
+func (t *Tree) refillNested(row *loopRow) {
+	for _, nested := range t.eachs {
+		if nested.owner == row && !nested.dead {
+			t.fillEach(nested)
+		}
+	}
+}
+
+// removeRow drops every node of a row at once.
+func (t *Tree) removeRow(row *loopRow) {
+	for _, n := range row.nodes {
+		if t.live(n) {
+			t.Remove(n.Node())
+		}
+	}
+	row.nodes = nil
+}
+
+// leaveRow removes a row that the data no longer names. A node with an out
+// keeps its box and picture until the effect ends; the rest go at once.
+func (t *Tree) leaveRow(eb *eachBlock, row *loopRow, index int) bool {
+	kept := row.nodes[:0]
+	animating := false
+	for _, n := range row.nodes {
+		if n.Visible() && n.hasExit() {
+			n.removeAfterExit = true
+			n.SetVisible(false)
+			kept = append(kept, n)
+			animating = true
+			continue
+		}
+		if t.live(n) {
+			t.Remove(n.Node())
+		}
+	}
+	row.nodes = kept
+	return animating
+}
+
+// dropLeaving removes rows whose out was cut short by another fill. A data
+// change starts a new order, and the old block cannot stay over it.
+func (t *Tree) dropLeaving(eb *eachBlock) {
+	if len(eb.leaving) == 0 {
+		return
+	}
+	for _, lr := range eb.leaving {
+		for _, n := range lr.row.nodes {
+			n.removeAfterExit = false
+			if t.live(n) {
+				t.Remove(n.Node())
+			}
+		}
+		lr.row.nodes = nil
+	}
+	eb.leaving = nil
+}
+
+// placeRows puts the loop's nodes back in its slot, in the order the fill
+// decided, without disturbing the siblings around the block.
+func (t *Tree) placeRows(eb *eachBlock, seq []*NodeBase, old, active []*loopRow, leaving []*leavingRow) {
+	loop := make(map[*NodeBase]bool, len(seq)+len(eb.nodes))
+	for _, row := range old {
+		for _, n := range row.nodes {
+			loop[n] = true
+		}
+	}
+	for _, row := range active {
+		for _, n := range row.nodes {
+			loop[n] = true
+		}
+	}
+	for _, lr := range leaving {
+		for _, n := range lr.row.nodes {
+			loop[n] = true
+		}
+	}
+	for _, n := range eb.nodes {
+		loop[n] = true
+	}
+	base := make([]*NodeBase, 0, len(eb.parent.kids))
+	for _, k := range eb.parent.kids {
+		if !loop[k] {
+			base = append(base, k)
+		}
+	}
+	at := min(eb.at, len(base))
+	out := make([]*NodeBase, 0, len(base)+len(seq))
+	out = append(out, base[:at]...)
+	out = append(out, seq...)
+	out = append(out, base[at:]...)
+	eb.parent.kids = out
+}
+
+// moveRowsToSlot is the index path's slot move: the rows were appended while
+// they were built, and go back where the loop was declared.
+func (t *Tree) moveRowsToSlot(eb *eachBlock, start int) {
 	k := eb.parent.kids
 	if added := k[start:]; len(added) > 0 {
 		at := min(eb.at, start)
@@ -416,8 +700,101 @@ func (t *Tree) fillEach(eb *eachBlock) {
 			eb.parent.kids = out
 		}
 	}
-	t.prune()
-	eb.parent.mark(DirtyLayout)
+}
+
+// insertNodes inserts nodes at i, keeping the rest of the order.
+func insertNodes(nodes []*NodeBase, i int, add []*NodeBase) []*NodeBase {
+	if i < 0 {
+		i = 0
+	}
+	if i > len(nodes) {
+		i = len(nodes)
+	}
+	out := make([]*NodeBase, 0, len(nodes)+len(add))
+	out = append(out, nodes[:i]...)
+	out = append(out, add...)
+	out = append(out, nodes[i:]...)
+	return out
+}
+
+// rowKey evaluates the first direct member's key. An element inside an if arm
+// is not a direct member, so a conditional row needs its key on the element
+// the condition shows.
+func (t *Tree) rowKey(eb *eachBlock, sc *scope) (string, bool) {
+	for _, m := range eb.arm {
+		el, ok := m.(*syntax.Element)
+		if !ok {
+			continue
+		}
+		p := el.Prop("key")
+		if p == nil {
+			continue
+		}
+		c := evalCtx{tree: t, sc: sc, src: eb.src, scopeID: eb.setupScope, node: eb.parent}
+		if v, ok := c.eval(p.Value, 0); ok {
+			if key, ok := keyString(v); ok {
+				return key, true
+			}
+		}
+	}
+	return "", false
+}
+
+// keyString canonicalizes a scalar key. Numbers use the same spelling a format
+// verb would, so 7 and "7" name the same row.
+func keyString(v any) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		return x, true
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64), true
+	case int:
+		return strconv.Itoa(x), true
+	case int64:
+		return strconv.FormatInt(x, 10), true
+	case bool:
+		return strconv.FormatBool(x), true
+	}
+	return "", false
+}
+
+// warnf reports a runtime problem without stopping a fill.
+func (t *Tree) warnf(format string, args ...any) {
+	if t.report != nil {
+		t.report(fmt.Errorf(format, args...))
+	}
+}
+
+// armKeyable reports whether a loop body writes a key on a direct member.
+func armKeyable(members []syntax.Member) bool {
+	for _, m := range members {
+		if el, ok := m.(*syntax.Element); ok && el.Prop("key") != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// armHasControl reports whether a loop body uses continue or break, in which
+// case the set of built members can change without the data changing, and
+// identity reuse stays off.
+func armHasControl(members []syntax.Member) bool {
+	for _, m := range members {
+		blk, ok := m.(*syntax.Block)
+		if !ok {
+			continue
+		}
+		switch blk.Kind {
+		case syntax.BlockContinue, syntax.BlockBreak:
+			return true
+		}
+		for _, br := range blk.Branches {
+			if armHasControl(br.Members) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // rangeValue resolves what a loop walks. A list is not a value to the expression

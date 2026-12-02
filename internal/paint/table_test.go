@@ -14,9 +14,9 @@ const tableSrc = `Window { Column {
 		id: table
 		width: 420
 		%s
-		TableColumn { key: "name" label: "Name" width: 200 sortable: true }
-		TableColumn { key: "role" label: "Role" %s }
-		TableColumn { key: "age" label: "Age" width: 80 align: end numeric: true sortable: true }
+		TableColumn { columnKey: "name" label: "Name" width: 200 sortable: true }
+		TableColumn { columnKey: "role" label: "Role" %s }
+		TableColumn { columnKey: "age" label: "Age" width: 80 align: end numeric: true sortable: true }
 
 		TableRow {
 			TableCell { value: "Kaan" Text { text: "Kaan" } }
@@ -172,9 +172,9 @@ func TestTablePercentWidths(t *testing.T) {
 	const src = `Window { Column { Table {
 		id: table
 		width: 500
-		TableColumn { key: "a" width: 10% }
-		TableColumn { key: "b" width: 100 }
-		TableColumn { key: "c" }
+		TableColumn { columnKey: "a" width: 10% }
+		TableColumn { columnKey: "b" width: 100 }
+		TableColumn { columnKey: "c" }
 		TableRow { TableCell { value: "a" Text { text: "a" } } TableCell { value: "b" Text { text: "b" } } TableCell { value: "c" Text { text: "c" } } }
 	} } }`
 	tr, diag := tree.BuildSource([]byte(src), nil)
@@ -545,7 +545,7 @@ func TestTableSortUsesValue(t *testing.T) {
 	const src = `Window { Column { Table {
 		id: table
 		width: 400
-		TableColumn { key: "when" label: "When" sortable: true }
+		TableColumn { columnKey: "when" label: "When" sortable: true }
 		TableRow { TableCell { value: "2026-02-01" Text { text: "1 Feb" } } }
 		TableRow { TableCell { value: "2025-12-24" Text { text: "24 Dec" } } }
 		TableRow { TableCell { value: "2026-01-15" Text { text: "15 Jan" } } }

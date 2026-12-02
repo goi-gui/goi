@@ -890,8 +890,8 @@ type TableColumn struct {
 func (*TableColumn) Kind() string { return "TableColumn" }
 
 func (c *TableColumn) namedProps() []NamedProp {
-	return append(c.propsExcept("TableColumn", "key", "align", "sortable", "numeric"),
-		StringProp(&c.NodeBase, "key", &c.Key),
+	return append(c.propsExcept("TableColumn", "columnKey", "align", "sortable", "numeric"),
+		StringProp(&c.NodeBase, "columnKey", &c.Key),
 		EnumProp(&c.NodeBase, "align", DirtyPaint, &c.Align, AlignValues),
 		BoolProp(&c.NodeBase, "sortable", DirtyPaint, &c.Sortable),
 		BoolProp(&c.NodeBase, "numeric", DirtyPaint, &c.Numeric),
