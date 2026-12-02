@@ -21,13 +21,14 @@ Popover {
 		Column {
 			for _, lang := range languages {
 				Button {
-					label: lang.Title
+					label:   lang.Title
 					onClick: func() {
 						store.Lang.selectLang()
 					}
 				}
+
 				Button {
-					label: "x"
+					label:   "x"
 					onClick: func() {
 						store.Lang.selectLang(lang.Code)
 					}
@@ -35,5 +36,8 @@ Popover {
 			}
 		}
 	}
-	Button { label: "Open" }
+
+	Button {
+		label: "Open"
+	}
 }
