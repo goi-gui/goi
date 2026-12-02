@@ -62,9 +62,33 @@ type programInstance struct {
 	inline    reflect.Value
 }
 
+// inlineImports adds the stdlib packages an inline body names, so a handler
+// may write fmt.Println without repeating the setup block's import list.
+func inlineImports(inlines []*syntax.FuncLit, imports []gosetup.Import) []gosetup.Import {
+	seen := map[string]bool{}
+	for _, im := range imports {
+		seen[im.Path] = true
+	}
+	for _, lit := range inlines {
+		if lit == nil || lit.Body == "" {
+			continue
+		}
+		_, extra := gosetup.PrepareImports("func _() {\n" + lit.Body + "\n}")
+		for _, im := range extra {
+			if seen[im.Path] {
+				continue
+			}
+			seen[im.Path] = true
+			imports = append(imports, im)
+		}
+	}
+	return imports
+}
+
 func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape, inlines []*syntax.FuncLit, ids []string, index int, m *machine) (*program, error) {
 	storePkg := fmt.Sprintf("goisetup%d", index)
 	body, imports := gosetup.PrepareImports(st.Code)
+	imports = inlineImports(inlines, imports)
 	src, err := programSource(st, body, imports, stores, shapes, inlines, ids, storePkg)
 	if err != nil {
 		return nil, err
