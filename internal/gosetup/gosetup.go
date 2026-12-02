@@ -367,13 +367,13 @@ func FuncSignature(params []syntax.Field, result *syntax.Type, shapes []syntax.D
 // ConvAll writes one conversion function per capture type and returns the
 // expression that turns a `v any` into that type. It is how an inline function
 // receives a loop variable as its declared Go type.
-func ConvAll(shapes []syntax.DataShape, types []syntax.Type, pkg string) (decl string, exprs []string) {
+func ConvAllKnown(shapes []syntax.DataShape, types []syntax.Type, known map[string]bool, pkg string) (decl string, exprs []string) {
 	shapeMap := make(map[string]*syntax.DataShape, len(shapes))
 	for i := range shapes {
 		shapeMap[shapes[i].Name] = &shapes[i]
 	}
 	conv := &convGen{
-		shapes: shapeMap, pkg: pkg, prefix: "goiCapConv",
+		shapes: shapeMap, pkg: pkg, prefix: "goiCapConv", known: known,
 		names: map[string]string{}, backNames: map[string]string{},
 	}
 	exprs = make([]string, len(types))
@@ -580,6 +580,7 @@ type convGen struct {
 	shapes    map[string]*syntax.DataShape
 	pkg       string
 	prefix    string
+	known     map[string]bool
 	names     map[string]string
 	funcs     []string
 	next      int
@@ -650,6 +651,22 @@ func (c *convGen) backExpr(t syntax.Type, expr string) string {
 	return c.back(t) + "(" + expr + ")"
 }
 
+// typeName is goType with the setup-declared types this program knows.
+func (c *convGen) typeName(t syntax.Type) string {
+	switch t.Kind {
+	case syntax.TypeSlice:
+		return "[]" + c.typeName(*t.Elem)
+	case syntax.TypeMap:
+		return "map[" + t.Name + "]" + c.typeName(*t.Elem)
+	case syntax.TypeFunc:
+		return "any"
+	}
+	if c.known[t.Name] {
+		return t.Name
+	}
+	return goType(t, c.shapes)
+}
+
 func (c *convGen) conv(t syntax.Type) string {
 	key := t.String()
 	if name, ok := c.names[key]; ok {
@@ -662,7 +679,7 @@ func (c *convGen) conv(t syntax.Type) string {
 	name := fmt.Sprintf("%s%d", prefix, c.next)
 	c.next++
 	c.names[key] = name
-	gt := goType(t, c.shapes)
+	gt := c.typeName(t)
 	var b strings.Builder
 	switch t.Kind {
 	case syntax.TypeSlice:
@@ -688,6 +705,10 @@ func (c *convGen) conv(t syntax.Type) string {
 		shape := c.shapes[t.Name]
 		fmt.Fprintf(&b, "func %s(v any) %s {\n", name, gt)
 		if shape == nil {
+			if c.known[t.Name] {
+				fmt.Fprintf(&b, "x, ok := v.(%s)\nif ok { return x }\nvar zero %s\nreturn zero\n}\n", gt, gt)
+				break
+			}
 			fmt.Fprintf(&b, "x, _ := v.(%s)\nreturn x\n}\n", gt)
 			break
 		}
@@ -705,12 +726,20 @@ func (c *convGen) conv(t syntax.Type) string {
 
 func (c *convGen) expr(t syntax.Type, v string) string {
 	if t.Kind == syntax.TypeScalar && c.shapes[t.Name] == nil {
+		if c.known[t.Name] {
+			return c.conv(t) + "(" + v + ")"
+		}
 		return scalarExpr(t, v, c.pkg)
 	}
 	if t.Kind == syntax.TypeFunc {
 		return v
 	}
 	return c.conv(t) + "(" + v + ")"
+}
+
+// ConvAll is ConvAllKnown without setup-declared type names.
+func ConvAll(shapes []syntax.DataShape, types []syntax.Type, pkg string) (decl string, exprs []string) {
+	return ConvAllKnown(shapes, types, nil, pkg)
 }
 
 // funcSig writes a handler type and the parameter names its generated wrapper

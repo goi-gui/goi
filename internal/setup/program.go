@@ -342,6 +342,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		return "", err
 	}
 	var consts, types, varDecls []programDecl
+	var typeNames []string
 	var funcs, methods []*ast.FuncDecl
 	hooks := map[string]*ast.FuncDecl{}
 	var varNodes []*ast.GenDecl
@@ -382,7 +383,9 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 			case token.TYPE:
 				types = append(types, block)
 				for _, spec := range d.Specs {
-					values = append(values, spec.(*ast.TypeSpec).Name.Name)
+					name := spec.(*ast.TypeSpec).Name.Name
+					typeNames = append(typeNames, name)
+					values = append(values, name)
 				}
 			case token.VAR:
 				varDecls = append(varDecls, block)
@@ -498,7 +501,11 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 			captureTypes = append(captureTypes, c.Type)
 		}
 	}
-	convDecl, convExprs := gosetup.ConvAll(shapes, captureTypes, storePkg)
+	knownTypes := make(map[string]bool, len(typeNames))
+	for _, name := range typeNames {
+		knownTypes[name] = true
+	}
+	convDecl, convExprs := gosetup.ConvAllKnown(shapes, captureTypes, knownTypes, storePkg)
 	var b strings.Builder
 	b.WriteString(gosetup.ImportBlock(imports))
 	if parts.Pre != "" {

@@ -1725,6 +1725,17 @@ func isExprValue(v syntax.Value) bool {
 func (v *validator) walkRefs(e *syntax.Element) {
 	def, ok := Lookup(e.Name)
 	if !ok {
+		// A slot wrapper has no definition of its own, but the elements the
+		// caller wrote inside it still need their references checked. An
+		// unknown element already has its diagnostic from walk.
+		for _, m := range e.Members {
+			switch x := m.(type) {
+			case *syntax.Element:
+				v.walkRefs(x)
+			case *syntax.Block:
+				v.walkBlockRefs(x)
+			}
+		}
 		return
 	}
 	for _, p := range e.Props() {
@@ -2388,6 +2399,12 @@ func (v *validator) checkRefs(e *syntax.Element, pd *Prop, val syntax.Value) {
 		}
 		if sh := v.lookupLoopVar(x.ID); sh != nil {
 			v.checkFieldRef(e, pd, x, sh, at, end, free)
+			return
+		}
+		if v.lookupLoopType(x.ID) != nil || v.lookupLoopName(x.ID) {
+			// A loop over a setup value can hold a type declared in setup,
+			// whose fields only Go can check. Accept the field access rather
+			// than calling the loop variable an unknown id.
 			return
 		}
 		if x.ID == "app" || x.ID == "window" {
