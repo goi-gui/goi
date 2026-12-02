@@ -1,0 +1,34 @@
+store Lang {
+	selectLang func(code string)
+}
+
+setup {
+	var languages = []Lang{{Title: "ENG", Code: "en"}}
+
+	type Lang struct {
+		Title string
+		Code  string
+	}
+}
+
+Popover {
+	$popover {
+		Column {
+			for _, lang := range languages {
+				Button {
+					label: lang.Title
+					onClick: func() {
+						store.Lang.selectLang()
+					}
+				}
+				Button {
+					label: "x"
+					onClick: func() {
+						store.Lang.selectLang(lang.Code)
+					}
+				}
+			}
+		}
+	}
+	Button { label: "Open" }
+}

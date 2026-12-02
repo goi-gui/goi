@@ -1998,6 +1998,111 @@ func (v *validator) checkBuiltin(e *syntax.Element, call *syntax.Call) {
 // SetupDiagnostics parses setup bodies with Go's parser and maps the errors back
 // to their .goi positions. The interpreter still owns type and runtime errors;
 // this covers the syntax the language server can report immediately.
+// InlineDiagnostics type-checks each inline function body in the setup
+// environment of its file. The body's captures become parameters of a wrapper,
+// so go/types can see lang.Code or a store handler call with a wrong arity.
+func InlineDiagnostics(f *syntax.File) syntax.Diagnostics {
+	if f == nil {
+		return nil
+	}
+	var out syntax.Diagnostics
+	seen := map[string]bool{}
+	ids := inlineIDs(f)
+	for _, lit := range syntax.FuncLits(f) {
+		if lit == nil || lit.Src == "" {
+			continue
+		}
+		var st *syntax.Setup
+		for i := range f.Setups {
+			if f.Setups[i].Src == lit.Src {
+				st = &f.Setups[i]
+				break
+			}
+		}
+		if st == nil {
+			continue
+		}
+		var params []string
+		used := map[string]bool{}
+		add := func(name string, t syntax.Type) {
+			if name == "" || name == "_" || used[name] {
+				return
+			}
+			used[name] = true
+			params = append(params, name+" "+t.String())
+		}
+		for _, c := range lit.Captures {
+			add(c.Name, c.Type)
+		}
+		for _, p := range lit.Params {
+			add(p.Name, p.Type)
+		}
+		prefix := "\nfunc goiInline(" + strings.Join(params, ", ") + ")"
+		if lit.Result != nil {
+			prefix += " " + lit.Result.String()
+		}
+		prefix += " {\n"
+		code := st.Code + prefix + lit.Body + "\n}"
+		var stores []syntax.DataStore
+		for _, store := range f.Stores {
+			if store.Global || store.Src == st.Src {
+				stores = append(stores, store)
+			}
+		}
+		a := gosetup.AnalyzeWithStores(code, stores, f.Shapes, st.Props)
+		bodyStart := len(st.Code) + len(prefix)
+		for _, item := range a.Diagnostics() {
+			if item.Offset < bodyStart || item.Offset > bodyStart+len(lit.Body) {
+				continue
+			}
+			if isInlineKnownName(item.Msg, ids) {
+				continue
+			}
+			pos := st.Body + syntax.Pos(item.Offset-bodyStart)
+			key := fmt.Sprintf("%s:%d:%s", lit.Src, pos, item.Msg)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, syntax.Diagnostic{Src: lit.Src, Pos: pos, End: pos + 1, Message: item.Msg})
+		}
+	}
+	return out
+}
+
+// isInlineKnownName drops the undefined-name errors for element ids and
+// window, which the setup analyzer does not declare but the runtime does.
+func isInlineKnownName(msg string, ids map[string]bool) bool {
+	for _, prefix := range []string{"undefined: ", "undefined selector: "} {
+		if strings.HasPrefix(msg, prefix) {
+			name := strings.TrimPrefix(msg, prefix)
+			if name == "window" || ids[name] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// inlineIDs lists the element ids in the design, for the analyzer's placeholders.
+func inlineIDs(f *syntax.File) map[string]bool {
+	out := map[string]bool{}
+	if f == nil || f.Root == nil {
+		return out
+	}
+	syntax.WalkElements(f.Root, func(e *syntax.Element) {
+		for _, p := range e.Props() {
+			if p.Name != "id" {
+				continue
+			}
+			if txt, ok := literalText(p.Value); ok {
+				out[txt] = true
+			}
+		}
+	})
+	return out
+}
+
 func SetupDiagnostics(f *syntax.File) syntax.Diagnostics {
 	if f == nil || len(f.Setups) == 0 {
 		return nil

@@ -109,6 +109,7 @@ func (s *Server) validate(d *document) {
 	// many roots, and the runtime is where the entry point is checked.
 	_, vdiag := schema.Validate(bundle.File)
 	vdiag = append(vdiag, schema.SetupDiagnostics(bundle.File)...)
+	vdiag = append(vdiag, schema.InlineDiagnostics(bundle.File)...)
 	s.publishDiagSet(d, idx, vdiag, bundle)
 }
 
@@ -277,10 +278,13 @@ func (s *Server) completion(raw json.RawMessage) any {
 		}
 		return completionList{Items: declItems()}
 	}
-	// A setup body is Go, not design syntax: hand it to the Go scope instead
-	// of offering elements and properties.
+	// A setup body or an inline handler body is Go, not design syntax: hand it
+	// to the Go scope instead of offering elements and properties.
 	if st, ok := setupAt(file, off); ok {
 		return completionList{Items: setupCompletionItems(st, off, file)}
+	}
+	if lit, st, ok := inlineAt(file, off); ok {
+		return completionList{Items: inlineCompletionItems(st, lit, off, file)}
 	}
 	// A block string is a document: nothing in it is a property or a value, so
 	// a popup there would only interrupt the prose.
@@ -1359,6 +1363,14 @@ func loopShapeAt(file *syntax.File, src []byte, off int, ref string) *syntax.Dat
 
 // rangeElemShape resolves the declared shape a loop's value holds.
 func rangeElemShape(file *syntax.File, blk *syntax.Block) *syntax.DataShape {
+	if id, ok := blk.Range.(*syntax.Ident); ok {
+		for i := range file.Setups {
+			if file.Setups[i].Src == blk.Src {
+				return setupValueShape(&file.Setups[i], id.Val)
+			}
+		}
+		return nil
+	}
 	ref, ok := blk.Range.(*syntax.Ref)
 	if !ok {
 		return nil
@@ -1492,6 +1504,170 @@ func visibleStoresFor(file *syntax.File, src string) []syntax.DataStore {
 		}
 	}
 	return out
+}
+
+// inlineAt returns the inline function whose body contains off.
+func inlineAt(file *syntax.File, off int) (*syntax.FuncLit, *syntax.Setup, bool) {
+	if file == nil {
+		return nil, nil, false
+	}
+	for _, lit := range syntax.FuncLits(file) {
+		if lit == nil || off < int(lit.BodyAt) || off > int(lit.BodyAt)+len(lit.Body) {
+			continue
+		}
+		for i := range file.Setups {
+			if file.Setups[i].Src == lit.Src {
+				return lit, &file.Setups[i], true
+			}
+		}
+	}
+	return nil, nil, false
+}
+
+// inlineCompletionItems lists Go names inside an inline handler, with the
+// captures and parameters in scope.
+func inlineCompletionItems(st *syntax.Setup, lit *syntax.FuncLit, off int, file *syntax.File) []completionResult {
+	if len(lit.Captures) == 0 {
+		// Completion parses the document without validating it. The capture
+		// list is what puts loop rows in the wrapper's scope.
+		_, _ = schema.Validate(file)
+	}
+	a, bodyStart := inlineAnalysis(st, lit, file)
+	items := a.Complete(bodyStart + off - int(lit.BodyAt))
+	out := make([]completionResult, 0, len(items))
+	for _, item := range items {
+		out = append(out, completionResult{
+			Label:         item.Label,
+			Kind:          setupKind(item.Kind),
+			Detail:        item.Detail,
+			Documentation: &doc{Kind: "markdown", Value: "**" + item.Label + "**\n\n" + setupKindName(item.Kind) + " in this inline handler's scope."},
+		})
+	}
+	return out
+}
+
+// inlineAnalysis type-checks an inline body with its captures as parameters.
+func inlineAnalysis(st *syntax.Setup, lit *syntax.FuncLit, file *syntax.File) (*gosetup.Analysis, int) {
+	var params []string
+	used := map[string]bool{}
+	add := func(name string, t syntax.Type) {
+		if name == "" || name == "_" || used[name] {
+			return
+		}
+		used[name] = true
+		params = append(params, name+" "+t.String())
+	}
+	for _, c := range lit.Captures {
+		add(c.Name, c.Type)
+	}
+	for _, p := range lit.Params {
+		add(p.Name, p.Type)
+	}
+	prefix := "\nfunc goiInline(" + strings.Join(params, ", ") + ")"
+	if lit.Result != nil {
+		prefix += " " + lit.Result.String()
+	}
+	prefix += " {\n"
+	code := st.Code + prefix + lit.Body + "\n}"
+	a := gosetup.AnalyzeWithStores(code, visibleStoresFor(file, st.Src), file.Shapes, st.Props)
+	return a, len(st.Code) + len(prefix)
+}
+
+// setupValueShape resolves a setup variable holding a slice of a struct
+// declared in the same setup block, so a loop over it offers the row fields.
+func setupValueShape(st *syntax.Setup, name string) *syntax.DataShape {
+	f, _ := parser.ParseFile(token.NewFileSet(), "_.go", "package setup\n"+st.Code, 0)
+	if f == nil {
+		return nil
+	}
+	var elem string
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.GenDecl:
+			if d.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range d.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for i, n := range vs.Names {
+					if n.Name != name {
+						continue
+					}
+					var typ ast.Expr = vs.Type
+					if typ == nil && i < len(vs.Values) {
+						if c, ok := vs.Values[i].(*ast.CompositeLit); ok {
+							typ = c.Type
+						}
+					}
+					if arr, ok := typ.(*ast.ArrayType); ok {
+						if id, ok := arr.Elt.(*ast.Ident); ok {
+							elem = id.Name
+						}
+					}
+				}
+			}
+		}
+	}
+	if elem == "" {
+		return nil
+	}
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			ts, ok := spec.(*ast.TypeSpec)
+			if !ok || ts.Name.Name != elem {
+				continue
+			}
+			st, ok := ts.Type.(*ast.StructType)
+			if !ok {
+				continue
+			}
+			sh := &syntax.DataShape{Name: elem}
+			for _, field := range st.Fields.List {
+				typ, ok := goInlineType(field.Type)
+				if !ok {
+					continue
+				}
+				for _, n := range field.Names {
+					sh.Fields = append(sh.Fields, syntax.Field{Name: n.Name, Type: typ})
+				}
+			}
+			return sh
+		}
+	}
+	return nil
+}
+
+func goInlineType(e ast.Expr) (syntax.Type, bool) {
+	switch x := e.(type) {
+	case *ast.Ident:
+		return syntax.Type{Kind: syntax.TypeScalar, Name: x.Name}, true
+	case *ast.ArrayType:
+		el, ok := goInlineType(x.Elt)
+		if !ok {
+			return syntax.Type{}, false
+		}
+		return syntax.Type{Kind: syntax.TypeSlice, Elem: &el}, true
+	case *ast.MapType:
+		key, ok := x.Key.(*ast.Ident)
+		if !ok {
+			return syntax.Type{}, false
+		}
+		el, ok := goInlineType(x.Value)
+		if !ok {
+			return syntax.Type{}, false
+		}
+		return syntax.Type{Kind: syntax.TypeMap, Name: key.Name, Elem: &el}, true
+	case *ast.StarExpr:
+		return goInlineType(x.X)
+	}
+	return syntax.Type{}, false
 }
 
 // setupCompletionItems lists Go names at a position inside a setup body.
