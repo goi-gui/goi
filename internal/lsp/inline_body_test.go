@@ -18,10 +18,14 @@ func TestInlineBodyTypeChecksAndCompletes(t *testing.T) {
 	uri := writeDesign(t, dir, "main.goi", src)
 	c.openDoc(uri, src)
 
+	wantLine := at(t, src, "store.Lang.selectLang()", 0).Line
 	var found bool
 	for _, d := range c.diagnostics(uri) {
 		if strings.Contains(d.Message, "not enough arguments") {
 			found = true
+			if d.Range.Start.Line != wantLine {
+				t.Fatalf("diagnostic line = %d, want %d", d.Range.Start.Line, wantLine)
+			}
 		}
 	}
 	if !found {

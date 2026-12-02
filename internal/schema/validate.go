@@ -2058,7 +2058,7 @@ func InlineDiagnostics(f *syntax.File) syntax.Diagnostics {
 			if isInlineKnownName(item.Msg, ids) {
 				continue
 			}
-			pos := st.Body + syntax.Pos(item.Offset-bodyStart)
+			pos := lit.BodyAt + syntax.Pos(item.Offset-bodyStart)
 			key := fmt.Sprintf("%s:%d:%s", lit.Src, pos, item.Msg)
 			if seen[key] {
 				continue
