@@ -179,6 +179,7 @@ func TestKeyedEachAnimatesInsertAndRemove(t *testing.T) {
 	}
 	tr.AdvanceEnterExit(0.05)
 	tr.AdvanceEnterExit(0.06)
+	tr.SyncEnterExit()
 	if got := len(rowsOf(box)); got != 2 {
 		t.Fatalf("rows after out = %d, want 2", got)
 	}
@@ -285,6 +286,7 @@ func TestKeyedEachKeepsOutAcrossFills(t *testing.T) {
 		t.Fatalf("leaving row visible=%v space=%v", rows[1].Visible(), rows[1].TakesSpace())
 	}
 	tr.AdvanceEnterExit(0.06)
+	tr.SyncEnterExit()
 	if got := len(rowsOf(box)); got != 2 {
 		t.Fatalf("rows after out = %d, want 2", got)
 	}

@@ -709,12 +709,15 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	}
 	if len(inlines) > 0 {
 		b.WriteString("inline := func(goiIndex int, goiCap []any) (any, error) {\n_ = goiCap\nswitch goiIndex {\n")
-		capIndex := 0
+		// Each call passes only the captures of its own literal, so the index
+		// into goiCap starts at zero per case. convExprs is one flat list
+		// across the file, so it keeps its own counter.
+		convIndex := 0
 		for i, lit := range inlines {
 			fmt.Fprintf(&b, "case %d:\n", i)
-			for _, c := range lit.Captures {
-				fmt.Fprintf(&b, "goiV := goiCap[%d]\n%s := %s\n_ = %s\n", capIndex, c.Name, convExprs[capIndex], c.Name)
-				capIndex++
+			for j, c := range lit.Captures {
+				fmt.Fprintf(&b, "goiV := goiCap[%d]\n%s := %s\n_ = %s\n", j, c.Name, convExprs[convIndex], c.Name)
+				convIndex++
 			}
 			sig := gosetup.FuncSignature(lit.Params, lit.Result, shapes)
 			body := lit.Body

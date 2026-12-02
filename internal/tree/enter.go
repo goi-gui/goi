@@ -208,6 +208,18 @@ func (b *NodeBase) resetPaint() {
 func (t *Tree) SyncEnterExit() bool {
 	t.syncDone = true
 	changed := false
+	// A row whose out ended on the previous frame leaves before this frame's
+	// layout, so the gap closes in the same pass. Removing it after layout
+	// would leave the other rows at their old positions until another layout.
+	if len(t.removeOnExit) > 0 {
+		for _, n := range t.removeOnExit {
+			if t.live(n) {
+				t.Remove(n.Node())
+			}
+		}
+		t.removeOnExit = t.removeOnExit[:0]
+		changed = true
+	}
 	for _, b := range t.enterExitNodes {
 		vis := b.visible.Get()
 		ee := &b.ee
@@ -381,15 +393,6 @@ func (t *Tree) AdvanceEnterExit(dt float64) bool {
 	}
 	// A loop row that finished its out leaves the tree now; the walk above must
 	// not be mutated under itself, so the removals land here.
-	if len(t.removeOnExit) > 0 {
-		for _, n := range t.removeOnExit {
-			if t.live(n) {
-				t.Remove(n.Node())
-			}
-		}
-		t.removeOnExit = t.removeOnExit[:0]
-		changed = true
-	}
 	return changed
 }
 

@@ -737,3 +737,33 @@ Window { Column { Button { id: inline onClick: func() { ping() } } } }`)
 		t.Fatal(err)
 	}
 }
+
+// TestInlineCapturesStartAtZeroPerFunction pins the factory contract: each
+// inline call receives only its own captures, so every case indexes from zero
+// instead of continuing the previous function's count.
+func TestInlineCapturesStartAtZeroPerFunction(t *testing.T) {
+	f := parse(t, "store App {\n\trows []row\n\tonID func(id string)\n\tonName func(name string)\n}\n"+
+		"type row struct {\n\tid string\n\ttitle string\n}\n"+
+		"setup {}\n"+
+		"Window {\n\tColumn {\n\t\tfor _, r := range store.App.rows {\n"+
+		"\t\t\tButton { label: \"id\" onClick: func() { store.App.onID(r.id) } }\n"+
+		"\t\t\tButton { label: \"title\" onClick: func() { store.App.onName(r.title) } }\n"+
+		"\t\t}\n\t}\n}\n")
+	if _, diag := schema.Validate(f); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	r, err := NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := r.programs[f.Src]
+	if p == nil {
+		t.Fatal("the setup did not compile to a program")
+	}
+	if got := strings.Count(p.src, "goiCap[0]"); got != 2 {
+		t.Fatalf("goiCap[0] appears %d times, want one per function:\n%s", got, p.src)
+	}
+	if strings.Contains(p.src, "goiCap[1]") {
+		t.Fatalf("a function indexes a capture it was not given:\n%s", p.src)
+	}
+}
