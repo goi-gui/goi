@@ -53,4 +53,11 @@ func TestInlineBodyTypeChecksAndCompletes(t *testing.T) {
 			t.Fatalf("%s offered %v", needle, got)
 		}
 	}
+	store := items(at(t, src, "store.Lang.", len("store.Lang.")))
+	if !store["selectLang"] || !store["selectedLang"] {
+		t.Fatalf("store.Lang offered %v", store)
+	}
+	if store["Title"] || store["Code"] || store["goiSync"] {
+		t.Fatalf("store.Lang offered internals or the setup type fields: %v", store)
+	}
 }

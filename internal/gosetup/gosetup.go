@@ -145,8 +145,20 @@ func (a *Analysis) Complete(offset int) []Item {
 	if start > 0 && a.code[start-1] == '.' {
 		qEnd := start - 1
 		qStart := qEnd
-		for qStart > 0 && isIdent(a.code[qStart-1]) {
-			qStart--
+		for qStart > 0 {
+			i := qStart
+			for i > 0 && isIdent(a.code[i-1]) {
+				i--
+			}
+			if i == qStart {
+				break
+			}
+			qStart = i
+			if qStart > 0 && a.code[qStart-1] == '.' {
+				qStart--
+				continue
+			}
+			break
 		}
 		qualifier = a.code[qStart:qEnd]
 	}
@@ -169,7 +181,7 @@ func (a *Analysis) Complete(offset int) []Item {
 	}
 
 	if qualifier != "" {
-		obj := a.lookup(scope, qualifier)
+		obj := a.lookupPath(scope, qualifier)
 		if pkg, ok := obj.(*types.PkgName); ok {
 			for _, name := range pkg.Imported().Scope().Names() {
 				add(pkg.Imported().Scope().Lookup(name), true)
@@ -248,6 +260,25 @@ func (a *Analysis) lookup(scope *types.Scope, name string) types.Object {
 	return nil
 }
 
+// lookupPath resolves a dotted name one step at a time, so store.Lang. finds
+// the Lang field of the store rather than a setup type with the same name.
+func (a *Analysis) lookupPath(scope *types.Scope, path string) types.Object {
+	parts := strings.Split(path, ".")
+	obj := a.lookup(scope, parts[0])
+	for _, name := range parts[1:] {
+		if obj == nil {
+			return nil
+		}
+		if pkg, ok := obj.(*types.PkgName); ok {
+			obj = pkg.Imported().Scope().Lookup(name)
+			continue
+		}
+		field, _, _ := types.LookupFieldOrMethod(obj.Type(), true, a.pkg, name)
+		obj = field
+	}
+	return obj
+}
+
 func (a *Analysis) addMembers(items *[]Item, seen map[string]bool, word string, typ types.Type) {
 	if typ == nil {
 		return
@@ -266,7 +297,7 @@ func (a *Analysis) addMembers(items *[]Item, seen map[string]bool, word string, 
 			if (!f.Exported() && f.Pkg() != a.pkg) || (word != "" && !strings.HasPrefix(f.Name(), word)) {
 				continue
 			}
-			if seen[f.Name()] {
+			if seen[f.Name()] || f.Name() == "goiCall" {
 				continue
 			}
 			seen[f.Name()] = true
@@ -278,7 +309,7 @@ func (a *Analysis) addMembers(items *[]Item, seen map[string]bool, word string, 
 		if (!m.Exported() && m.Pkg() != a.pkg) || (word != "" && !strings.HasPrefix(m.Name(), word)) {
 			continue
 		}
-		if seen[m.Name()] {
+		if seen[m.Name()] || m.Name() == "goiSync" {
 			continue
 		}
 		seen[m.Name()] = true

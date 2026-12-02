@@ -1532,6 +1532,16 @@ func inlineCompletionItems(st *syntax.Setup, lit *syntax.FuncLit, off int, file 
 		// list is what puts loop rows in the wrapper's scope.
 		_, _ = schema.Validate(file)
 	}
+	if q := inlineQualifier(lit, off); q != "" {
+		for _, c := range append(append([]syntax.Field(nil), lit.Captures...), lit.Params...) {
+			if c.Name != q || c.Type.Kind != syntax.TypeScalar {
+				continue
+			}
+			if sh := setupTypeShape(st, c.Type.Name); sh != nil {
+				return fieldItems(sh.Fields, q, "Field of "+sh.Name+".")
+			}
+		}
+	}
 	a, bodyStart := inlineAnalysis(st, lit, file)
 	items := a.Complete(bodyStart + off - int(lit.BodyAt))
 	out := make([]completionResult, 0, len(items))
@@ -1544,6 +1554,30 @@ func inlineCompletionItems(st *syntax.Setup, lit *syntax.FuncLit, off int, file 
 		})
 	}
 	return out
+}
+
+// inlineQualifier is the name before the dot at off inside an inline body.
+func inlineQualifier(lit *syntax.FuncLit, off int) string {
+	if lit == nil {
+		return ""
+	}
+	body := lit.Body
+	i := off - int(lit.BodyAt)
+	if i <= 0 || i > len(body) || body[i-1] != '.' {
+		return ""
+	}
+	j := i - 1
+	for j > 0 {
+		c := body[j-1]
+		if c != '_' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			break
+		}
+		j--
+	}
+	if j == i-1 {
+		return ""
+	}
+	return body[j : i-1]
 }
 
 // inlineAnalysis type-checks an inline body with its captures as parameters.
@@ -1614,6 +1648,15 @@ func setupValueShape(st *syntax.Setup, name string) *syntax.DataShape {
 	if elem == "" {
 		return nil
 	}
+	return setupTypeShape(st, elem)
+}
+
+// setupTypeShape resolves a struct declared in the setup block.
+func setupTypeShape(st *syntax.Setup, name string) *syntax.DataShape {
+	f, _ := parser.ParseFile(token.NewFileSet(), "_.go", "package setup\n"+st.Code, 0)
+	if f == nil {
+		return nil
+	}
 	for _, d := range f.Decls {
 		gd, ok := d.(*ast.GenDecl)
 		if !ok || gd.Tok != token.TYPE {
@@ -1621,14 +1664,14 @@ func setupValueShape(st *syntax.Setup, name string) *syntax.DataShape {
 		}
 		for _, spec := range gd.Specs {
 			ts, ok := spec.(*ast.TypeSpec)
-			if !ok || ts.Name.Name != elem {
+			if !ok || ts.Name.Name != name {
 				continue
 			}
 			st, ok := ts.Type.(*ast.StructType)
 			if !ok {
 				continue
 			}
-			sh := &syntax.DataShape{Name: elem}
+			sh := &syntax.DataShape{Name: name}
 			for _, field := range st.Fields.List {
 				typ, ok := goInlineType(field.Type)
 				if !ok {

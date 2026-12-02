@@ -1,5 +1,6 @@
 store Lang {
-	selectLang func(code string)
+	selectedLang string
+	selectLang   func(code string)
 }
 
 setup {
@@ -8,6 +9,10 @@ setup {
 	type Lang struct {
 		Title string
 		Code  string
+	}
+
+	func call(lang string) {
+		store.Lang.selectLang(lang)
 	}
 }
 
