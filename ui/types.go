@@ -17,6 +17,7 @@
 package ui
 
 import (
+	"github.com/goi-gui/goi/internal/csscolor"
 	"github.com/goi-gui/goi/internal/m3"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -82,11 +83,21 @@ func DarkTheme() *Theme { return m3.Dark() }
 //
 //	Window { theme: darkFromSeed }
 //
-// The colour is 0xRRGGBBAA, the same form a role uses. The seed sets the hue;
-// every role's tone follows Material 3.
+// The colour is 0xRRGGBBAA, the same form a role uses. A six-digit colour goes
+// through Opaque. The seed sets the hue; every role's tone follows Material 3.
 func NewThemeFromSeed(color uint32, isDark bool) *Theme {
 	return m3.FromSeed(color, isDark)
 }
+
+// Opaque reads a colour written as 0xRRGGBB as 0xRRGGBBAA, with full alpha:
+//
+//	light := ui.NewThemeFromSeed(ui.Opaque(0x014896), false)
+//	label.Color.Set(ui.Opaque(0x014896))
+//
+// A value that already carries an alpha byte is returned unchanged, and 0 stays
+// transparent. The widening is explicit because a six-digit literal and an
+// 0x00RRGGBBAA value are the same number at run time.
+func Opaque(color uint32) uint32 { return csscolor.Opaque(color) }
 
 // Mode is a light or dark scheme: the mood a design shows, which
 // `Theme.Dark` on the resolved scheme decides.

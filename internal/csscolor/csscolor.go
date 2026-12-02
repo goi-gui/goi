@@ -59,6 +59,16 @@ func Parse(s string) (uint32, bool) {
 	return 0, false
 }
 
+// Opaque reads a colour written as 0xRRGGBB as 0xRRGGBBAA, with full alpha.
+// A value above 0xFFFFFF already carries an alpha byte and is returned
+// unchanged; 0 stays transparent, which is how "unset" is spelled.
+func Opaque(c uint32) uint32 {
+	if c != 0 && c <= 0xFFFFFF {
+		return c<<8 | 0xFF
+	}
+	return c
+}
+
 // WithOpacity returns c with its alpha channel set to percent (0..100), rounded.
 // The RGB channels stay as they are; an alpha a hex literal already carried is
 // replaced, not multiplied, so `/ 50` always means half opaque.

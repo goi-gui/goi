@@ -127,3 +127,18 @@ func TestParseWithOpacity(t *testing.T) {
 		}
 	}
 }
+
+// TestOpaque checks the six-digit shorthand: it only widens a value that has no
+// alpha byte, and 0 stays the transparent "unset" colour.
+func TestOpaque(t *testing.T) {
+	cases := map[uint32]uint32{
+		0:          0,
+		0x014896:   0x014896FF,
+		0x6750A4FF: 0x6750A4FF,
+	}
+	for in, want := range cases {
+		if got := Opaque(in); got != want {
+			t.Errorf("Opaque(%08x) = %08x, want %08x", in, got, want)
+		}
+	}
+}
