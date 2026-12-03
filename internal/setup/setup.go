@@ -593,6 +593,43 @@ func (r *Registry) For(src, scope string) tree.SetupScope {
 	return l
 }
 
+// Release drops one fragment instance's setup state. A row that left the tree
+// would otherwise keep its copy, and its closures, for the window's life.
+func (r *Registry) Release(src, scope string) {
+	if r == nil || scope == "" {
+		return
+	}
+	key := scopeKey(src, scope)
+	sc := r.scopes[key]
+	if sc == nil {
+		return
+	}
+	delete(r.scopes, key)
+	if l, ok := sc.(*lazyScope); ok && l.private == nil {
+		// It was still reading the shared base; the last reader drops it.
+		if r.baseRefs[src] > 0 {
+			r.baseRefs[src]--
+		}
+		if r.baseRefs[src] == 0 {
+			if base := r.bases[src]; base != nil {
+				if r.scopes[scopeKey(src, "")] == base {
+					delete(r.scopes, scopeKey(src, ""))
+				}
+				r.bases[src] = nil
+			}
+		}
+	}
+	delete(r.visible, sc)
+	delete(r.mounted, sc)
+	delete(r.queued, sc)
+	for i, o := range r.order {
+		if o == sc {
+			r.order = append(r.order[:i], r.order[i+1:]...)
+			break
+		}
+	}
+}
+
 func (r *Registry) baseFor(src string) *Scope {
 	if sc := r.bases[src]; sc != nil {
 		return sc

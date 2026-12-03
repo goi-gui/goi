@@ -402,3 +402,105 @@ Row {
 		t.Fatalf("deleted ids = %v, want [1 2 3]", got)
 	}
 }
+
+type rowItem struct {
+	ID   int    `goi:"id"`
+	Text string `goi:"text"`
+}
+
+// TestFragmentSetupStateIsPerRow mirrors a todo item: a props-taking fragment
+// with an edit flag in setup, used inside a store loop. Opening one row must
+// not open the others.
+func TestFragmentSetupStateIsPerRow(t *testing.T) {
+	fsys := fstest.MapFS{
+		"stores/S.store.goi": {Data: []byte(`store S { rows []item }
+type item struct {
+	id   int
+	text string
+}
+`)},
+		"Main.goi": {Data: []byte(`import Child "./Child.goi"
+
+Window {
+	Column {
+		for _, r := range store.S.rows {
+			Child {
+				key:  r.id
+				item: r
+			}
+		}
+	}
+}
+`)},
+		"Child.goi": {Data: []byte(`props {
+	item item
+}
+
+setup {
+	var edit = false
+}
+
+Row {
+	if edit {
+		TextField {
+			flex: 1
+		}
+	} else {
+		Row {
+			onClick: func() {
+				edit = true
+			}
+
+			Text { text: "idle" }
+		}
+	}
+}
+`)},
+	}
+	b, diag := asset.Load(fsys, "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(b.File); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	tr.SetStoreData("S", "rows", []rowItem{{1, "a"}, {2, "b"}, {3, "c"}})
+	tr.ApplyExpressions()
+	// Open one row: click the inner Row that holds the idle text.
+	clicked := false
+	for _, n := range tr.All() {
+		if n.Kind() != "Text" {
+			continue
+		}
+		if v, _ := n.Base().PropValue("text"); v != "idle" {
+			continue
+		}
+		if p := n.Base().Parent(); p != nil {
+			p.Base().Click.Emit(tree.ClickEvent{})
+			clicked = true
+			break
+		}
+	}
+	if !clicked {
+		t.Fatal("no idle row to click")
+	}
+	tr.ApplyExpressions()
+	fields := 0
+	for _, n := range tr.All() {
+		if n.Kind() == "TextField" && n.Base().Visible() {
+			fields++
+		}
+	}
+	if fields != 1 {
+		t.Fatalf("%d text fields, want 1 (setup state is per row)", fields)
+	}
+}

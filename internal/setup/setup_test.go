@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"testing/fstest"
+
+	"github.com/goi-gui/goi/internal/asset"
 	"github.com/goi-gui/goi/internal/gosetup"
 	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/syntax"
@@ -765,5 +768,68 @@ func TestInlineCapturesStartAtZeroPerFunction(t *testing.T) {
 	}
 	if strings.Contains(p.src, "goiCap[1]") {
 		t.Fatalf("a function indexes a capture it was not given:\n%s", p.src)
+	}
+}
+
+// TestReleaseDropsRemovedRowState keeps a list from growing one setup instance
+// per row it ever held: a removed row's fragment gives its state back.
+func TestReleaseDropsRemovedRowState(t *testing.T) {
+	fsys := fstest.MapFS{
+		"stores/S.store.goi": {Data: []byte(`store S { rows []item }
+type item struct {
+	id int
+}
+`)},
+		"Main.goi": {Data: []byte(`import Child "./Child.goi"
+
+Window {
+	Column {
+		for _, r := range store.S.rows {
+			Child {
+				key:  r.id
+				item: r
+			}
+		}
+	}
+}
+`)},
+		"Child.goi": {Data: []byte(`props {
+	item item
+}
+
+setup {
+	var open = false
+}
+
+Column {
+	if open {
+		Text { text: "open" }
+	} else {
+		Text { text: "closed" }
+	}
+}
+`)},
+	}
+	b, diag := asset.Load(fsys, "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	r, err := NewFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	for i := 0; i < 30; i++ {
+		tr.SetStoreData("S", "rows", []any{map[string]any{"id": i}})
+		if err := tr.Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(r.scopes); got > 8 {
+		t.Fatalf("%d setup scopes after 30 fills, want the removed rows released", got)
 	}
 }

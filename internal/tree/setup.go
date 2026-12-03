@@ -15,6 +15,22 @@ type SetupScope interface {
 	Inline(lit *syntax.FuncLit, captures []any, props map[string]any) (any, error)
 }
 
+// callScope maps a compile-time caller scope id to the runtime instance of the
+// nearest ancestor built from it. A fragment used inside a loop gets a per-row
+// instance id, so a caller reference from a nested fragment or a prop callback
+// has to resolve to that row's copy, not the import site's first build.
+func (t *Tree) callScope(b *NodeBase, static string) string {
+	if static == "" || b == nil {
+		return static
+	}
+	for n := b; n != nil; n = n.parent {
+		if n.AST != nil && n.AST.Scope == static {
+			return n.inst
+		}
+	}
+	return static
+}
+
 // setupScope returns the setup block of src, or nil when the file has none.
 func (t *Tree) setupScope(src, scope string) SetupScope {
 	if t == nil || t.setup == nil {
@@ -88,7 +104,13 @@ func (t *Tree) CallStoreHandler(name string, args []any) (any, error) {
 }
 
 func nodeScope(b *NodeBase) string {
-	if b == nil || b.AST == nil {
+	if b == nil {
+		return ""
+	}
+	if b.inst != "" {
+		return b.inst
+	}
+	if b.AST == nil {
 		return ""
 	}
 	return b.AST.Scope
@@ -121,10 +143,13 @@ func (t *Tree) propsOf(b *NodeBase) map[string]any {
 	scope := nodeScope(b)
 	out := make(map[string]any, len(b.instanceProps))
 	for name, ip := range b.instanceProps {
+		// The values were written in the caller's file, so a caller reference
+		// resolves against the caller's own fragment instance.
+		caller := t.callScope(b, ip.Scope)
 		// An inline function is compiled in the caller's file and scope, then
 		// handed over as the callback the fragment's props block declared.
 		if lit, ok := ip.Value.(*syntax.FuncLit); ok {
-			fn, err := t.inlineFunc(b, lit, ip.Scope)
+			fn, err := t.inlineFunc(b, lit, caller)
 			if err != nil {
 				out[name] = HandlerRef{Call: func([]any) (any, error) { return nil, err }}
 				continue
@@ -152,8 +177,8 @@ func (t *Tree) propsOf(b *NodeBase) map[string]any {
 				continue
 			}
 		}
-		if id, ok := ip.Value.(*syntax.Ident); ok && t.setupHasFunc(ip.Src, ip.Scope, id.Val) {
-			fn, src, scope := id.Val, ip.Src, ip.Scope
+		if id, ok := ip.Value.(*syntax.Ident); ok && t.setupHasFunc(ip.Src, caller, id.Val) {
+			fn, src, scope := id.Val, ip.Src, caller
 			out[name] = HandlerRef{Call: func(args []any) (any, error) {
 				v, found := t.setupCall(src, scope, fn, args)
 				if !found {

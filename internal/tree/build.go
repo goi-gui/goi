@@ -42,6 +42,12 @@ type Tree struct {
 	// puts them in their new slot; flipActive lists the slides still running.
 	flipPending []*NodeBase
 	flipActive  []*NodeBase
+	// fragInst is the fragment instance the builder is inside, fragRow marks it
+	// per-row (so a nested fragment gets its own copy), and instSeq numbers
+	// those copies.
+	fragInst string
+	fragRow  bool
+	instSeq  int
 	// suppressHooks keeps buildRow quiet while OnEach replays a hook over the
 	// rows that already exist, so one registration does not run it twice.
 	suppressHooks bool
@@ -386,13 +392,25 @@ func (t *Tree) build(el *syntax.Element, parent *NodeBase, hooks *Hooks) (Node, 
 		// another file. A slot wrapper is built in the same file with no
 		// scope of its own, so it must not replace the root.
 		if parent == nil || parent.AST == nil || parent.AST.Src != el.Src {
-			t.scopeRoots[el.Scope] = b
-		}
-		if len(el.InstanceProps) > 0 {
-			b.instanceProps = el.InstanceProps
-			t.instances[el.Scope] = b
+			id := el.Scope
+			// A fragment built again for a loop row, or inside another
+			// per-row fragment, is its own instance: its setup state, props
+			// and conditionals must not be shared with its siblings.
+			if t.fragRow || t.loop != nil {
+				t.instSeq++
+				id = fmt.Sprintf("%s@%d", el.Scope, t.instSeq)
+			}
+			prevInst, prevRow := t.fragInst, t.fragRow
+			t.fragInst, t.fragRow = id, t.fragRow || t.loop != nil
+			defer func() { t.fragInst, t.fragRow = prevInst, prevRow }()
+			t.scopeRoots[id] = b
+			if len(el.InstanceProps) > 0 {
+				b.instanceProps = el.InstanceProps
+				t.instances[id] = b
+			}
 		}
 	}
+	b.inst = t.fragInst
 	b.properties() // wires every Prop cell to b before any value is written
 	applyDefaults(b, def)
 	b.hooks = hooks
@@ -439,7 +457,7 @@ func (t *Tree) build(el *syntax.Element, parent *NodeBase, hooks *Hooks) (Node, 
 		}
 		src, scope := nodeSource(b), nodeScope(b)
 		if p.CallerSrc != "" {
-			src, scope = p.CallerSrc, p.CallerScope
+			src, scope = p.CallerSrc, t.callScope(b, p.CallerScope)
 		}
 		if !b.applyValueFrom(p.Name, p.Value, src, scope) {
 			return nil, fmt.Errorf("%s.%s: value not valid for the property type", el.Name, p.Name)

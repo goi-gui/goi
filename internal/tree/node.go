@@ -61,6 +61,10 @@ type Hooks struct {
 	// SetupHas reports whether a file declares a setup value or function with
 	// this name, so a bare literal does not create an instance just to ask.
 	SetupHas func(src, name string) (value, function bool)
+	// Release drops the setup state of a fragment instance whose nodes left
+	// the tree. A loop row gets its own instance, so a removed row has to
+	// give its copy back.
+	Release func(src, scope string)
 }
 
 // NodeBase holds the state every node shares: identity, tree links, layout result
@@ -218,6 +222,10 @@ type NodeBase struct {
 	hooks  *Hooks
 	tree   *Tree
 	AST    *syntax.Element // the element this node was built from
+	// inst is the setup instance this node belongs to: the loader's per-import
+	// id, or a per-row id when a loop built another copy. Empty outside a
+	// fragment.
+	inst string
 	// instanceProps are the values this fragment instance passed for its props
 	// block, read lazily by setup.
 	instanceProps map[string]syntax.InstanceProp
@@ -281,6 +289,11 @@ type NodeBase struct {
 
 // NodeBase returns the node's shared state.
 func (b *NodeBase) Base() *NodeBase { return b }
+
+// InstanceID is the setup instance this node belongs to, empty outside a
+// fragment. A loop row gets its own id, so two rows of one fragment do not
+// share state.
+func (b *NodeBase) InstanceID() string { return b.inst }
 
 // StateHover reports whether the pointer is over the node, including over one
 // of its children. A state modifier reads it.

@@ -491,7 +491,7 @@ func (t *Tree) eventFunc(b *NodeBase, name string, p *syntax.Property) (funcValu
 		src = nodeSource(b)
 	}
 	if p.CallerSrc != "" {
-		src, scopeID = p.CallerSrc, p.CallerScope
+		src, scopeID = p.CallerSrc, t.callScope(b, p.CallerScope)
 	}
 	switch x := p.Value.(type) {
 	case *syntax.FuncLit:

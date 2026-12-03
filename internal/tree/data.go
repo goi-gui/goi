@@ -362,7 +362,7 @@ func (t *Tree) buildFor(blk *syntax.Block, parent *NodeBase, hooks *Hooks) error
 		owner:  owner,
 	}
 	if blk.CallerSrc != "" {
-		eb.src, eb.setupScope = blk.CallerSrc, blk.CallerScope
+		eb.src, eb.setupScope = blk.CallerSrc, t.callScope(parent, blk.CallerScope)
 	} else {
 		eb.setupScope = nodeScope(parent)
 	}

@@ -42,7 +42,7 @@ type condBranch struct {
 func (t *Tree) buildBlock(blk *syntax.Block, parent *NodeBase, hooks *Hooks, outer *condBranch) error {
 	src, scopeID := blk.Src, nodeScope(parent)
 	if blk.CallerSrc != "" {
-		src, scopeID = blk.CallerSrc, blk.CallerScope
+		src, scopeID = blk.CallerSrc, t.callScope(parent, blk.CallerScope)
 	}
 	if blk.Kind == syntax.BlockSwitch {
 		cases := make([][]syntax.Value, len(blk.Branches))

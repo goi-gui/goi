@@ -10,6 +10,7 @@ type setupBuild struct {
 	bind     func(*tree.Tree)
 	err      func() error
 	instance func(string, string)
+	release  func(string, string)
 	has      func(string, string) (bool, bool)
 	visible  func(string, string, bool)
 	start    func(func(func()), func(error))
@@ -29,12 +30,16 @@ func noteSetups(b setupBuild, tr *tree.Tree) {
 		if base == nil || base.AST == nil || base.AST.Scope == "" || !visibleIn(n) {
 			continue
 		}
-		key := base.AST.Src + "\x00" + base.AST.Scope
+		id := base.InstanceID()
+		if id == "" {
+			continue
+		}
+		key := base.AST.Src + "\x00" + id
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		b.instance(base.AST.Src, base.AST.Scope)
+		b.instance(base.AST.Src, id)
 	}
 	if root := tr.Root; root != nil {
 		if base := root.Base(); base != nil && base.AST != nil {

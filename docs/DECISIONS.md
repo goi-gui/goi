@@ -3447,3 +3447,17 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   the parent's edge. A row the fill did not move starts nothing, and an
   inserted or removed row's neighbours move with the room animation instead,
   which is why the two share one duration.
+
+- **A fragment used in a loop gets one setup instance per row.** The loader
+  stamps an import site with a single scope id, so every loop row of one
+  fragment shared the same interpreted state: an open or editing flag on one
+  row reached its siblings as soon as they repainted, and every inline handler
+  of that fragment read the props of the row that was built last. The builder
+  now gives a fragment root a fresh runtime id when it is built inside a loop
+  row, or inside another per-row fragment, and nodes carry it; the setup
+  registry keys its instances by that id. Compile-time caller references
+  (`CallerScope` and a prop's `Scope`) are mapped to the caller's runtime
+  instance by walking the ancestors, so a nested fragment or a prop callback
+  reaches the copy of its own row. A removed fragment root gives its state
+  back through a release hook, so a list that adds and removes rows does not
+  accumulate one interpreter instance per row it ever held.

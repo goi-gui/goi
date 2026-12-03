@@ -18,6 +18,9 @@ func (t *Tree) Remove(n Node) {
 		}
 	}
 	b.parent = nil
+	// A fragment instance whose root leaves the tree gives its setup state
+	// back, so a list that adds and removes rows does not keep every copy.
+	t.releaseInstances(b)
 	// Ids that were registered for this node are gone with it; a later lookup
 	// of a removed id is a plain not-found, which is what an app expects.
 	if b.id != "" {
@@ -29,6 +32,27 @@ func (t *Tree) Remove(n Node) {
 	if b.floats {
 		// A removed panel must stop lifting the branch it lived in.
 		t.recomputeFloats()
+	}
+}
+
+// releaseInstances drops the setup state of every fragment instance root that
+// leaves with a removed subtree, and forgets the node that owned each copy.
+func (t *Tree) releaseInstances(root *NodeBase) {
+	if t == nil || root == nil || len(t.scopeRoots) == 0 {
+		return
+	}
+	stack := []*NodeBase{root}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if id := n.inst; id != "" && t.scopeRoots[id] == n {
+			delete(t.scopeRoots, id)
+			delete(t.instances, id)
+			if n.hooks != nil && n.hooks.Release != nil && n.AST != nil {
+				n.hooks.Release(n.AST.Src, id)
+			}
+		}
+		stack = append(stack, n.kids...)
 	}
 }
 

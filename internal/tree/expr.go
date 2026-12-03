@@ -761,6 +761,8 @@ func (c *evalCtx) eval(v syntax.Value, percent float64) (any, bool) {
 				src, scope := x.CallerSrc, x.CallerScope
 				if src == "" {
 					src, scope = c.src, c.scopeID
+				} else if c.node != nil {
+					scope = c.tree.callScope(c.node, scope)
 				}
 				args := make([]any, len(x.Args))
 				for i, a := range x.Args {
