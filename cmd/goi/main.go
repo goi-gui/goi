@@ -49,11 +49,22 @@ func main() {
 	}
 	defer app.Close()
 
-	if _, err := app.LoadWindow("ui/Main.goi"); err != nil {
+	window, err := app.LoadWindow("ui/Main.goi")
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := app.Run(); err != nil {
+
+	err = window.Bind(func(w *ui.Window) error {
+		return nil
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	err = app.Run()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

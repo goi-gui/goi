@@ -30,7 +30,11 @@ func TestInitProjectWritesTheScaffold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`LoadWindow("ui/Main.goi")`} {
+	for _, want := range []string{
+		`window, err := app.LoadWindow("ui/Main.goi")`,
+		`window.Bind(func(w *ui.Window) error {`,
+		`return nil`,
+	} {
 		if !strings.Contains(string(main), want) {
 			t.Errorf("main.go lacks %q:\n%s", want, main)
 		}
