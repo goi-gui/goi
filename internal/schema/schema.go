@@ -237,6 +237,10 @@ var CursorValues = []string{
 // string here.
 var PointerEventsValues = []string{"auto", "none"}
 
+// VirtualValues are the modes `virtual` accepts: none builds every row, auto
+// builds only the rows the scroll viewport shows.
+var VirtualValues = []string{"none", "auto"}
+
 var eventDefs = []EventDef{
 	// A click carries no payload: the handler takes no parameters.
 	{Name: "onClick"},
@@ -376,6 +380,10 @@ var common = []Prop{
 	{Name: "flex", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0, Common: true},
 	{Name: "alignSelf", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "", Common: true},
 	{Name: "scroll", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},
+	// virtual turns a scroll container's direct range loop into a windowed list:
+	// only the rows its viewport shows are built, and the rest are blank extent.
+	// auto measures them; none keeps every row built.
+	{Name: "virtual", Type: TypeEnum, Dirty: DirtyLayout, Enum: VirtualValues, Default: "none", Common: true},
 	{Name: "autoScroll", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},
 	// Scrollbar and scroll-shadow behaviour on any scrollable element.
 	{Name: "hideScrollbar", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},

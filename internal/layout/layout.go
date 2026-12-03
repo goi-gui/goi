@@ -111,16 +111,37 @@ func New(m Measurer) *Engine {
 
 // Layout arranges root inside a client area of width w and height h.
 func (e *Engine) Layout(root *tree.Window, w, h float64) tree.Rect {
-	// Intrinsic sizes are per pass: a pass is where a property change lands, so
-	// nothing from the previous one can still be true.
-	clear(e.memo)
-	clear(e.metrics)
+	tr := root.Base().TreeRef()
 	root.Base().SetViewport(w, h)
-	root.Base().ApplyExpressions()
 	r := tree.Rect{W: w, H: h}
-	root.Base().SetBounds(r)
-	// A window overlays its children, so a dialog can sit on top of content.
-	e.stackChildren(root.Base(), w, h, 0, 0, 0, 0)
+	// A virtual loop needs the sizes layout gives its first window before it can
+	// choose the next one. Settle that in the same pass, so the frame paints the
+	// rows the viewport actually shows instead of the probe window.
+	settled := true
+	for pass := 0; ; pass++ {
+		if tr != nil {
+			tr.PrepareVirtual()
+		}
+		// Intrinsic sizes are per pass: a pass is where a property change lands,
+		// so nothing from the previous one can still be true.
+		clear(e.memo)
+		clear(e.metrics)
+		root.Base().ApplyExpressions()
+		root.Base().SetBounds(r)
+		// A window overlays its children, so a dialog can sit on top of content.
+		e.stackChildren(root.Base(), w, h, 0, 0, 0, 0)
+		if tr == nil {
+			break
+		}
+		settled = !tr.FinishVirtual()
+		if settled || pass >= 2 {
+			break
+		}
+	}
+	if !settled {
+		// Three passes did not settle the window; ask for the frame that will.
+		root.Base().MarkDirty(tree.DirtyLayout)
+	}
 	return r
 }
 

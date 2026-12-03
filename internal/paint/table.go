@@ -112,16 +112,22 @@ func (l *List) paintTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
 	for i, row := range rows {
 		// The layout already resolved the content-driven row height.
 		rh := row.Base().Bounds().H
-		if selected[i] {
+		// A windowed table holds only the visible rows, so the data index is
+		// what stripes and the selection name.
+		idx := i
+		if t.Virtual {
+			idx = row.VirtualIndex
+		}
+		if selected[idx] {
 			rowBand := col.SecondaryContainer
 			if v := t.SelectionColor.Get(); v != 0 {
 				rowBand = v
 			}
 			band(tree.Rect{X: contentX, Y: y, W: contentW, H: rh}, rowBand, rowsClip)
-		} else if t.Striped.Get() && i%2 == 1 {
+		} else if t.Striped.Get() && idx%2 == 1 {
 			band(tree.Rect{X: contentX, Y: y, W: contentW, H: rh}, withAlpha(col.OnSurface, 0.03), rowsClip)
 		}
-		if i > 0 {
+		if idx > 0 {
 			l.hLine(contentX, y, contentW, withAlpha(col.OutlineVariant, 0.6), rowsClip)
 		}
 		y += rh

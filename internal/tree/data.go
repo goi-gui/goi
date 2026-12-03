@@ -115,6 +115,11 @@ type eachBlock struct {
 	// dead marks a nested loop whose parent row was removed. A SetData snapshot
 	// can still name it after an outer fill pruned it, so fillEach must skip it.
 	dead bool
+	// virtual is the window state when the loop's scroll container asked for
+	// virtual: auto, nil when every row is built.
+	virtual *virtualEach
+	// virtualWarned keeps the fallback warning from repeating every fill.
+	virtualWarned bool
 }
 
 // DataValues returns every value SetData has stored. Hot reload passes them
@@ -374,6 +379,7 @@ func (t *Tree) buildFor(blk *syntax.Block, parent *NodeBase, hooks *Hooks) error
 		eb.listName = ref.Prop + "." + strings.Join(ref.Path, ".")
 	}
 	t.eachs = append(t.eachs, eb)
+	t.initVirtual(eb)
 	t.fillEach(eb)
 	return nil
 }
@@ -403,6 +409,26 @@ func (t *Tree) fillEach(eb *eachBlock) {
 	}
 	if eb.dead || !t.live(eb.parent) {
 		return // its row is gone; prune marked the registration
+	}
+	if eb.virtual != nil {
+		if t.fillVirtual(eb) {
+			return
+		}
+		// The range could not be read lazily right now, so this fill builds
+		// every row. Keep the window state: a later store write may make the
+		// range readable, and PrepareVirtual can window it then.
+		t.dropGap(&eb.virtual.lead)
+		t.dropGap(&eb.virtual.trail)
+		for _, row := range eb.virtual.pinned {
+			t.removeRow(row)
+		}
+		eb.virtual.pinned = nil
+		eb.parent.setVirtualExtent(0, AxisNone)
+		if tab, ok := eb.parent.Node().(*Table); ok {
+			tab.VirtualLead, tab.VirtualExtent = 0, 0
+			tab.Virtual, tab.VirtualCount = false, 0
+			tab.virtualSelection = nil
+		}
 	}
 	pairs, ok := t.rangePairs(eb)
 	if !ok || len(pairs) == 0 {
@@ -925,10 +951,17 @@ func keyString(v any) (string, bool) {
 	return "", false
 }
 
-// warnf reports a runtime problem without stopping a fill.
+// warnf reports a recoverable problem without stopping a fill. It prefers
+// the app's warning channel; a tree built with only an error hook still hears
+// about it, the way an older build did.
 func (t *Tree) warnf(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	if t.warn != nil {
+		t.warn(msg)
+		return
+	}
 	if t.report != nil {
-		t.report(fmt.Errorf(format, args...))
+		t.report(fmt.Errorf("%s", msg))
 	}
 }
 

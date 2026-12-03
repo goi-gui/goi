@@ -123,8 +123,14 @@ func (e *Engine) tableNatural(b *tree.NodeBase, availW, availH float64) (float64
 	}
 	widths := tableWidths(cols, w)
 	h := t.HeaderBand()
-	for _, r := range rows {
-		h += e.tableRowHeight(r, widths, tableRowMin(t, r))
+	if t.VirtualExtent > 0 || t.VirtualLead > 0 {
+		// A windowed table only holds the visible rows; the loop knows the
+		// height of the whole row area.
+		h += t.VirtualExtent
+	} else {
+		for _, r := range rows {
+			h += e.tableRowHeight(r, widths, tableRowMin(t, r))
+		}
 	}
 	return w, h
 }
@@ -155,7 +161,7 @@ func (e *Engine) tableChildren(b *tree.NodeBase, w, h float64) {
 		x += widths[i]
 	}
 
-	y := top + hh
+	y := top + hh + t.VirtualLead
 	// Rows take the columns' full extent, so a table wider than its frame paints
 	// its stripes and separators across the whole scrollable width.
 	rowW := cw

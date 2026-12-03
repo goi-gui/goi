@@ -3487,3 +3487,23 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   invalidated by layout dirt. On the paint benchmark with 2000 rows of a
   scrolling column this dropped a frame from about 32ms to 0.33ms and its ops
   from 2000 to 16; a 1000-rectangle column went from 8ms to 0.1ms.
+
+- **A scroll container can window its range loop.** Paint culling made an
+  off-screen row cheap to draw, but it still built every row's nodes, ran every
+  fragment's setup and let layout walk the whole list. `virtual: auto` makes a
+  direct `for` loop of a scroll container build only the rows its viewport
+  shows, plus a quarter screen of overscan on each side. The loop measures each
+  row's main-axis size from the layout it already got, keeps an estimate for
+  rows it has not seen, and places the window after a blank leading node whose
+  size is the measured prefix. The full extent comes from the model, so the
+  scrollbar and the scroll offset still describe the whole list. Two window
+  nodes keep a footer or any sibling after the loop at the true end. `Table`
+  uses the same model with `VirtualLead`/`VirtualExtent` instead of spacers, and
+  its selection and stripes use a row's data index so they survive the window
+  moving. A loop that cannot be placed that way (nested, over a handler result,
+  with continue/break, in a container that lays its children out itself, or
+  with a non-start main-axis alignment) falls back to building every row and
+  warns once. Without `virtual`, behavior is unchanged. The paint benchmark's
+  5000-row frame went from 8-9ms to 18µs, and a 100,000-row frame costs the
+  same 18µs because only the window is built; a scroll frame that crosses a
+  window costs about 0.6ms at 100,000 rows.

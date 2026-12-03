@@ -58,6 +58,13 @@ type Tree struct {
 	// suppressHooks keeps buildRow quiet while OnEach replays a hook over the
 	// rows that already exist, so one registration does not run it twice.
 	suppressHooks bool
+	// virtualScroll marks a refill caused by a window moving, not by data, so
+	// the rows that enter the window do not replay their in effect.
+	virtualScroll bool
+	// quiet suppresses the dirty hook while a layout pass refills a window: the
+	// pass that is already running will place the new rows, so asking for
+	// another frame there would paint an identical one.
+	quiet bool
 	// syncDone marks that the effect pass has run at least once. A data fill
 	// before the first frame is the startup state, not an insertion, so it
 	// must not play an in effect.
@@ -136,6 +143,8 @@ type Tree struct {
 	handlers *Handlers
 	// report receives runtime errors, when the app supplied Hooks.Error.
 	report func(error)
+	// warn receives recoverable problems, when the app supplied Hooks.Warn.
+	warn func(string)
 	// setup resolves a file's setup block, when the app supplied Hooks.Setup.
 	setup func(string, string) SetupScope
 	// setupHas answers whether a name is a setup value or function without
@@ -249,6 +258,7 @@ func Build(f *syntax.File, hooks *Hooks) (*Tree, error) {
 	}
 	if hooks != nil {
 		t.report = hooks.Error
+		t.warn = hooks.Warn
 		t.post = hooks.Post
 		t.window = hooks.Window
 		t.setup = hooks.Setup
@@ -698,6 +708,7 @@ func newNodeBase() NodeBase {
 		alignSelf:         newProp(nil, "alignSelf", DirtyLayout, ""),
 		scale:             newProp(nil, "scale", DirtyPaint, IdentityScale),
 		scroll:            newProp(nil, "scroll", DirtyPaint, false),
+		virtual:           newProp(nil, "virtual", DirtyLayout, "none"),
 		autoScroll:        newProp(nil, "autoScroll", DirtyPaint, false),
 		hideScrollbar:     newProp(nil, "hideScrollbar", DirtyPaint, false),
 		autoHideScrollbar: newProp(nil, "autoHideScrollbar", DirtyPaint, true),

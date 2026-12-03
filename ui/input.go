@@ -2381,13 +2381,7 @@ func (i *interactor) selectRow(n tree.Node) {
 	if row == nil {
 		return
 	}
-	idx := -1
-	for j, r := range t.TableRows() {
-		if r == row {
-			idx = j
-			break
-		}
-	}
+	idx := t.RowIndex(row)
 	if idx < 0 || !t.ToggleRow(idx) {
 		return
 	}

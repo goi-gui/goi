@@ -136,6 +136,17 @@ type NodeBase struct {
 	// `scale` does. Layout ignores it, so the box keeps its place.
 	scale  Prop[Scale]
 	scroll Prop[bool]
+	// virtual is none or auto. auto turns a direct range loop of this scroll
+	// container into a window: only the rows the viewport shows are built.
+	virtual Prop[string]
+	// virtualLoop marks a scroll container that windows a direct loop, so a
+	// scroll marks layout dirt and the next layout can move the window.
+	virtualLoop bool
+	// virtualExtent is the full content extent along virtualAxis, measured by
+	// the windowed loop. It replaces the scan over the built children, which
+	// only cover the window.
+	virtualExtent     float64
+	virtualExtentAxis Axis
 	// autoScroll follows content growth when the reader is at the end, which is
 	// how a chat keeps its newest message in view. autoScrollDur is the smooth
 	// variant's duration, set by AutoScrollSmooth.
@@ -1276,7 +1287,7 @@ func (b *NodeBase) mark(kind DirtyKind) {
 			p.scrollMaxAt = 0
 		}
 	}
-	if b.hooks != nil && b.hooks.Marked != nil {
+	if b.hooks != nil && b.hooks.Marked != nil && (b.tree == nil || !b.tree.quiet) {
 		b.hooks.Marked(kind)
 	}
 }

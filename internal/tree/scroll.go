@@ -175,19 +175,29 @@ func (b *NodeBase) computeScrollMax() {
 	viewY := b.bounds.H - pe.Bottom - be.Bottom
 	xOn, yOn := b.scrollsOn(AxisX), b.scrollsOn(AxisY)
 	var endX, endY float64
+	// A windowed loop knows the full content extent even though only the rows
+	// in view are children, so its axis uses the model instead of the scan.
+	xVirtual := b.virtualExtentAxis == AxisX
+	yVirtual := b.virtualExtentAxis == AxisY
+	if xVirtual {
+		endX = b.virtualExtent
+	}
+	if yVirtual {
+		endY = b.virtualExtent
+	}
 	for _, k := range b.kids {
 		if !k.TakesSpace() {
 			continue
 		}
 		kb := k.Bounds()
-		if xOn {
+		if xOn && !xVirtual {
 			if e := kb.X + kb.W; e > endX {
 				endX = e
 			}
 		}
 		// A sticky header does not scroll, so it cannot widen the vertical
 		// extent above the rows it sits over.
-		if yOn && !b.fixedChild(k) {
+		if yOn && !yVirtual && !b.fixedChild(k) {
 			if e := kb.Y + kb.H; e > endY {
 				endY = e
 			}
@@ -279,6 +289,11 @@ func (b *NodeBase) setScrollOffsetRawBy(axis Axis, v float64, byUser bool) {
 	if b.Node().Kind() == "Carousel" {
 		// A carousel's card widths follow the offset, so every scroll frame is
 		// also a layout frame.
+		dirty = DirtyLayout
+	}
+	if b.virtualLoop {
+		// A windowed list has to build the rows the new offset shows before it
+		// can paint, so a scroll is a layout move, not just a shift.
 		dirty = DirtyLayout
 	}
 	b.MarkDirty(dirty)

@@ -22,7 +22,7 @@ type Node interface {
 // commonPropCount is how many cells the shared table has. Naming it keeps the
 // per-node table one exact allocation instead of the three or four that append
 // growth used to make (the largest heap cost of a big design).
-const commonPropCount = 76
+const commonPropCount = 77
 
 // commonProps returns the property table shared by every element. extra is how
 // many cells the caller will append, so the slice is sized once. "id" is absent
@@ -86,6 +86,7 @@ func commonProps(b *NodeBase, extra int) []NamedProp {
 		BoolProp(b, "ripple", DirtyPaint, &b.ripple),
 		BoolProp(b, "focusable", DirtyPaint, &b.focusable),
 		BoolProp(b, "scroll", DirtyPaint, &b.scroll),
+		EnumProp(b, "virtual", DirtyLayout, &b.virtual, VirtualValues),
 		BoolProp(b, "autoScroll", DirtyPaint, &b.autoScroll),
 		BoolProp(b, "hideScrollbar", DirtyPaint, &b.hideScrollbar),
 		BoolProp(b, "autoHideScrollbar", DirtyPaint, &b.autoHideScrollbar),
@@ -240,6 +241,10 @@ var (
 )
 
 var MainAxisValues = []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"}
+
+// VirtualValues are the modes `virtual` accepts: none builds every row, auto
+// builds only the rows the scroll viewport shows.
+var VirtualValues = []string{"none", "auto"}
 
 // Container holds the properties shared by Column, Row and Stack. It is never
 // a node by itself; the three concrete types give each its own Go type so id

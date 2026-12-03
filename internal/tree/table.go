@@ -84,7 +84,10 @@ func (t *Table) TableRows() []*TableRow {
 		rows = append(rows, c)
 	}
 	col := t.SortIndex()
-	if col < 0 || len(rows) < 2 {
+	if col < 0 || len(rows) < 2 || t.Virtual {
+		// A windowed table only holds part of the data; sorting the window
+		// would scramble it. The app sorts the store and lets the fill rebuild
+		// the window in the new order.
 		return rows
 	}
 	numeric := false
@@ -166,8 +169,28 @@ func (t *Table) Rows() []*Component {
 	return out
 }
 
-// RowCount returns how many rows the table shows.
-func (t *Table) RowCount() int { return len(t.TableRows()) }
+// RowCount returns how many rows the table shows. A windowed table counts its
+// whole data list, not only the built rows.
+func (t *Table) RowCount() int {
+	if t.Virtual {
+		return t.VirtualCount
+	}
+	return len(t.TableRows())
+}
+
+// RowIndex is the row's display index: its data index while the table is
+// windowed, otherwise its position among the built rows.
+func (t *Table) RowIndex(row *TableRow) int {
+	if t.Virtual {
+		return row.VirtualIndex
+	}
+	for i, r := range t.TableRows() {
+		if r == row {
+			return i
+		}
+	}
+	return -1
+}
 
 // Selection mode names, as `selectable` accepts them.
 const (
@@ -198,6 +221,24 @@ func (t *Table) SelectedIndex() int {
 // In single mode the `selectedRow` cell is the state; in multiple mode the
 // rows' own `selected` flags are, so a design can seed them row by row.
 func (t *Table) SelectedRows() []int {
+	if t.Virtual {
+		switch t.SelectableMode() {
+		case SelectNone:
+			return nil
+		case SelectMultiple:
+			out := make([]int, 0, len(t.virtualSelection))
+			for i := range t.virtualSelection {
+				out = append(out, i)
+			}
+			sort.Ints(out)
+			return out
+		}
+		i := int(t.SelectedRow.Get())
+		if i < 0 || i >= t.VirtualCount {
+			return nil
+		}
+		return []int{i}
+	}
 	rows := t.TableRows()
 	switch t.SelectableMode() {
 	case SelectNone:
@@ -220,6 +261,10 @@ func (t *Table) SelectedRows() []int {
 
 // SetSelectedRow selects a row by display index; -1 clears the selection.
 func (t *Table) SetSelectedRow(i int) {
+	if t.Virtual {
+		t.selectVirtual([]int{i})
+		return
+	}
 	if i < 0 || i >= len(t.TableRows()) {
 		i = -1
 	}
@@ -233,6 +278,10 @@ func (t *Table) SetSelectedRow(i int) {
 // SetSelectedRows replaces the selection with the given display indices.
 // Multiple keeps them all, single keeps the last one and none clears them.
 func (t *Table) SetSelectedRows(indexes ...int) {
+	if t.Virtual {
+		t.selectVirtual(indexes)
+		return
+	}
 	rows := t.TableRows()
 	want := make(map[int]bool, len(indexes))
 	for _, i := range indexes {
@@ -269,6 +318,9 @@ func (t *Table) SetSelectedRows(indexes ...int) {
 // single holds at most one row, multiple toggles each independently, none
 // ignores the press. It reports false for an out-of-range index.
 func (t *Table) ToggleRow(i int) bool {
+	if t.Virtual {
+		return t.toggleVirtual(i)
+	}
 	rows := t.TableRows()
 	if i < 0 || i >= len(rows) {
 		return false
@@ -305,15 +357,90 @@ func (t *Table) anyRowSelected() bool {
 	return false
 }
 
+// selectVirtual replaces the selection over the data indices, then syncs the
+// flags on the built rows that carry them.
+func (t *Table) selectVirtual(indexes []int) {
+	t.syncVirtualSelection()
+	want := make(map[int]bool, len(indexes))
+	for _, i := range indexes {
+		if i >= 0 && i < t.VirtualCount {
+			want[i] = true
+		}
+	}
+	mode := t.SelectableMode()
+	if mode != SelectMultiple && len(want) > 1 {
+		last := -1
+		for _, i := range indexes {
+			if want[i] {
+				last = i
+			}
+		}
+		clear(want)
+		if last >= 0 {
+			want[last] = true
+		}
+	}
+	if mode == SelectNone {
+		clear(want)
+	}
+	clear(t.virtualSelection)
+	t.SelectedRow.Set(-1)
+	for i := range want {
+		t.virtualSelection[i] = true
+		t.SelectedRow.Set(float64(i))
+	}
+	for _, row := range t.TableRows() {
+		row.Selected.Set(want[row.VirtualIndex])
+	}
+	t.MarkDirty(DirtyPaint)
+}
+
+// toggleVirtual flips one data row while the rows are windowed.
+func (t *Table) toggleVirtual(i int) bool {
+	if i < 0 || i >= t.VirtualCount {
+		return false
+	}
+	switch t.SelectableMode() {
+	case SelectNone:
+		return false
+	case SelectMultiple:
+		t.syncVirtualSelection()
+		on := !t.virtualSelection[i]
+		if on {
+			t.virtualSelection[i] = true
+			t.SelectedRow.Set(float64(i))
+		} else {
+			delete(t.virtualSelection, i)
+			if len(t.virtualSelection) == 0 {
+				t.SelectedRow.Set(-1)
+			}
+		}
+		for _, row := range t.TableRows() {
+			if row.VirtualIndex == i {
+				row.Selected.Set(on)
+				break
+			}
+		}
+		t.MarkDirty(DirtyPaint)
+		return true
+	}
+	if t.SelectedIndex() == i {
+		t.SetSelectedRow(-1)
+	} else {
+		t.SetSelectedRow(i)
+	}
+	return true
+}
+
 // SetCellValue sets a cell's value, the string sorting uses, and the text of its
 // first Text child when it has one so the cell shows the new value. It reports
 // false when either index is out of range.
 func (t *Table) SetCellValue(row, column int, value string) bool {
-	rows := t.TableRows()
-	if row < 0 || row >= len(rows) {
+	tr := t.rowAt(row)
+	if tr == nil {
 		return false
 	}
-	cells := CellNodes(rows[row])
+	cells := CellNodes(tr)
 	if column < 0 || column >= len(cells) {
 		return false
 	}
@@ -332,11 +459,29 @@ func (t *Table) SetCellValue(row, column int, value string) bool {
 // CellValue returns a cell's value by display row and column index, "" when
 // either is out of range.
 func (t *Table) CellValue(row, column int) string {
-	rows := t.TableRows()
-	if row < 0 || row >= len(rows) {
+	tr := t.rowAt(row)
+	if tr == nil {
 		return ""
 	}
-	return CellValue(rows[row], column)
+	return CellValue(tr, column)
+}
+
+// rowAt resolves a display index to a built row. A windowed table only holds
+// the rows in view, so an off-window index has no node to read or write.
+func (t *Table) rowAt(i int) *TableRow {
+	rows := t.TableRows()
+	if t.Virtual {
+		for _, row := range rows {
+			if row.VirtualIndex == i {
+				return row
+			}
+		}
+		return nil
+	}
+	if i < 0 || i >= len(rows) {
+		return nil
+	}
+	return rows[i]
 }
 
 // CellNodes returns one row's cells in column order.

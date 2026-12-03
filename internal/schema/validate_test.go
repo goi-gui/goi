@@ -1299,3 +1299,42 @@ Window {
 		t.Fatal("keys outside the row root validated")
 	}
 }
+
+func TestVirtualNeedsADirectLoop(t *testing.T) {
+	src := `Window {
+		Column { scroll: true virtual: auto Text { text: "static" } }
+	}`
+	_, diag := validate(t, src)
+	if diag.Empty() || !strings.Contains(diag[0].Message, "virtual: auto needs a for loop") {
+		t.Fatalf("diag = %v, want a virtual loop message", diag)
+	}
+
+	ok := `store Test { items []string }
+Window {
+	Column {
+		scroll: true
+		virtual: auto
+		for _, item := range store.Test.items {
+			Text { key: item text: item }
+		}
+	}
+}`
+	if _, diag := validate(t, ok); !diag.Empty() {
+		t.Fatalf("a windowed loop should validate: %v", diag)
+	}
+}
+
+func TestVirtualWindowsOneLoop(t *testing.T) {
+	src := `Window {
+		Column {
+			scroll: true
+			virtual: auto
+			for i := range 3 { Text { text: "a" } }
+			for i := range 3 { Text { text: "b" } }
+		}
+	}`
+	_, diag := validate(t, src)
+	if diag.Empty() || !strings.Contains(diag[0].Message, "windows one for loop") {
+		t.Fatalf("diag = %v, want the one-loop message", diag)
+	}
+}

@@ -509,6 +509,7 @@ func (v *validator) walk(e *syntax.Element, parent string) {
 		v.checkValue(e, p, pd)
 		v.src = e.Src
 	}
+	v.checkVirtual(e)
 	// A prop an instance passed may be an inline function. It lives outside the
 	// element's members, so validate its body here where the caller's loop
 	// variables are still in scope.
@@ -532,6 +533,47 @@ func (v *validator) walk(e *syntax.Element, parent string) {
 			v.walkBlock(x, e.Name)
 		}
 	}
+}
+
+// checkVirtual enforces what the window math needs: virtual: auto is only
+// useful on an element that directly repeats rows, and one container windows
+// one loop.
+func (v *validator) checkVirtual(e *syntax.Element) {
+	p := e.Prop("virtual")
+	if p == nil {
+		return
+	}
+	name, ok := literalName(p.Value)
+	if !ok || name != "auto" {
+		return
+	}
+	n := 0
+	for _, m := range e.Members {
+		if b, ok := m.(*syntax.Block); ok && b.Kind == syntax.BlockFor {
+			n++
+		}
+	}
+	switch {
+	case n == 0:
+		v.add(p.NameAt, p.NameAt+syntax.Pos(len(p.Name)),
+			"virtual: auto needs a for loop directly inside this element",
+			"write the rows as a direct for loop, or remove virtual to build every child")
+	case n > 1:
+		v.add(p.NameAt, p.NameAt+syntax.Pos(len(p.Name)),
+			"virtual: auto windows one for loop, but this element has "+fmt.Sprint(n),
+			"move the loops into separate scroll containers, or remove virtual")
+	}
+}
+
+// literalName reads an enum written as a bare word or a string.
+func literalName(v syntax.Value) (string, bool) {
+	switch x := v.(type) {
+	case *syntax.Ident:
+		return x.Val, true
+	case *syntax.String:
+		return x.Val, true
+	}
+	return "", false
 }
 
 // walkSlot checks a `$name` child slot: it takes elements only, and its content

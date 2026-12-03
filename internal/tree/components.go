@@ -842,6 +842,19 @@ type Table struct {
 	// new direction. SortBy from Go does not fire it, because the caller
 	// already knows.
 	SortEvent Event[SortOrder]
+
+	// VirtualLead is the blank row area above the first built row, and
+	// VirtualExtent the full row area height, when a virtual loop fills the
+	// table. Both are set by the loop; layout adds them around the built rows.
+	VirtualLead   float64
+	VirtualExtent float64
+	// Virtual is true while a windowed loop fills this table, and VirtualCount
+	// is how many rows the data has even though only a window is built.
+	Virtual      bool
+	VirtualCount int
+	// virtualSelection keeps selected data indices while the rows that carry
+	// the flag may be outside the window. Paint and the selection API read it.
+	virtualSelection map[int]bool
 }
 
 // Kind implements Node.
@@ -905,7 +918,13 @@ func (c *TableColumn) SetWidthPixels(v float64) {
 }
 
 // TableRow is one row; its children are TableCells, one per column.
-type TableRow struct{ Component }
+type TableRow struct {
+	Component
+	// VirtualIndex is the row's index in the whole data list while the table
+	// is windowed, and 0 otherwise. The window moves, so paint and selection
+	// read it instead of the row's position in the built children.
+	VirtualIndex int
+}
 
 // Kind implements Node.
 func (*TableRow) Kind() string { return "TableRow" }
