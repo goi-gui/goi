@@ -12,7 +12,7 @@ type SetupScope interface {
 	Value(name string) (any, bool)
 	HasFunc(name string) bool
 	Call(name string, args []any) (any, bool, error)
-	Inline(lit *syntax.FuncLit, captures []any) (any, error)
+	Inline(lit *syntax.FuncLit, captures []any, props map[string]any) (any, error)
 }
 
 // setupScope returns the setup block of src, or nil when the file has none.
@@ -108,10 +108,17 @@ func (t *Tree) InstanceProps(scope string) map[string]any {
 	if t == nil || scope == "" {
 		return nil
 	}
-	b := t.instances[scope]
-	if b == nil || len(b.instanceProps) == 0 {
+	return t.propsOf(t.instances[scope])
+}
+
+// propsOf resolves the props one fragment instance passed, in that instance's
+// own scope: a loop row reads its own values, not the row that happened to be
+// built last.
+func (t *Tree) propsOf(b *NodeBase) map[string]any {
+	if t == nil || b == nil || len(b.instanceProps) == 0 {
 		return nil
 	}
+	scope := nodeScope(b)
 	out := make(map[string]any, len(b.instanceProps))
 	for name, ip := range b.instanceProps {
 		// An inline function is compiled in the caller's file and scope, then
@@ -136,6 +143,15 @@ func (t *Tree) InstanceProps(scope string) map[string]any {
 				continue
 			}
 		}
+		// A bare loop value is usually a row shape, which the expression
+		// engine does not normalize; read it raw so the generated setter can
+		// turn it into the prop's declared type.
+		if id, ok := ip.Value.(*syntax.Ident); ok {
+			if v, ok := scopeRawVar(b.scope, id.Val); ok {
+				out[name] = v
+				continue
+			}
+		}
 		if id, ok := ip.Value.(*syntax.Ident); ok && t.setupHasFunc(ip.Src, ip.Scope, id.Val) {
 			fn, src, scope := id.Val, ip.Src, ip.Scope
 			out[name] = HandlerRef{Call: func(args []any) (any, error) {
@@ -155,6 +171,21 @@ func (t *Tree) InstanceProps(scope string) map[string]any {
 		}
 	}
 	return out
+}
+
+// inlineProps finds the props of the fragment instance whose file is src, so
+// an inline handler from that file reads its own row's values instead of the
+// last built instance's.
+func (t *Tree) inlineProps(b *NodeBase, src string) map[string]any {
+	if t == nil || b == nil || src == "" {
+		return nil
+	}
+	for n := b; n != nil; n = n.parent {
+		if n.AST != nil && n.AST.Src == src && len(n.instanceProps) > 0 {
+			return t.propsOf(n)
+		}
+	}
+	return nil
 }
 
 // syncScopeVisibility reports every fragment instance whose shown state

@@ -1235,7 +1235,9 @@ func (c *changingText) HasFunc(name string) bool { return name == "label" }
 
 func (c *changingText) Call(string, []any) (any, bool, error) { return c.text, true, nil }
 
-func (c *changingText) Inline(*syntax.FuncLit, []any) (any, error) { return nil, nil }
+func (c *changingText) Inline(*syntax.FuncLit, []any, map[string]any) (any, error) {
+	return nil, nil
+}
 
 // TestTextRelayoutsWhenExpressionChanges is the counter's two-digit value: a
 // changing text must ask for layout, or an auto-width Text keeps its old box.

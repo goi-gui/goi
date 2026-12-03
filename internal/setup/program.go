@@ -14,6 +14,7 @@ import (
 	"github.com/goi-gui/goi/internal/gosetup"
 	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/syntax"
+	"github.com/goi-gui/goi/internal/tree"
 	"github.com/traefik/yaegi/interp"
 )
 
@@ -288,7 +289,7 @@ func (p *programInstance) Value(name string) (any, bool) {
 // Inline builds one inline function in this instance's setup state. The
 // generated factory makes a fresh closure per call, so a loop row's captured
 // variables stay its own.
-func (p *programInstance) Inline(lit *syntax.FuncLit, captures []any) (any, error) {
+func (p *programInstance) Inline(lit *syntax.FuncLit, captures []any, props map[string]any) (any, error) {
 	if p == nil || p.p == nil || lit == nil {
 		return nil, fmt.Errorf("setup inline function is not available")
 	}
@@ -300,7 +301,10 @@ func (p *programInstance) Inline(lit *syntax.FuncLit, captures []any) (any, erro
 		return nil, fmt.Errorf("%s: setup has no inline factory", p.p.st.Src)
 	}
 	p.sync()
-	out := p.inline.Call([]reflect.Value{reflect.ValueOf(idx), reflect.ValueOf(captures)})
+	// The factory's props are shared by every instance of the file; an inline
+	// handler from a loop row hands over its own values for this call.
+	pm := inlinePropMap(props)
+	out := p.inline.Call([]reflect.Value{reflect.ValueOf(idx), reflect.ValueOf(captures), reflect.ValueOf(pm)})
 	if len(out) != 2 {
 		return nil, fmt.Errorf("%s: inline factory returned no result", p.p.st.Src)
 	}
@@ -314,12 +318,34 @@ func (p *programInstance) Inline(lit *syntax.FuncLit, captures []any) (any, erro
 	if fn.Kind() == reflect.Func && ((p.propsFn.IsValid() && !p.propsFn.IsNil()) || (p.storeFn.IsValid() && !p.storeFn.IsNil())) {
 		inner := fn
 		fn = reflect.MakeFunc(inner.Type(), func(args []reflect.Value) []reflect.Value {
+			// The closure reads the factory's props and store locals, which are
+			// filled once when the instance is built. A row's props can change
+			// after that, so refresh them at fire time, the way Call does for a
+			// setup function.
+			p.sync()
 			restore := p.enter()
 			defer restore()
 			return inner.Call(args)
 		})
 	}
 	return fn.Interface(), nil
+}
+
+// inlinePropMap normalizes one inline call's props the way the instance getter
+// does, so the generated setter sees the shapes it converts.
+func inlinePropMap(props map[string]any) map[string]any {
+	if len(props) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(props))
+	for name, v := range props {
+		if _, ok := v.(tree.HandlerRef); ok {
+			out[name] = v
+			continue
+		}
+		out[name] = storeDataValue(v)
+	}
+	return out
 }
 
 func (p *programInstance) HasFunc(name string) bool {
@@ -570,7 +596,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	}
 	b.WriteString("type goiSetup struct {\nValue func(string) any\nCall func(string, []any) (any, error)\n")
 	if len(inlines) > 0 {
-		b.WriteString("Inline func(int, []any) (any, error)\n")
+		b.WriteString("Inline func(int, []any, map[string]any) (any, error)\n")
 	}
 	b.WriteString("Mount func()\nUnmount func()\nSyncProps func()\nSyncStore func()\nProps func() any\nStore func() any\n}\n\n")
 	b.WriteString("func goiNewSetup(goiGet func() map[string]any) *goiSetup {\n")
@@ -708,7 +734,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		fields += "Store: func() any { return nil }, "
 	}
 	if len(inlines) > 0 {
-		b.WriteString("inline := func(goiIndex int, goiCap []any) (any, error) {\n_ = goiCap\nswitch goiIndex {\n")
+		b.WriteString("inline := func(goiIndex int, goiCap []any, goiPropsArg map[string]any) (any, error) {\n_ = goiCap\n_ = goiPropsArg\nswitch goiIndex {\n")
 		// Each call passes only the captures of its own literal, so the index
 		// into goiCap starts at zero per case. convExprs is one flat list
 		// across the file, so it keeps its own counter.
@@ -721,6 +747,11 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 			}
 			sig := gosetup.FuncSignature(lit.Params, lit.Result, shapes)
 			body := lit.Body
+			if len(st.Props) > 0 {
+				// A fragment's inline handler reads the props of its own row: the
+				// factory's are shared, so the call updates them first.
+				body = "if goiPropsArg != nil { setProps(goiPropsArg) }\n" + body
+			}
 			if len(vis) > 0 {
 				body = "defer flushLocal()\n" + body
 			}
@@ -1124,7 +1155,7 @@ func generatedLocal(name string) bool {
 	case "props", "store", "value", "call", "setupCall", "rawCall", "inline",
 		"syncProps", "syncStore", "flush", "flushLocal", "goiMount", "goiUnmount",
 		"goiGet", "goiArgs", "goiVarargs", "goiV", "goiH", "goiResult",
-		"goiName", "goiIndex", "goiCap", "raw", "v", "err", "m", "k":
+		"goiName", "goiIndex", "goiCap", "goiPropsArg", "raw", "v", "err", "m", "k":
 		return true
 	}
 	return false

@@ -588,7 +588,7 @@ func (t *Tree) inlineFunc(b *NodeBase, lit *syntax.FuncLit, scopeID string) (fun
 		if sc == nil {
 			return nil, fmt.Errorf("goi: inline functions need the setup build (-tags setup or all)")
 		}
-		fn, err := sc.Inline(lit, caps)
+		fn, err := sc.Inline(lit, caps, t.inlineProps(b, lit.Src))
 		if err != nil {
 			return nil, err
 		}

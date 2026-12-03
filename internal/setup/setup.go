@@ -75,7 +75,7 @@ func (e *errScope) HasFunc(name string) bool { return e.p.funcs[name] }
 
 func (e *errScope) Call(string, []any) (any, bool, error) { return nil, true, e.err }
 
-func (e *errScope) Inline(*syntax.FuncLit, []any) (any, error) { return nil, e.err }
+func (e *errScope) Inline(*syntax.FuncLit, []any, map[string]any) (any, error) { return nil, e.err }
 
 // lazyScope is a fragment instance that has not mutated its setup state yet.
 // Reads share base; the first function call creates a private interpreter (or
@@ -670,12 +670,12 @@ func (l *lazyScope) Call(name string, args []any) (any, bool, error) {
 	return sc.Call(name, args)
 }
 
-func (l *lazyScope) Inline(lit *syntax.FuncLit, captures []any) (any, error) {
+func (l *lazyScope) Inline(lit *syntax.FuncLit, captures []any, props map[string]any) (any, error) {
 	sc, err := l.materialize()
 	if err != nil {
 		return nil, err
 	}
-	return sc.Inline(lit, captures)
+	return sc.Inline(lit, captures, props)
 }
 
 func (l *lazyScope) materialize() (*Scope, error) {
@@ -837,7 +837,7 @@ func (s *Scope) sharedFunc(name string) bool {
 // arguments.
 // Inline compiles an inline function. The fallback interpreter path does not
 // generate a closure factory, so it can only report the limit.
-func (s *Scope) Inline(*syntax.FuncLit, []any) (any, error) {
+func (s *Scope) Inline(*syntax.FuncLit, []any, map[string]any) (any, error) {
 	return nil, fmt.Errorf("setup inline functions are not supported in this file")
 }
 

@@ -310,3 +310,95 @@ Text { text: label() }`)},
 		t.Fatalf("texts = %v", got)
 	}
 }
+
+type todoRow struct {
+	ID    int    `goi:"id"`
+	Title string `goi:"title"`
+}
+
+// TestInlineHandlerReadsInstanceProps runs an inline handler that touches
+// props, the way a todo row deletes itself by id. The fragment's props are set
+// after the setup instance is created, so the handler has to refresh them when
+// it fires instead of reading the zero-valued copy from build time.
+func TestInlineHandlerReadsInstanceProps(t *testing.T) {
+	fsys := fstest.MapFS{
+		"stores/S.store.goi": {Data: []byte(`store S {
+	rows     []todo
+	onDelete func(id int)
+}
+type todo struct {
+	id    int
+	title string
+}
+`)},
+		"Main.goi": {Data: []byte(`import Child "./Child.goi"
+
+Window {
+	Column {
+		for _, t := range store.S.rows {
+			Child {
+				key:  t.id
+				todo: t
+			}
+		}
+	}
+}
+`)},
+		"Child.goi": {Data: []byte(`props {
+	todo todo
+}
+
+setup {}
+
+Row {
+	Button {
+		label:   "delete"
+		onClick: func() {
+			store.S.onDelete(props.todo.id)
+		}
+	}
+}
+`)},
+	}
+	b, diag := asset.Load(fsys, "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(b.File); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	scopes, err := setup.NewFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: scopes.For, SetupHas: scopes.Has})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes.Bind(tr)
+	var got []int
+	if err := tr.SetStoreHandler("S.onDelete", func(id int) { got = append(got, id) }); err != nil {
+		t.Fatal(err)
+	}
+	tr.SetStoreData("S", "rows", []todoRow{
+		{ID: 1, Title: "a"},
+		{ID: 2, Title: "b"},
+		{ID: 3, Title: "c"},
+	})
+	var clicks int
+	for _, n := range tr.All() {
+		if n.Kind() == "Button" {
+			n.Base().Click.Emit(tree.ClickEvent{})
+			clicks++
+		}
+	}
+	if err := tr.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 3 {
+		t.Fatalf("clicked %d buttons, want 3", clicks)
+	}
+	if len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
+		t.Fatalf("deleted ids = %v, want [1 2 3]", got)
+	}
+}
