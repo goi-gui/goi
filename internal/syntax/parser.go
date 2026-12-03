@@ -1146,7 +1146,7 @@ func (p *parser) parsePropValue(name string) (Value, bool) {
 		return p.parseTransition()
 	case "in", "out":
 		return p.parseEffect()
-	case "crossfadeSrc", "duration":
+	case "crossfadeSrc", "duration", "flip":
 		return p.parseDurationValue()
 	case "themeTransition":
 		return p.parseThemeTransition()

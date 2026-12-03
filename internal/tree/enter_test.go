@@ -18,6 +18,8 @@ func enterExitTree(t *testing.T) (*Tree, *Column) {
 			duration: 100ms
 		}
 
+		flip: 100ms
+
 		Text { text: "x" }
 	}
 }`), nil)
@@ -255,6 +257,8 @@ func TestEnterExitReopensSpaceWithoutIn(t *testing.T) {
 			duration: 100ms
 		}
 
+		flip: 100ms
+
 		Text { text: "x" }
 	}
 }`), nil)
@@ -302,6 +306,8 @@ func TestEnterExitDelayedInWaits(t *testing.T) {
 			duration: 100ms
 			delay: 200ms
 		}
+
+		flip: 200ms
 	}
 }`), nil)
 	if !diag.Empty() {
@@ -331,20 +337,21 @@ func TestEnterExitDelayedInWaits(t *testing.T) {
 	if got := box.LayoutSpace(); got <= 0 || got >= 1 {
 		t.Fatalf("space after the delay = %v", got)
 	}
-	tr.AdvanceSpace(0.06)
+	tr.AdvanceSpace(0.11)
+	tr.AdvanceSpace(0.11)
 	if got := box.LayoutSpace(); got != 1 {
 		t.Fatalf("space at the end of the open = %v", got)
 	}
 }
 
-// TestEnterExitInstantTakesItsRoom: a zero-duration effect changes the room in
-// the same frame, so it does not leave a 100ms gap with no picture.
-func TestEnterExitInstantTakesItsRoom(t *testing.T) {
+// TestEnterExitNoFlipKeepsTheRoom: with no flip duration the node's room does
+// not animate, whatever the effect's own duration is.
+func TestEnterExitNoFlipKeepsTheRoom(t *testing.T) {
 	tr, diag := BuildSource([]byte(`Window {
 	Column {
 		id: box
-		in: fade { duration: 0ms }
-		out: fade { duration: 0ms }
+		in: fade { duration: 200ms }
+		out: fade { duration: 200ms }
 	}
 }`), nil)
 	if !diag.Empty() {
@@ -357,13 +364,50 @@ func TestEnterExitInstantTakesItsRoom(t *testing.T) {
 	box.SetVisible(false)
 	tr.SyncEnterExit()
 	tr.AdvanceEnterExit(0)
-	tr.AdvanceEnterExit(0.01)
+	tr.AdvanceEnterExit(0.1)
+	if got := box.LayoutSpace(); got != 1 {
+		t.Fatalf("space during the out without a flip = %v, want 1", got)
+	}
+	tr.AdvanceEnterExit(0.11)
 	if box.ee.leaving || box.ee.spaceActive {
-		t.Fatal("an instant out left an animation")
+		t.Fatal("an out without a flip left an animation running")
 	}
 	box.SetVisible(true)
 	tr.SyncEnterExit()
 	if got := box.LayoutSpace(); got != 1 {
-		t.Fatalf("space after an instant in = %v, want 1", got)
+		t.Fatalf("space after the in without a flip = %v, want 1", got)
+	}
+}
+
+// TestEnterExitRoomTakesTheFlipDuration: the room opens and closes over the
+// design's flip time, not over the effect's duration or a fixed default.
+func TestEnterExitRoomTakesTheFlipDuration(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window {
+	Column {
+		id: box
+		in: fade { duration: 50ms }
+		out: fade { duration: 50ms }
+		flip: 300ms
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	n, _ := tr.ByID("box")
+	box := n.(*Column)
+	tr.SyncEnterExit()
+
+	box.SetVisible(false)
+	tr.SyncEnterExit()
+	tr.AdvanceEnterExit(0)
+	tr.AdvanceEnterExit(0.06) // the out is over well before the room
+	tr.AdvanceSpace(0)
+	tr.AdvanceSpace(0.15)
+	if s := box.LayoutSpace(); s <= 0 || s >= 1 {
+		t.Fatalf("space halfway through a 300ms flip = %v", s)
+	}
+	tr.AdvanceSpace(0.16)
+	if box.ee.space != 0 || box.TakesSpace() {
+		t.Fatalf("space after a 300ms flip = %v, takesSpace = %v", box.ee.space, box.TakesSpace())
 	}
 }

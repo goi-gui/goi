@@ -362,6 +362,9 @@ var common = []Prop{
 	{Name: "key", Type: TypeScalar, Dirty: DirtyNone, Common: true},
 	{Name: "in", Type: TypeEffect, Dirty: DirtyNone, Common: true},
 	{Name: "out", Type: TypeEffect, Dirty: DirtyNone, Common: true},
+	// flip is how long an in/out takes to open or close its room, and how long
+	// a keyed row takes to slide to a slot a fill moved it to; 0 turns both off.
+	{Name: "flip", Type: TypeDuration, Dirty: DirtyNone, Default: time.Duration(0), Common: true},
 	{Name: "visible", Type: TypeBool, Dirty: DirtyLayout, Default: true, Common: true},
 	// ripple asks for press feedback on any element. Unwritten keeps the host's
 	// default: a component that paints one keeps it, a plain element has none.

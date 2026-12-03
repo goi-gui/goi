@@ -270,6 +270,10 @@ type NodeBase struct {
 	enter, exit     Prop[Effect]
 	ee              enterExitState
 	enterExitListed bool
+	// flip is how long a keyed row slides to a new slot, and how long an in/out
+	// takes to open or close the room it needs; fs is the slide's live state.
+	flip Prop[time.Duration]
+	fs   flipState
 	// removeAfterExit marks a loop row the fill dropped: once its out effect
 	// ends, the node goes with it.
 	removeAfterExit bool

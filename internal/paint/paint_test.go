@@ -1292,3 +1292,71 @@ func TestTextFieldLeadingIconColor(t *testing.T) {
 		t.Fatalf("field icons missing: lead=%v trail=%v", lead, trail)
 	}
 }
+
+type flipRow struct {
+	ID    string `goi:"id"`
+	Title string `goi:"title"`
+}
+
+// TestFlipMovesTheRowClip: a keyed row sliding to a new slot takes its own box
+// and clip with it, so a field's text is not cut at the slot it left.
+func TestFlipMovesTheRowClip(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`store App { rows []row }
+type row struct { id string title string }
+Window {
+	Column {
+		id: list
+		width: 300
+		height: 300
+		spacing: 10
+
+		for _, r := range store.App.rows {
+			TextField {
+				key:    r.id
+				width:  300
+				height: 40
+				text:   r.title
+				flip:   200ms
+			}
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	lay := func() { layout.New(nil).Layout(tr.Root, 300, 300) }
+	tr.SetStoreData("App", "rows", []flipRow{{"a", "one"}, {"b", "two"}})
+	lay()
+
+	tr.SetStoreData("App", "rows", []flipRow{{"b", "two"}, {"a", "one"}})
+	lay()
+	if !tr.StartFlip() {
+		t.Fatal("the moved row did not start a slide")
+	}
+	tr.AdvanceFlip(0)
+
+	find := func() (text, clipY, clipH float32) {
+		t.Helper()
+		l := &List{}
+		l.Build(tr, 300, 300)
+		for _, op := range l.Ops {
+			if op.Kind == Text && op.Text == "two" {
+				return op.Rect[1], op.Clip[1], op.Clip[3]
+			}
+		}
+		t.Fatalf("no text op for the moved row:\n%s", l.Dump())
+		return 0, 0, 0
+	}
+	moved, clipY, clipH := find()
+
+	tr.AdvanceFlip(0.2)
+	tr.AdvanceFlip(0.01)
+	done, _, _ := find()
+	if moved-done < 49 || moved-done > 51 {
+		t.Fatalf("text moved %v, want the old slot 50 below the new one", moved-done)
+	}
+	// The field's own clip has to contain the text at the old slot.
+	if clipY < 49 || clipY > 51 {
+		t.Fatalf("clip y = %v (h %v), want it to move with the row", clipY, clipH)
+	}
+}

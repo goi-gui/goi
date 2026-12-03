@@ -418,8 +418,16 @@ func (a *App) frame() {
 		// A relayout moves children, so everything must be repainted.
 		markAll(root.Base(), tree.DirtyPaint)
 	}
+	// A keyed fill may have moved a row; layout has just put it in its new slot,
+	// so the slide can start from the old one.
+	if a.win.tree.StartFlip() {
+		a.needsFrame = true
+	}
 	// Effects step after layout, so a slide can move the box the node just got.
 	if a.win.tree.AdvanceEnterExit(dt) {
+		a.needsFrame = true
+	}
+	if a.win.tree.AdvanceFlip(dt) {
 		a.needsFrame = true
 	}
 	// Auto focus runs after layout, when a newly shown field has its bounds for

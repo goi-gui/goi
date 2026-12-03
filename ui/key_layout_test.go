@@ -19,7 +19,7 @@ func TestKeyedOutClosesLayout(t *testing.T) {
 		"Window {\n\tColumn {\n\t\tid: list\n\t\twidth: 100%\n\t\theight: 100%\n\t\tpadding: 10\n\t\tgap: 10\n\n" +
 		"\t\tfor _, r := range store.App.rows {\n" +
 		"\t\t\tRow {\n\t\t\t\tkey: r.id\n\t\t\t\twidth: 100%\n\t\t\t\theight: 50\n\t\t\t\tbackground: theme.primary\n" +
-		"\t\t\t\tin: fade { duration: 100ms }\n\t\t\t\tout: fade { duration: 100ms }\n" +
+		"\t\t\t\tin: fade { duration: 100ms }\n\t\t\t\tout: fade { duration: 100ms }\n\t\t\t\tflip: 100ms\n" +
 		"\t\t\t\tText { text: r.title }\n\t\t\t}\n\t\t}\n\t}\n}\n"
 	_, win := reloadApp(t, src)
 	lay := func() { layout.New(textMeasurer{}).Layout(win.tree.Root, 400, 300) }
@@ -59,7 +59,7 @@ func TestKeyedInOpensLayout(t *testing.T) {
 		"type row struct { id string title string }\n" +
 		"Window {\n\tColumn {\n\t\tid: list\n\t\twidth: 100%\n\t\theight: 100%\n\t\tpadding: 10\n\t\tgap: 10\n\n" +
 		"\t\tfor _, r := range store.App.rows {\n\t\t\tRow {\n\t\t\t\tkey: r.id\n\t\t\t\twidth: 100%\n\t\t\t\theight: 50\n\t\t\t\tbackground: theme.primary\n" +
-		"\t\t\t\tin: fade { duration: 100ms }\n\t\t\t\tout: fade { duration: 100ms }\n" +
+		"\t\t\t\tin: fade { duration: 100ms }\n\t\t\t\tout: fade { duration: 100ms }\n\t\t\t\tflip: 100ms\n" +
 		"\t\t\t\tText { text: r.title }\n\t\t\t}\n\t\t}\n\t}\n}\n"
 	_, win := reloadApp(t, src)
 	lay := func() { layout.New(textMeasurer{}).Layout(win.tree.Root, 400, 300) }

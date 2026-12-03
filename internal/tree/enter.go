@@ -36,11 +36,6 @@ type Effect struct {
 // duration out.
 const DefaultEffectDuration = 200 * time.Millisecond
 
-// SpaceDuration is how long the layout box takes to open or close around an
-// in/out effect. The picture keeps its own effect timing; this one is about the
-// room the row takes in its parent.
-const SpaceDuration = 100 * time.Millisecond
-
 // effectFromSyntax fills the defaults and reads the entries the design wrote.
 // The checker has already rejected unknown names and keys; a value that does
 // not fit is ignored here so a bad design still builds.
@@ -162,6 +157,7 @@ type enterExitState struct {
 	spaceStepped bool
 	spaceElapsed time.Duration
 	spaceFrom    float64
+	spaceDur     time.Duration
 	spaceWait    bool // an in with a delay has not opened its room yet
 }
 
@@ -216,6 +212,11 @@ func (b *NodeBase) EffectOffset() (dx, dy float64) {
 // LayoutSpace is the share of the node's box its parent's flow reserves while
 // the enter/exit space animation runs. A value of 1 means the full box.
 func (b *NodeBase) LayoutSpace() float64 {
+	if b.flip.Get() <= 0 {
+		// Without a flip duration the box changes in one frame: the room is a
+		// separate decision from the picture's effect.
+		return 1
+	}
 	if b.ee.spaceWait {
 		// A delayed in has not started: the row keeps no room and shows
 		// nothing until the effect begins.
@@ -230,9 +231,15 @@ func (b *NodeBase) LayoutSpace() float64 {
 	return 1
 }
 
-// startSpaceGrow opens the row's space from from over SpaceDuration.
+// startSpaceGrow opens the row's space from from over the node's flip
+// duration. A node without a flip keeps its room as it is.
 func (b *NodeBase) startSpaceGrow(from float64) {
 	ee := &b.ee
+	if dur := b.flip.Get(); dur > 0 {
+		ee.spaceDur = dur
+	} else {
+		return
+	}
 	if ee.spaceActive && ee.spaceGrow {
 		return
 	}
@@ -248,6 +255,10 @@ func (b *NodeBase) startSpaceGrow(from float64) {
 // showing it again does not jump the rows back up.
 func (b *NodeBase) enterSpace() {
 	ee := &b.ee
+	if b.flip.Get() <= 0 {
+		ee.spaceActive, ee.spaceWait, ee.space = false, false, 1
+		return
+	}
 	if ee.spaceActive {
 		if !ee.spaceGrow {
 			b.startSpaceGrow(ee.space)
@@ -264,6 +275,10 @@ func (b *NodeBase) enterSpace() {
 // reopenSpace restores the room of a node that becomes visible again without
 // an in effect of its own; a node that never closed its room stays put.
 func (b *NodeBase) reopenSpace() {
+	if b.flip.Get() <= 0 {
+		b.ee.spaceActive, b.ee.space = false, 1
+		return
+	}
 	if !b.ee.spaceActive && b.ee.space >= 1 {
 		return
 	}
@@ -271,12 +286,13 @@ func (b *NodeBase) reopenSpace() {
 }
 
 // openEnterSpace starts the room an in effect needs. An effect with a delay
-// opens it when the delay is over, so the box is not empty while it waits.
+// waits until the delay is over, so the box is not empty while it has no
+// picture to show.
 func (b *NodeBase) openEnterSpace() {
 	ee := &b.ee
 	eff := b.enter.Get()
-	if eff.Delay <= 0 && eff.Duration <= 0 {
-		// An instant in takes its room at once, like its picture.
+	if b.flip.Get() <= 0 {
+		// No flip: the room appears with the picture, in one frame.
 		ee.spaceWait, ee.spaceActive, ee.space = false, false, 1
 		return
 	}
@@ -289,6 +305,12 @@ func (b *NodeBase) openEnterSpace() {
 // startSpaceShrink closes the row's space after its out has finished.
 func (b *NodeBase) startSpaceShrink() {
 	ee := &b.ee
+	if dur := b.flip.Get(); dur > 0 {
+		ee.spaceDur = dur
+	} else {
+		ee.spaceActive, ee.space = false, 1
+		return
+	}
 	if ee.spaceActive && !ee.spaceGrow {
 		return
 	}
@@ -313,11 +335,6 @@ func (t *Tree) AdvanceSpace(dt float64) bool {
 				continue
 			}
 			ee.spaceWait = false
-			if ee.dur <= 0 {
-				ee.spaceActive, ee.space = false, 1
-				b.mark(DirtyLayout)
-				continue
-			}
 			b.startSpaceGrow(0)
 		}
 		if !ee.spaceActive {
@@ -329,9 +346,12 @@ func (t *Tree) AdvanceSpace(dt float64) bool {
 		} else {
 			ee.spaceElapsed += elapsed
 		}
-		p := float64(ee.spaceElapsed) / float64(SpaceDuration)
-		if p > 1 {
-			p = 1
+		p := 1.0
+		if ee.spaceDur > 0 {
+			p = float64(ee.spaceElapsed) / float64(ee.spaceDur)
+			if p > 1 {
+				p = 1
+			}
 		}
 		if ee.spaceGrow {
 			p = timingCurve("ease-out", p)
@@ -341,7 +361,7 @@ func (t *Tree) AdvanceSpace(dt float64) bool {
 			ee.space = ee.spaceFrom * (1 - p)
 		}
 		b.mark(DirtyLayout)
-		if ee.spaceElapsed < SpaceDuration {
+		if ee.spaceDur > 0 && ee.spaceElapsed < ee.spaceDur {
 			continue
 		}
 		ee.spaceActive = false
@@ -557,9 +577,11 @@ func (t *Tree) AdvanceEnterExit(dt float64) bool {
 			if ee.entering {
 				b.resetPaint()
 				ee.active, ee.entering = false, false
-			} else if ee.dur <= 0 {
-				// An instant out leaves at once, with no room to close.
+			} else if b.flip.Get() <= 0 {
+				// No flip: the row leaves as its picture goes, and the room
+				// collapses in the same frame.
 				b.resetPaint()
+				ee.active, ee.entering = false, false
 				b.finishExit(t)
 			} else {
 				// The picture stays gone while the gap closes: the out's far

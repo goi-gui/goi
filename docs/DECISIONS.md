@@ -3430,3 +3430,20 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   line. The amplitude now follows the font size (and grows with a thick
   stroke), and the shader derives the wavelength from the amplitude, so the
   paint pass can scale the wave without the shader knowing the font size.
+
+- **The room around an effect and a keyed row's move are one `flip` duration.**
+  An in/out effect used to open and close the layout box itself, at a fixed
+  100ms, so every design paid for the room animation whether it wanted it or
+  not. The room is now a separate common property: `flip` is `0ms` by default,
+  which changes the box in one frame (the pre-0.41.1 behavior), and any
+  positive value is the time the box takes to open and close. The same
+  duration is a keyed row's slide to a slot a fill moved it to. Before a keyed
+  fill reorders the rows, each row node with a flip records its on-screen
+  bounds (a running slide adds its offset, so a second reorder starts from what
+  the reader sees); after layout, the difference to the new bounds starts an
+  eased paint offset that ends at zero. The offset is added to the walk origin
+  rather than translated after the ops are emitted, so a child's own clip and
+  rounded corners move with the row while the ancestor clip still cuts it at
+  the parent's edge. A row the fill did not move starts nothing, and an
+  inserted or removed row's neighbours move with the room animation instead,
+  which is why the two share one duration.

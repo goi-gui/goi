@@ -359,6 +359,13 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	br := b.Bounds()
 	x += br.X
 	y += br.Y
+	// A row sliding to a new slot moves its whole subtree, so the offset goes
+	// into the walk origin: every child box, clip and rounded corner follows
+	// the slide, while the ancestor clip still cuts it at the parent edge.
+	if dx, dy := b.FlipOffset(); dx != 0 || dy != 0 {
+		x += dx
+		y += dy
+	}
 	r := tree.Rect{X: x, Y: y, W: br.W, H: br.H}
 	if b.LayoutSpace() < 1 {
 		// The enter/exit space animation exposes the box a slice at a time;
@@ -513,6 +520,10 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 	}
 	x += bounds.X
 	y += bounds.Y
+	if dx, dy := b.FlipOffset(); dx != 0 || dy != 0 {
+		x += dx
+		y += dy
+	}
 	r := tree.Rect{X: x, Y: y, W: bounds.W, H: bounds.H}
 	if b.LayoutSpace() < 1 {
 		clip = intersect(clip, r)

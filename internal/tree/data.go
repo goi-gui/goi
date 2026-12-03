@@ -499,6 +499,9 @@ func (t *Tree) rebuildEach(eb *eachBlock, iters []eachIter) {
 // it goes.
 func (t *Tree) reuseEach(eb *eachBlock, iters []eachIter) {
 	t.pruneLeaving(eb)
+	// The rows that were on screen keep their bounds until layout runs, so this
+	// is the last moment their old slots are known.
+	t.recordFlip(eb.rows)
 	old := eb.rows
 	byKey := make(map[string]*loopRow, len(old))
 	for i, row := range old {

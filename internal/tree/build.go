@@ -38,6 +38,10 @@ type Tree struct {
 	// removeOnExit collects nodes whose out finished on the frame it ended, so
 	// the effect walk is not mutated while it runs.
 	removeOnExit []*NodeBase
+	// flipPending lists keyed rows a fill moved, waiting for the layout that
+	// puts them in their new slot; flipActive lists the slides still running.
+	flipPending []*NodeBase
+	flipActive  []*NodeBase
 	// suppressHooks keeps buildRow quiet while OnEach replays a hook over the
 	// rows that already exist, so one registration does not run it twice.
 	suppressHooks bool
@@ -629,6 +633,7 @@ func newNodeBase() NodeBase {
 	return NodeBase{
 		visible:           newProp(nil, "visible", DirtyLayout, true),
 		key:               newProp(nil, "key", DirtyPaint, ""),
+		flip:              newProp(nil, "flip", DirtyPaint, time.Duration(0)),
 		margin:            newProp(nil, "margin", DirtyLayout, 0.0),
 		padding:           newProp(nil, "padding", DirtyLayout, 0.0),
 		paddingX:          newProp(nil, "paddingX", DirtyLayout, -1.0),
