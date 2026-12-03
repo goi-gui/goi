@@ -228,7 +228,9 @@ func (t *Table) SelectedRows() []int {
 		case SelectMultiple:
 			out := make([]int, 0, len(t.virtualSelection))
 			for i := range t.virtualSelection {
-				out = append(out, i)
+				if i >= 0 && i < t.VirtualCount {
+					out = append(out, i)
+				}
 			}
 			sort.Ints(out)
 			return out
