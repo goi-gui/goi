@@ -1680,9 +1680,10 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	shift := c.TextScroll
 	textClip := intersect(clip, tree.Rect{X: lx, Y: r.Y, W: textW, H: r.H})
 	// A filled field keeps its value under the label band. An outlined label
-	// lives on the border instead, so its value takes the middle of the box.
+	// lives on the border instead, so its value takes the middle of the box;
+	// a field with no label has no band to sit under either.
 	valueTop, valueH := r.Y+22.0, 26.0
-	if !filled {
+	if !filled || label == "" {
 		valueTop = r.Y + maxf((r.H-valueH)/2, 0)
 	}
 

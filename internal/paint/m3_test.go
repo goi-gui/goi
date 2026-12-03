@@ -1669,3 +1669,35 @@ func TestTooltipIsNotClippedByItsCard(t *testing.T) {
 		t.Fatalf("bubble at %d of %d ops, not at the top of the list", idx, len(l.Ops))
 	}
 }
+
+// TestTextFieldWithoutLabelCentersTheValue: a filled field with no label has
+// no label band to sit under, so the value and the placeholder take the middle
+// of the box instead of the lower band a floating label would leave.
+func TestTextFieldWithoutLabelCentersTheValue(t *testing.T) {
+	for _, src := range []string{
+		`Window { TextField { id: field width: 200 height: 56 text: "x" } }`,
+		`Window { TextField { id: field width: 200 height: 56 placeholder: "Search" } }`,
+	} {
+		tr, diag := tree.BuildSource([]byte(src), nil)
+		if !diag.Empty() {
+			t.Fatalf("%v", diag)
+		}
+		layout.New(nil).Layout(tr.Root, 400, 400)
+		l := &List{}
+		l.Build(tr, 400, 400)
+		found := false
+		for _, op := range l.Ops {
+			if op.Kind != Text || (op.Text != "x" && op.Text != "Search") {
+				continue
+			}
+			found = true
+			mid := op.Rect[1] + op.Rect[3]/2
+			if mid < 27 || mid > 29 {
+				t.Fatalf("text %q centre = %v, want the field centre 28", op.Text, mid)
+			}
+		}
+		if !found {
+			t.Fatalf("no text op:\n%s", l.Dump())
+		}
+	}
+}
