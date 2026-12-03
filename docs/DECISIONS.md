@@ -3461,3 +3461,13 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   reaches the copy of its own row. A removed fragment root gives its state
   back through a release hook, so a list that adds and removes rows does not
   accumulate one interpreter instance per row it ever held.
+
+- **The browser loop yields between frames.** The Go program runs on the page's
+  main thread, and a frame that still needs another one used to loop without
+  blocking. requestAnimationFrame and the compositor then never ran, so a
+  transition advanced in the tree while the canvas showed only the frame it
+  ended on: the auth example's slide from login to register appeared as a
+  jump. The desktop loop blocks in a vsync acquire; the browser build now
+  waits up to one display refresh after each frame, which lets the page present
+  it and wakes early on the next animation frame. An app with `MaxFPS` set
+  already sleeps on a timer, so it skips the extra wait.

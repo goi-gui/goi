@@ -214,7 +214,7 @@ func (d *gpuDriver) run(frame func()) error {
 			d.frameAt = time.Time{}
 			continue
 		}
-		d.pace(start)
+		paceFrame(d, start)
 	}
 }
 
