@@ -109,18 +109,12 @@ func TestPopoverPanelClipsToItsScroller(t *testing.T) {
 		return ops
 	}
 
-	// Before scrolling, the panel is below the frame at y 40..190. Its clip must
-	// be that frame, not the window, so nothing of it reaches the screen.
+	// Before scrolling the anchor is below the frame, so the panel's subtree is
+	// offscreen and paints nothing at all: not even a clipped band over the page.
 	l := &List{}
 	l.Build(tr, 300, 220)
-	ops := panelOps(l)
-	if len(ops) == 0 {
-		t.Fatal("the panel painted nothing, so the test proves nothing")
-	}
-	for _, op := range ops {
-		if op.Clip[1] < 40 || op.Clip[1]+op.Clip[3] > 190.5 {
-			t.Fatalf("panel op at %v is clipped to %v, want the scroller frame 40..190", op.Rect, op.Clip)
-		}
+	if ops := panelOps(l); len(ops) != 0 {
+		t.Fatalf("the offscreen panel painted %d ops", len(ops))
 	}
 
 	// Scroll to the end: the anchor is in view, and the panel draws inside the

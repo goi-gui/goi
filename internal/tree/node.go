@@ -86,6 +86,12 @@ type NodeBase struct {
 	// Scroll offsets are runtime state, clamped against the content extent when
 	// read, so stale values after a relayout cannot scroll past the end.
 	scrollX, scrollY float64
+	// scrollMax caches the content extent past the box, in AxisX (0) and AxisY
+	// (1) slots, tagged with the paint pass it belongs to. Paint reads the
+	// extent for every child of a scroll container, so recomputing it per read
+	// made a long list quadratic.
+	scrollMax   [2]float64
+	scrollMaxAt uint64
 	// scrollAnim is the smooth scroll in flight, if any.
 	scrollAnim *scrollAnimation
 
@@ -1187,6 +1193,20 @@ func (b *NodeBase) Radius() float64 {
 // Shadow returns the node's shadow layers, in paint order.
 func (b *NodeBase) Shadow() []ShadowLayer { return b.shadow.layers }
 
+// Floats reports whether the subtree holds a floating surface, a popover panel
+// or another overlay that paints outside its parent's box.
+func (b *NodeBase) Floats() bool { return b != nil && b.floats }
+
+// PaintMargin is how far the tree's shadows can paint outside a node's box, for
+// the paint cull. The value never shrinks, so a written shadow always keeps its
+// node even when a later frame sets a smaller one.
+func (b *NodeBase) PaintMargin() float64 {
+	if b == nil || b.tree == nil {
+		return 0
+	}
+	return b.tree.maxShadow
+}
+
 // ShadowSet reports whether the design or Go set `shadow`, even to `none`. A
 // component uses it to drop its own M3 elevation: an explicit shadow replaces
 // that default rather than stacking on top of it.
@@ -1220,6 +1240,14 @@ func (b *NodeBase) ClearShadow() {
 	b.SetShadow()
 }
 
+// BeginPaint starts a display pass. Cached scroll extents are measured again
+// once per pass: layout is the only thing that moves their bounds.
+func (t *Tree) BeginPaint() {
+	if t != nil {
+		t.scrollEpoch++
+	}
+}
+
 // Dirty reports the pending work kind and whether any work is pending.
 func (b *NodeBase) Dirty() (DirtyKind, bool) { return b.kind, b.dirty }
 
@@ -1239,9 +1267,13 @@ func (b *NodeBase) mark(kind DirtyKind) {
 	}
 	if kind == DirtyLayout {
 		// A size change can move every ancestor, so layout dirt propagates up.
+		// It also invalidates the cached scroll extents: they were measured from
+		// the bounds layout is about to replace.
+		b.scrollMaxAt = 0
 		for p := b.parent; p != nil; p = p.parent {
 			p.dirty = true
 			p.kind = DirtyLayout
+			p.scrollMaxAt = 0
 		}
 	}
 	if b.hooks != nil && b.hooks.Marked != nil {

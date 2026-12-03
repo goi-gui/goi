@@ -3471,3 +3471,19 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   waits up to one display refresh after each frame, which lets the page present
   it and wakes early on the next animation frame. An app with `MaxFPS` set
   already sleeps on a timer, so it skips the extra wait.
+
+- **Paint culls subtrees that cannot reach the clip, and a scroll extent is
+  measured once per pass.** Paint walked every node of a scroll container even
+  when its box was far outside the viewport: it emitted the ops, shaped the
+  text and sent GPU instances the shader then discarded. On top of that, every
+  read of a scroll container's content extent scanned all of its children, and
+  paint read that extent once per child, so a long list cost time quadratic in
+  its row count. The walk now skips a subtree when its box, grown by the
+  deepest shadow (or a component's M3 elevation, which the shadow cell does not
+  hold), misses both the content and the shadow clips. Floating surfaces (a
+  popover panel), Heroes (which collect their flight from the ops they paint)
+  and rotated or scaled subtrees always walk, since they paint outside the box
+  layout gave them. A scroll container caches its extent for one paint pass,
+  invalidated by layout dirt. On the paint benchmark with 2000 rows of a
+  scrolling column this dropped a frame from about 32ms to 0.33ms and its ops
+  from 2000 to 16; a 1000-rectangle column went from 8ms to 0.1ms.

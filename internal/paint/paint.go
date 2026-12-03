@@ -267,6 +267,9 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 		l.Theme = m3.Light()
 	}
 	l.Reset()
+	if tr != nil {
+		tr.BeginPaint()
+	}
 	l.window = tree.Rect{W: w, H: h}
 	l.scrollClip = clip
 	l.shadowClip = clip
@@ -378,6 +381,9 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	// parent's origin (a collapsed FAB menu, for one). Children still walk, so
 	// a zero-size Stack can hold anchored content.
 	empty := br.W <= 0 || br.H <= 0
+	if !empty && clippedOut(b, r, clip, shadowClip) {
+		return
+	}
 
 	// from is where this node's own ops begin, so an opacity can fade the node
 	// together with everything under it.
@@ -530,6 +536,9 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 		shadowClip = intersect(shadowClip, r)
 	}
 	empty := bounds.W <= 0 || bounds.H <= 0
+	if !empty && clippedOut(b, r, clip, shadowClip) {
+		return
+	}
 
 	from := len(l.Ops)
 	outerFamily := l.family
@@ -1309,6 +1318,40 @@ func rectArr(r tree.Rect) [4]float32 {
 
 func clipArr(r tree.Rect) [4]float32 {
 	return [4]float32{float32(r.X), float32(r.Y), float32(r.W), float32(r.H)}
+}
+
+// clippedOut reports whether a node and its subtree can leave nothing on the
+// page: its box misses the content clip and the wider shadow clip even after
+// adding the paint margin. A floating surface (a popover panel) and a rotated
+// or scaled subtree are never culled: they paint outside the box layout gave
+// them.
+//
+// shortcut: a positioned child offset further than the shadow margin from a
+// fully offscreen ancestor is culled with it; upgrade by carrying a subtree
+// paint-bounds if a design starts doing that.
+func clippedOut(b *tree.NodeBase, r, clip, shadowClip tree.Rect) bool {
+	if b.Floats() {
+		return false
+	}
+	// A Hero collects its flight from the ops it paints, so it must walk even
+	// when its own box is off the page: a flight can start or land there.
+	if b.Node().Kind() == "Hero" {
+		return false
+	}
+	if !b.Rotation().IsZero() || !b.Scaling().IsIdentity() {
+		return false
+	}
+	m := b.PaintMargin()
+	return missesClip(r, clip, m) && missesClip(r, shadowClip, m)
+}
+
+// missesClip reports whether r, grown by m, is entirely outside clip.
+func missesClip(r, clip tree.Rect, m float64) bool {
+	if clip.W <= 0 || clip.H <= 0 {
+		return true
+	}
+	return r.X-m > clip.Right() || r.Right()+m < clip.X ||
+		r.Y-m > clip.Bottom() || r.Bottom()+m < clip.Y
 }
 
 func intersect(a, b tree.Rect) tree.Rect {

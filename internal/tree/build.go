@@ -42,6 +42,13 @@ type Tree struct {
 	// puts them in their new slot; flipActive lists the slides still running.
 	flipPending []*NodeBase
 	flipActive  []*NodeBase
+	// scrollEpoch advances once per paint pass, so a scroll container measures
+	// its content extent once instead of once per child.
+	scrollEpoch uint64
+	// maxShadow is the deepest shadow the design wrote, and a floor that covers
+	// a component's M3 elevation. The paint cull adds it to a node's box before
+	// deciding the node is offscreen.
+	maxShadow float64
 	// fragInst is the fragment instance the builder is inside, fragRow marks it
 	// per-row (so a nested fragment gets its own copy), and instSeq numbers
 	// those copies.
@@ -219,6 +226,12 @@ func (t *Tree) Walk(fn func(Node)) {
 	}
 }
 
+// shadowFloor is the paint offset a cull keeps for shadows the shadow cell does
+// not hold: a component's M3 elevation draws its own, with a blur of twice its
+// level and a small offset. The deepest level reaches 24dp with a 6dp offset, so
+// 32dp covers it.
+const shadowFloor = 32.0
+
 // Build instantiates a validated file. The schema defaults are applied first,
 // then the literals from the file. hooks may be nil for headless tests.
 func Build(f *syntax.File, hooks *Hooks) (*Tree, error) {
@@ -226,6 +239,7 @@ func Build(f *syntax.File, hooks *Hooks) (*Tree, error) {
 		return nil, fmt.Errorf("tree: no root element")
 	}
 	t := &Tree{
+		maxShadow:    shadowFloor,
 		ids:          map[string]Node{},
 		instances:    map[string]*NodeBase{},
 		scopeRoots:   map[string]*NodeBase{},

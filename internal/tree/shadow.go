@@ -1,6 +1,10 @@
 package tree
 
-import "github.com/goi-gui/goi/internal/syntax"
+import (
+	"math"
+
+	"github.com/goi-gui/goi/internal/syntax"
+)
 
 // ShadowLayer is one shadow the renderer can draw. A layer with Inset draws
 // inside the shape, the way CSS box-shadow does; every other layer draws behind
@@ -40,6 +44,29 @@ type ShadowProp struct {
 // set replaces the layers without marking the node: callers do that.
 func (p *ShadowProp) set(layers []ShadowLayer) {
 	p.layers = append([]ShadowLayer(nil), layers...)
+	// A shadow may be written after build (Go, an expression, a transition), so
+	// the paint cull's margin grows with it. It never shrinks: a stale, larger
+	// margin only keeps a few more nodes, never drops one that paints.
+	if p.base != nil && p.base.tree != nil {
+		if r := shadowReach(p.layers); r > p.base.tree.maxShadow {
+			p.base.tree.maxShadow = r
+		}
+	}
+}
+
+// shadowReach is how far a shadow can paint outside its box.
+func shadowReach(layers []ShadowLayer) float64 {
+	var out float64
+	for _, l := range layers {
+		if l.Inset {
+			continue
+		}
+		r := math.Abs(l.X) + math.Abs(l.Y) + math.Max(l.Blur, 0) + math.Max(l.Spread, 0)
+		if r > out {
+			out = r
+		}
+	}
+	return out
 }
 
 func (p *ShadowProp) hasRole() bool {

@@ -941,11 +941,12 @@ func TestNavigationRailIndicatorFollowsScroll(t *testing.T) {
 		id: rail
 		scroll: true
 		width: 80
-		height: 120
+		height: 160
 		NavigationItem { id: a label: "A" leadingIcon: home }
 		NavigationItem { id: b label: "B" leadingIcon: home }
 		NavigationItem { id: c label: "C" leadingIcon: home }
 		NavigationItem { id: d label: "D" leadingIcon: home selected: true }
+		NavigationItem { id: e label: "E" leadingIcon: home }
 	} }`), nil)
 	if !diag.Empty() {
 		t.Fatalf("%v", diag)

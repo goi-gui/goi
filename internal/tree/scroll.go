@@ -153,38 +153,57 @@ func (b *NodeBase) ScrollMaxFor(axis Axis) float64 {
 	if !b.scrollsOn(axis) {
 		return 0
 	}
+	i := 0
+	if axis != AxisX {
+		i = 1
+	}
+	if b.tree != nil && b.scrollMaxAt != 0 && b.scrollMaxAt == b.tree.scrollEpoch {
+		return b.scrollMax[i]
+	}
+	b.computeScrollMax()
+	return b.scrollMax[i]
+}
+
+// computeScrollMax measures the content past both edges in one pass and caches
+// it for the rest of the paint pass. Paint asks for a scroll container's extent
+// once per child, so the previous per-read scan made a long list quadratic.
+func (b *NodeBase) computeScrollMax() {
 	// Children are positioned from the outer box, so only the far edge inset
 	// shrinks the visible area: content may run into the last padding.
 	pe, be := b.PaddingEdges(), b.BorderEdges()
-	view := b.bounds.H - pe.Bottom - be.Bottom
-	if axis == AxisX {
-		view = b.bounds.W - pe.Right - be.Right
-	}
-	end := 0.0
+	viewX := b.bounds.W - pe.Right - be.Right
+	viewY := b.bounds.H - pe.Bottom - be.Bottom
+	xOn, yOn := b.scrollsOn(AxisX), b.scrollsOn(AxisY)
+	var endX, endY float64
 	for _, k := range b.kids {
 		if !k.TakesSpace() {
 			continue
 		}
+		kb := k.Bounds()
+		if xOn {
+			if e := kb.X + kb.W; e > endX {
+				endX = e
+			}
+		}
 		// A sticky header does not scroll, so it cannot widen the vertical
 		// extent above the rows it sits over.
-		if axis == AxisY && b.fixedChild(k) {
-			continue
-		}
-		kb := k.Bounds()
-		if axis == AxisX {
-			if e := kb.X + kb.W; e > end {
-				end = e
+		if yOn && !b.fixedChild(k) {
+			if e := kb.Y + kb.H; e > endY {
+				endY = e
 			}
-			continue
-		}
-		if e := kb.Y + kb.H; e > end {
-			end = e
 		}
 	}
-	if m := end - view; m > 0 {
-		return m
+	b.scrollMax[0] = endX - viewX
+	b.scrollMax[1] = endY - viewY
+	if b.scrollMax[0] < 0 {
+		b.scrollMax[0] = 0
 	}
-	return 0
+	if b.scrollMax[1] < 0 {
+		b.scrollMax[1] = 0
+	}
+	if b.tree != nil {
+		b.scrollMaxAt = b.tree.scrollEpoch
+	}
 }
 
 // ScrollOffset returns the clamped offset along the node's scroll axis.
