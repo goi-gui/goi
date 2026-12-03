@@ -224,6 +224,10 @@ type DataShape struct {
 	Fields []Field
 	// At is the opening brace, Close the closing one.
 	At, Close Pos
+	// Src is the file that declares the shape, set when the parser was given
+	// a name. The loader merges shapes from store files, so a hover or a jump
+	// needs to know which file the offsets belong to.
+	Src string
 }
 
 // Shape returns the named shape, or nil.

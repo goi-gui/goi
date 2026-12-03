@@ -4353,3 +4353,146 @@ func TestStoreFileDiagnostics(t *testing.T) {
 		t.Fatalf("diagnostics = %v, want an unknown type", diags)
 	}
 }
+
+// TestDefinitionOfAShapeInAStoreFile: a prop's type declared in a global store
+// file jumps to that file, not to an offset in the open fragment.
+func TestDefinitionOfAShapeInAStoreFile(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	store := "store Todo {\n\tlist []Todo\n}\n\ntype Todo struct {\n\tID   int\n\tText string\n}\n"
+	storePath := filepath.Join(dir, "Todo.store.goi")
+	if err := os.WriteFile(storePath, []byte(store), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	frag := "props {\n\ttodo Todo\n}\n\nColumn { }\n"
+	uri := writeDesign(t, dir, "TodoItem.goi", frag)
+	c.openDoc(uri, frag)
+
+	res := c.request("textDocument/definition", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     at(t, frag, "todo Todo", len("todo ")+1),
+	})
+	var locs []location
+	if err := json.Unmarshal(res, &locs); err != nil {
+		t.Fatal(err)
+	}
+	if len(locs) != 1 {
+		t.Fatalf("locations = %+v", locs)
+	}
+	if want := pathToURI(storePath); locs[0].URI != want {
+		t.Fatalf("uri = %s, want %s", locs[0].URI, want)
+	}
+	wantLine := strings.Count(store[:strings.Index(store, "type Todo")], "\n")
+	if got := locs[0].Range.Start; got.Line != wantLine || got.Character != len("type ") {
+		t.Fatalf("range start = %+v, want line %d column %d", got, wantLine, len("type "))
+	}
+}
+
+// TestHoverHandlerSignatures: an event property's hover names the function
+// signature the event takes, which the schema keeps out of the attr list.
+func TestHoverHandlerSignatures(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "Window {\n\tColumn {\n\t\tButton { onClick: store.App.open }\n" +
+		"\t\tSwitch { onToggle: store.App.toggle }\n" +
+		"\t\tTextField { onEdit: store.App.edit }\n" +
+		"\t\tColumn { scroll: true onScroll: store.App.scroll }\n\t}\n}\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	for _, tc := range []struct{ marker, want string }{
+		{"onClick: store.App.open", "Handler: `func()`"},
+		{"onToggle: store.App.toggle", "Handler: `func(value bool)`"},
+		{"onEdit: store.App.edit", "Handler: `func(value string)`"},
+		{"onScroll: store.App.scroll", "func(x float64, y float64, maxX float64, maxY float64, byUser bool)"},
+	} {
+		res := c.request("textDocument/hover", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, tc.marker, 1),
+		})
+		var h struct {
+			Contents doc `json:"contents"`
+		}
+		if err := json.Unmarshal(res, &h); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(h.Contents.Value, tc.want) {
+			t.Fatalf("hover of %q = %q, want %q", tc.marker, h.Contents.Value, tc.want)
+		}
+	}
+}
+
+// TestHoverFragmentHandlerProp: a fragment's handler prop shows its signature
+// both where it is declared and where the instance passes it.
+func TestHoverFragmentHandlerProp(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	child := "props {\n\tonSave func(id string)\n}\n\nButton { onClick: props.onSave }\n"
+	childURI := writeDesign(t, dir, "Child.goi", child)
+	// The setup function has the prop's name, so the property must win on its
+	// own name and the function on the value.
+	main := "import Child \"./Child.goi\"\n\nsetup {\n\tfunc onSave(id string) {}\n}\n\nWindow {\n\tChild { onSave: onSave }\n}\n"
+	uri := writeDesign(t, dir, "main.goi", main)
+	c.openDoc(uri, main)
+	c.openDoc(childURI, child)
+
+	check := func(docURI, text, marker string) {
+		t.Helper()
+		res := c.request("textDocument/hover", map[string]any{
+			"textDocument": map[string]any{"uri": docURI},
+			"position":     at(t, text, marker, 1),
+		})
+		var h struct {
+			Contents doc `json:"contents"`
+		}
+		if err := json.Unmarshal(res, &h); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(h.Contents.Value, "Handler: `func(id string)`") ||
+			!strings.Contains(h.Contents.Value, "handler prop") {
+			t.Fatalf("hover of %q = %q", marker, h.Contents.Value)
+		}
+	}
+	check(childURI, child, "onSave func(id string)")
+	check(uri, main, "onSave: onSave")
+
+	// The value side is the setup function that fills the prop.
+	res := c.request("textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     at(t, main, "onSave: onSave", len("onSave: ")+1),
+	})
+	var h struct {
+		Contents doc `json:"contents"`
+	}
+	if err := json.Unmarshal(res, &h); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.Contents.Value, "A setup function") {
+		t.Fatalf("hover of the value = %q, want the setup function", h.Contents.Value)
+	}
+}
+
+// TestHoverEventOnAFragmentInstance: a fragment instance's event applies to the
+// fragment's root, so the hover reads the signature from that root.
+func TestHoverEventOnAFragmentInstance(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	writeDesign(t, dir, "Child.goi", "Button { label: \"x\" }\n")
+	main := "import Child \"./Child.goi\"\nWindow {\n\tChild { onClick: window.close }\n}\n"
+	uri := writeDesign(t, dir, "main.goi", main)
+	c.openDoc(uri, main)
+
+	res := c.request("textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     at(t, main, "onClick: window.close", 1),
+	})
+	var h struct {
+		Contents doc `json:"contents"`
+	}
+	if err := json.Unmarshal(res, &h); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.Contents.Value, "on `Child`") || !strings.Contains(h.Contents.Value, "Handler: `func()`") {
+		t.Fatalf("hover = %q", h.Contents.Value)
+	}
+}

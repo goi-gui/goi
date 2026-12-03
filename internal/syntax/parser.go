@@ -47,6 +47,9 @@ func parse(src []byte, name string, allowNoRoot bool) (*File, Diagnostics) {
 		for i := range f.Stores {
 			f.Stores[i].Src = name
 		}
+		for i := range f.Shapes {
+			f.Shapes[i].Src = name
+		}
 		markSrc(f.Root, name)
 	}
 	MarkFuncLits(f, name)

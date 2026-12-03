@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -1120,7 +1121,18 @@ func declDoc(f syntax.Field, prefix string) string {
 	case syntax.TypeMap:
 		b.WriteString("\n\nA map. Walk it with `for key, value := range " + prefix + "." + f.Name + "`.")
 	case syntax.TypeFunc:
-		b.WriteString("\n\nA handler. Call it in an event, as `onClick: " + prefix + "." + f.Name + "(…)`.")
+		b.WriteString("\n\nHandler: `" + f.Type.String() + "`")
+		switch prefix {
+		case "props":
+			b.WriteString("\n\nA handler prop. The instance passes it without parentheses: `" + f.Name +
+				": store.App.handler`, a setup function, or an inline `" + f.Type.String() +
+				" { … }`. Inside the fragment, call it as `props." + f.Name + "(…)`.")
+		case "store field":
+			b.WriteString("\n\nA handler the app registers with `window.Store(…).SetHandler(…)`. " +
+				"An event takes it without parentheses: `onClick: store.App." + f.Name + "`.")
+		default:
+			b.WriteString("\n\nA function value: an event takes it without parentheses.")
+		}
 	case syntax.TypeScalar:
 		if f.Type.Name == "color" {
 			b.WriteString("\n\nA colour: a theme role, a name the app defines with `ui.SetCustomColor`, or a `#rrggbb` literal.")
@@ -2331,7 +2343,12 @@ func (s *Server) hover(raw json.RawMessage) any {
 			}
 		}
 	}
+	// A merged store or shape keeps its own file's offsets, so only the ones
+	// written in this document can be found by position.
 	for _, st := range file.Stores {
+		if !s.localSource(d, st.Src) {
+			continue
+		}
 		if start, end := int(st.NameAt), int(st.NameAt)+len(st.Name); off >= start && off <= end {
 			return map[string]any{
 				"contents": doc{Kind: "markdown", Value: "**store " + st.Name + "**\n\n" + storeDoc(&st)},
@@ -2350,6 +2367,9 @@ func (s *Server) hover(raw json.RawMessage) any {
 	}
 	// A shape's field explains itself too.
 	for _, sh := range file.Shapes {
+		if !s.localSource(d, sh.Src) {
+			continue
+		}
 		for _, f := range sh.Fields {
 			start, end := int(f.NameAt), int(f.NameAt)+len(f.Name)
 			if off >= start && off <= end {
@@ -2365,13 +2385,6 @@ func (s *Server) hover(raw json.RawMessage) any {
 		return map[string]any{
 			"contents": doc{Kind: "markdown", Value: loopVarDoc(file, d.text, off, v)},
 			"range":    idx.at(start, end),
-		}
-	}
-	// A setup name explains its declaration, from the design or the setup body.
-	if sn, ok := setupNameAt(file, off); ok {
-		return map[string]any{
-			"contents": doc{Kind: "markdown", Value: setupDoc(file, sn.name, sn.scope)},
-			"range":    idx.at(sn.decl, sn.decl+len(sn.name)),
 		}
 	}
 	if start, end, el := elementNameAt(file, off); el != nil {
@@ -2415,10 +2428,27 @@ func (s *Server) hover(raw json.RawMessage) any {
 			"range":    idx.at(start, end),
 		}
 	}
+	// An event is not a schema attr: it names the function the event calls, so
+	// its hover is the signature the design has to provide.
+	if start, end, el, ev, ok := s.eventPropertyAt(d, file, off); ok {
+		return map[string]any{
+			"contents": doc{Kind: "markdown", Value: eventDoc(el.Name, ev)},
+			"range":    idx.at(start, end),
+		}
+	}
 	if start, end, el, prop := propertyAt(file, off); prop != nil {
 		return map[string]any{
 			"contents": doc{Kind: "markdown", Value: propDoc(el.Name, *prop)},
 			"range":    idx.at(start, end),
+		}
+	}
+	// A setup name explains its declaration, from the design or the setup body.
+	// It runs after the property names: a prop may share the name of the setup
+	// function that fills it, and the property is what the cursor is on.
+	if sn, ok := setupNameAt(file, off); ok {
+		return map[string]any{
+			"contents": doc{Kind: "markdown", Value: setupDoc(file, sn.name, sn.scope)},
+			"range":    idx.at(sn.decl, sn.decl+len(sn.name)),
 		}
 	}
 	// A reference reads another element by id: `abc.width` explains either the
@@ -2895,6 +2925,27 @@ type location struct {
 	Range rng    `json:"range"`
 }
 
+// typeLocation maps a declared type to the file that declares it. The loader
+// merges shapes from store files, and those offsets belong to that file, so a
+// jump on a type declared elsewhere leaves the open document.
+func (s *Server) typeLocation(d *document, sh *syntax.DataShape, cur lineIndex) location {
+	name := func() rng { return cur.at(int(sh.NameAt), int(sh.NameAt)+len(sh.Name)) }
+	if s.localSource(d, sh.Src) {
+		return location{URI: d.uri, Range: name()}
+	}
+	root, _ := s.designRootFor(d)
+	fsys, _ := s.designOverlay(d)
+	src, err := fs.ReadFile(fsys, sh.Src)
+	if err != nil {
+		return location{URI: d.uri, Range: name()}
+	}
+	idx := newLineIndex(src)
+	return location{
+		URI:   pathToURI(filepath.Join(root, filepath.FromSlash(sh.Src))),
+		Range: idx.at(int(sh.NameAt), int(sh.NameAt)+len(sh.Name)),
+	}
+}
+
 // definition jumps from an import path or alias to the fragment file.
 func (s *Server) definition(raw json.RawMessage) any {
 	d, pos, ok := s.atPos(raw)
@@ -2931,9 +2982,9 @@ func (s *Server) definition(raw json.RawMessage) any {
 		}
 	}
 	// A declared type's name jumps to the `type` that declares it.
-	if t := typeRefAt(file, off); t != nil {
+	if t := typeRefAt(file, off, func(src string) bool { return s.localSource(d, src) }); t != nil {
 		if sh := file.Shape(t.Name); sh != nil {
-			return []location{{URI: d.uri, Range: idx.at(int(sh.NameAt), int(sh.NameAt)+len(sh.Name))}}
+			return []location{s.typeLocation(d, sh, idx)}
 		}
 	}
 	// A bare setup value or function used as a value jumps to its declaration.
@@ -3722,8 +3773,10 @@ func refSegment(r *syntax.Ref, off int) int {
 }
 
 // typeRefAt finds a declared type name under off in a field, a prop or a
-// store field, so `[]Connection` can jump to `type Connection`.
-func typeRefAt(file *syntax.File, off int) *syntax.Type {
+// store field, so `[]Connection` can jump to `type Connection`. local filters
+// the merged stores and shapes to the ones written in the open document: their
+// offsets are the document's, a merged declaration's are its own file's.
+func typeRefAt(file *syntax.File, off int, local func(string) bool) *syntax.Type {
 	var found *syntax.Type
 	var visit func(*syntax.Type)
 	visit = func(t *syntax.Type) {
@@ -3742,6 +3795,9 @@ func typeRefAt(file *syntax.File, off int) *syntax.Type {
 		visit(t.Result)
 	}
 	for i := range file.Stores {
+		if !local(file.Stores[i].Src) {
+			continue
+		}
 		for j := range file.Stores[i].Fields {
 			visit(&file.Stores[i].Fields[j].Type)
 		}
@@ -3751,6 +3807,9 @@ func typeRefAt(file *syntax.File, off int) *syntax.Type {
 	}
 	for i := range file.Shapes {
 		sh := &file.Shapes[i]
+		if !local(sh.Src) {
+			continue
+		}
 		for j := range sh.Fields {
 			visit(&sh.Fields[j].Type)
 		}
@@ -4747,6 +4806,81 @@ func eventSignature(payload []syntax.Field) (params, snippet string) {
 	params = strings.Join(parts, ", ")
 	snippet = "func(" + params + ") { … }"
 	return params, snippet
+}
+
+// eventPropertyAt finds an event property name under off. Events are not schema
+// attrs: the element lists their names and the schema keeps the payload, so
+// the hover asks both. An event on a fragment instance is applied to the
+// fragment's root, so that root's element decides whether it is accepted.
+func (s *Server) eventPropertyAt(d *document, file *syntax.File, off int) (int, int, *syntax.Element, schema.EventDef, bool) {
+	el := elementAt(file, off)
+	if el == nil {
+		return 0, 0, nil, schema.EventDef{}, false
+	}
+	def, ok := schema.Lookup(el.Name)
+	if !ok {
+		if imp, found := s.fragmentAt(d, file, d.text, off); found && imp.Alias == el.Name {
+			if frag := s.importFile(d, imp); frag != nil && frag.Root != nil {
+				def, ok = schema.Lookup(frag.Root.Name)
+			}
+		}
+	}
+	if !ok {
+		return 0, 0, nil, schema.EventDef{}, false
+	}
+	for _, p := range el.Props() {
+		start, end := int(p.NameAt), int(p.NameAt)+len(p.Name)
+		if off < start || off > end || !def.HasEvent(p.Name) {
+			continue
+		}
+		ev, ok := schema.Event(p.Name)
+		return start, end, el, ev, ok
+	}
+	return 0, 0, nil, schema.EventDef{}, false
+}
+
+// eventDoc is the hover of an event property: the function it expects and how
+// a design supplies one.
+func eventDoc(el string, ev schema.EventDef) string {
+	params, _ := eventSignature(ev.Payload)
+	var b strings.Builder
+	fmt.Fprintf(&b, "**%s** on `%s`\n\nHandler: `func(%s)`", ev.Name, el, params)
+	if msg := eventPayloadDoc(ev.Name); msg != "" {
+		b.WriteString("\n\n" + msg)
+	} else if len(ev.Payload) == 0 {
+		b.WriteString("\n\nThe handler takes no parameters.")
+	}
+	fmt.Fprintf(&b, "\n\nTakes a function value, not a call: `%s: store.App.handler`, a setup function, "+
+		"a handler prop (`props.%s`), or an inline `func(%s) { … }`. An inline handler captures "+
+		"the loop row, `props` and the stores around it.", ev.Name, ev.Name, params)
+	return b.String()
+}
+
+// eventPayloadDoc says what an event's parameters carry, where the name alone
+// does not.
+func eventPayloadDoc(name string) string {
+	switch name {
+	case "onToggle":
+		return "`value` is the new checked state."
+	case "onChange":
+		return "`value` is the new value."
+	case "onEdit":
+		return "`value` is the field's new text."
+	case "onSubmit":
+		return "`value` is the submitted text."
+	case "onSelect":
+		return "`value` is the selected index."
+	case "onHover":
+		return "`value` is the hovered entry's index."
+	case "onScroll":
+		return "`x` and `y` are the scroll offsets, `maxX` and `maxY` their maximum, and " +
+			"`byUser` says whether the reader moved them."
+	case "onPlay", "onPause", "onEnd":
+		return "`value` is the position in seconds."
+	case "onCancel", "onOK":
+		return "`value` is the picker's value: a time or a colour."
+	}
+	return ""
 }
 
 // handlerCallItem is the completion item for calling a store handler.

@@ -82,6 +82,20 @@ func (s *Server) designOverlay(d *document) (overlayFS, string) {
 	return overlayFS{dir: dir, overlay: overlay}, name
 }
 
+// localSource reports whether a declaration's source is the open document. A
+// document parsed without a name (a page or fragment) owns the declarations
+// with an empty source; a store file owns the ones named after it.
+func (s *Server) localSource(d *document, src string) bool {
+	if src == "" {
+		return true
+	}
+	if d == nil {
+		return false
+	}
+	_, name := s.designRootFor(d)
+	return src == name || src == filepath.Base(d.path)
+}
+
 // resolveImport turns an import path into an absolute file. `goi://path` starts
 // at the container root; a relative path starts at the importing file.
 func (s *Server) resolveImport(d *document, target string) (string, bool) {
