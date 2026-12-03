@@ -877,6 +877,20 @@ func TestTextDecorations(t *testing.T) {
 	if !wave {
 		t.Fatalf("no wave op:\n%s", l.Dump())
 	}
+	// The wave scales with the text: a wave sized from the stroke alone was a
+	// flat line at body sizes. Compare a 48px run against a 16px one.
+	waveH := func(size int) float32 {
+		ll := m3list(t, fmt.Sprintf(`Window { Text { text: "x" fontSize: %d decoration: underline decorationStyle: wavy } }`, size))
+		for _, op := range ll.Ops {
+			if op.Kind == Fill && op.Shape == Wave {
+				return op.Rect[3]
+			}
+		}
+		return 0
+	}
+	if small, big := waveH(16), waveH(48); small < 3 || big < small+3 {
+		t.Fatalf("wave heights = %v at 16px and %v at 48px, want the wave to grow", small, big)
+	}
 	// Colour and thickness feed the stroke.
 	l = m3list(t, `Window { Text { text: "x" decoration: underline decorationThickness: 4 decorationColor: #FF0000 } }`)
 	var found bool

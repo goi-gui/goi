@@ -2785,8 +2785,8 @@ func (l *List) paintLoadingIndicator(c *tree.Component, r tree.Rect, clip tree.R
 }
 
 // paintSkeleton draws the placeholder: a rounded block in the base colour with
-// a highlight band sweeping across it, which is what tells a reader the content
-// is on its way rather than missing.
+// either a highlight band sweeping across it or the whole block breathing, which
+// is what tells a reader the content is on its way rather than missing.
 func (l *List) paintSkeleton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	sk, ok := c.Node().(*tree.Skeleton)
 	if !ok || r.W <= 0 || r.H <= 0 {
@@ -2798,6 +2798,15 @@ func (l *List) paintSkeleton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 	rad := l.shapeRadius(c.Base(), r)
 	radii := componentRadii(c.Base(), rad)
+	if sk.Animated.Get() && variant(c, "shimmer") == "pulse" {
+		// Pulse breathes the whole block instead of sweeping a band across it:
+		// it settles towards the surface behind it and comes back, so a card
+		// reads as one surface rather than as a moving stripe.
+		l.Animating = true
+		phase := 0.5 - 0.5*math.Cos(float64(l.Clock)/float64(skeletonPeriod)*2*math.Pi)
+		l.fillShape(r, withAlpha(base, 1-0.55*phase), nil, radii, 0, 0, clip)
+		return
+	}
 	l.fillShape(r, base, nil, radii, 0, 0, clip)
 	if !sk.Animated.Get() {
 		return
@@ -3068,7 +3077,7 @@ func (l *List) paintText(t *tree.Text, r tree.Rect, clip tree.Rect) {
 			if link != "" {
 				l.decorationLine(box.X+alignOffset(box.W, lineW, align),
 					box.Y+box.H/2+st.Size*textBaseline+st.Size*0.12,
-					lineW, math.Max(1, math.Round(st.Size/14)), "solid", color, clip)
+					lineW, math.Max(1, math.Round(st.Size/14)), "solid", color, st.Size, clip)
 			}
 			l.textDecoration(t, box, lineW, align, color, st.Size, clip)
 		}
@@ -3214,20 +3223,22 @@ func (l *List) textDecoration(t *tree.Text, box tree.Rect, lineW float64, align 
 		default:
 			continue
 		}
-		l.decorationLine(x, y, lineW, thickness, style, dcol, clip)
+		l.decorationLine(x, y, lineW, thickness, style, dcol, size, clip)
 	}
 }
 
-// decorationLine draws one horizontal stroke in the requested style.
-func (l *List) decorationLine(x, y, w, t float64, style string, color uint32, clip tree.Rect) {
+// decorationLine draws one horizontal stroke in the requested style. size is
+// the font size the stroke belongs to: the wavy style scales its wave with the
+// text, because a wave sized from the stroke alone flattens to a line.
+func (l *List) decorationLine(x, y, w, t float64, style string, color uint32, size float64, clip tree.Rect) {
 	rect := func(x, y, w, h float64) tree.Rect {
 		return tree.Rect{X: x, Y: y, W: w, H: h}
 	}
 	switch style {
 	case "double":
 		thin := math.Max(1, t/3)
-		l.decorationLine(x, y-thin*0.75, w, thin, "solid", color, clip)
-		l.decorationLine(x, y+thin*0.75, w, thin, "solid", color, clip)
+		l.decorationLine(x, y-thin*0.75, w, thin, "solid", color, size, clip)
+		l.decorationLine(x, y+thin*0.75, w, thin, "solid", color, size, clip)
 	case "dotted":
 		step := t * 2.5
 		for px := x; px < x+w; px += step {
@@ -3239,7 +3250,11 @@ func (l *List) decorationLine(x, y, w, t float64, style string, color uint32, cl
 			l.fill(rect(px, y-t/2, math.Min(t*3, x+w-px), t), color, RoundedRect, clip)
 		}
 	case "wavy":
-		h := t * 3
+		// The wave needs an amplitude the eye reads at this font size; the
+		// stroke alone would leave it a straight line at body sizes, and a
+		// thick stroke needs a taller wave to stay a wave.
+		amp := math.Max(math.Max(1.5, size*0.07), t*1.2)
+		h := 2*amp + t
 		l.Ops = append(l.Ops, Op{
 			Kind: Fill, Shape: Wave, Rect: rectArr(rect(x, y-h/2, w, h)),
 			Color: color, Thickness: float32(t), Clip: clipArr(clip),

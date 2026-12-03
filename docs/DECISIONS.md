@@ -3420,3 +3420,13 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   Flow containers are covered (Column, Row, Flex, Wrap); a Grid cell keeps its
   slot because its columns are shared, and a Stack/Positioned child takes no
   room in the flow.
+
+- **A skeleton's variant picks its animation, and a wavy decoration scales
+  with the text.** `Skeleton` gained `variant: shimmer` (the default, the band
+  that used to be the only form) and `variant: pulse`, which fades the block
+  towards the surface behind it instead of drawing a band: a card reads as one
+  surface, and no second colour is needed. The wavy underline used to size its
+  wave from the stroke, which is 1dp at body sizes, so it read as a straight
+  line. The amplitude now follows the font size (and grows with a thick
+  stroke), and the shader derives the wavelength from the amplitude, so the
+  paint pass can scale the wave without the shader knowing the font size.

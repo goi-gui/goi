@@ -153,7 +153,7 @@ var props = map[string][]string{
 	"LinearProgress":   {"variant", "value", "min", "max", "thickness"},
 	"CircularProgress": {"variant", "value", "min", "max", "thickness"},
 	"LoadingIndicator": {"color"},
-	"Skeleton":         {"color", "highlight", "animated"},
+	"Skeleton":         {"variant", "color", "highlight", "animated"},
 	"DatePicker":       {"label", "text", "readOnly"},
 	"TimePicker":       {"label", "text", "readOnly", "variant", "hourFormat"},
 	"ColorPicker":      {"label", "text", "readOnly"},
@@ -282,6 +282,9 @@ var kindDefaults = map[string]map[string]any{
 	"Tabs":       {"variant": "secondary"},
 	"Popover":    {"align": "start"},
 	"Breadcrumb": {"spacing": 32.0},
+	// A skeleton's variant picks the way it says "loading"; shimmer is the
+	// band that sweeps, pulse breathes the block.
+	"Skeleton": {"variant": "shimmer"},
 }
 
 // slots lists the child slots a built-in component declares, by bare name. A
@@ -408,6 +411,7 @@ var variantValues = map[string][]string{
 	"IconButton":       {"standard", "text", "filled", "tonal", "outlined"},
 	"NavigationBar":    {"compact", "medium"},
 	"SegmentedButton":  {"single", "multi"},
+	"Skeleton":         {"shimmer", "pulse"},
 	"SplitButton":      {"filled", "tonal", "elevated", "outlined", "text"},
 	"TextArea":         {"filled", "outlined"},
 	"TextField":        {"filled", "outlined"},

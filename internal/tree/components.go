@@ -1098,10 +1098,12 @@ func (c *LoadingIndicator) namedProps() []NamedProp {
 }
 
 // Skeleton is a placeholder for content that has not arrived: a rounded block
-// whose shimmer says "loading". Size and radius come from the common box
+// whose animation says "loading". Size and radius come from the common box
 // properties, so one element stands in for a line of text or a card. Color is
-// the block and Highlight the band that sweeps across it; Animated turns the
-// sweep off, which is what a screenshot or a reduced-motion build wants.
+// the block and Highlight the band that sweeps across it or the shade the block
+// pulses towards; Variant picks between the sweep ("shimmer") and the breathing
+// block ("pulse"). Animated turns the animation off, which is what a screenshot
+// or a reduced-motion build wants.
 type Skeleton struct {
 	Component
 	Color     Prop[uint32]

@@ -395,10 +395,12 @@ fn fs_main(in: VSOut) -> @location(0) vec4f {
 
 	if (kind > 6.5) {
 		// Wavy text decoration: a sine stroke through the box. Thickness is the
-		// stroke width and the box height is twice the amplitude.
+		// stroke width and the box height is twice the amplitude. The wavelength
+		// follows the amplitude, so the paint pass can scale the whole wave with
+		// the font without the shader knowing the font size.
 		let t = max(in.misc.x, 0.5);
 		let amp = max((in.size.y - t) * 0.5, 0.0);
-		let wavelength = max(t * 4.0, 4.0);
+		let wavelength = max(amp * 3.4, 4.0);
 		let cy = in.size.y * 0.5 + amp * sin(in.local.x / wavelength * 2.0 * PI);
 		let d = abs(in.local.y - cy) - t * 0.5;
 		let cov = 1.0 - smoothstep(-aa, aa, d);

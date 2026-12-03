@@ -674,6 +674,32 @@ func TestSkeletonDrawsABaseAndASweep(t *testing.T) {
 	}
 }
 
+// TestSkeletonPulseBreathesTheBlock: the pulse variant draws one block, not a
+// moving band, and its alpha follows the clock so the block breathes.
+func TestSkeletonPulseBreathesTheBlock(t *testing.T) {
+	const win = 400.0
+	src := `Window {
+		Skeleton { width: 200 height: 20 variant: pulse color: #808080ff }
+	}`
+	start := listAt(t, src, win, 200, 0)
+	if len(start.Ops) != 1 {
+		t.Fatalf("ops = %d, want one block:\n%s", len(start.Ops), start.Dump())
+	}
+	if !start.Animating {
+		t.Fatal("a pulsing skeleton did not ask for the next frame")
+	}
+	half := listAt(t, src, win, 200, skeletonPeriod/2)
+	if len(half.Ops) != 1 {
+		t.Fatalf("ops at the peak = %d, want one block", len(half.Ops))
+	}
+	if a, b := start.Ops[0].Color&0xFF, half.Ops[0].Color&0xFF; a <= b {
+		t.Fatalf("pulse alpha %d at the start and %d at the peak, want it to fade", a, b)
+	}
+	if half.Ops[0].Color&0xFFFFFF00 != start.Ops[0].Color&0xFFFFFF00 {
+		t.Fatal("pulse changed the block's colour, not only its alpha")
+	}
+}
+
 // TestSplitButtonTrailingIcon: the menu segment draws the icon the design named,
 // and keeps the M3 arrow when it names none.
 func TestSplitButtonTrailingIcon(t *testing.T) {

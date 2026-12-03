@@ -101,10 +101,10 @@ func (l *List) paintRichText(r *tree.RichText, box tree.Rect, clip tree.Rect) {
 			}
 			baseline := row.Y + lh/2 + st.Size*textBaseline
 			if sp.Underline || sp.Link != "" {
-				l.decorationLine(runBox.X, baseline+st.Size*0.12, run.W, thickness, "solid", runColor, clip)
+				l.decorationLine(runBox.X, baseline+st.Size*0.12, run.W, thickness, "solid", runColor, st.Size, clip)
 			}
 			if sp.Strike {
-				l.decorationLine(runBox.X, baseline-st.Size*0.3, run.W, thickness, "solid", runColor, clip)
+				l.decorationLine(runBox.X, baseline-st.Size*0.3, run.W, thickness, "solid", runColor, st.Size, clip)
 			}
 		}
 	}
