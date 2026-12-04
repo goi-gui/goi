@@ -169,7 +169,7 @@ func (t *Table) Rows() []*Component {
 	return out
 }
 
-// RowCount returns how many rows the table shows. A windowed table counts its
+// RowCount returns how many rows the data has. A windowed table counts its
 // whole data list, not only the built rows.
 func (t *Table) RowCount() int {
 	if t.Virtual {
@@ -387,9 +387,15 @@ func (t *Table) selectVirtual(indexes []int) {
 	}
 	clear(t.virtualSelection)
 	t.SelectedRow.Set(-1)
+	last := -1
 	for i := range want {
 		t.virtualSelection[i] = true
-		t.SelectedRow.Set(float64(i))
+		if i > last {
+			last = i
+		}
+	}
+	if last >= 0 {
+		t.SelectedRow.Set(float64(last))
 	}
 	for _, row := range t.TableRows() {
 		row.Selected.Set(want[row.VirtualIndex])

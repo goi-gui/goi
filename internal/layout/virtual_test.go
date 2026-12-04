@@ -552,3 +552,39 @@ Window {
 		t.Fatalf("scroll max = %v, want %v", max, total-400)
 	}
 }
+
+// TestVirtualTableSelectionOrder: a multiple selection sets selectedRow to the
+// highest display index, the same rule the non-virtual table follows, instead of
+// whichever map entry the loop happens to visit last.
+func TestVirtualTableSelectionOrder(t *testing.T) {
+	tr := build(t, `store Test { items []string }
+Window {
+	Table {
+		id:         grid
+		scroll:     true
+		virtual:    auto
+		height:     300
+		width:      400
+		selectable: multiple
+		TableColumn { columnKey: "name" label: "Name" width: 100% }
+		for _, item := range store.Test.items {
+			TableRow { key: item height: 40 TableCell { value: item } }
+		}
+	}
+}`)
+	items := make([]string, 500)
+	for i := range items {
+		items[i] = fmt.Sprint(i)
+	}
+	tr.SetStoreData("Test", "items", items)
+	New(nil).Layout(tr.Root, 400, 500)
+	grid, _ := tr.ByID("grid")
+	tab := grid.(*tree.Table)
+	tab.SetSelectedRows(0, 2)
+	if got := tab.SelectedRow.Get(); got != 2 {
+		t.Fatalf("selectedRow = %v, want the highest index 2", got)
+	}
+	if got := tab.SelectedRows(); len(got) != 2 || got[0] != 0 || got[1] != 2 {
+		t.Fatalf("selected rows = %v, want [0 2]", got)
+	}
+}

@@ -42,6 +42,10 @@ type virtualEach struct {
 	total     float64
 	lead      *NodeBase
 	trail     *NodeBase
+	// keys caches a map range's sorted keys for one store write, so scrolling
+	// does not sort the whole map on every window move.
+	keys    []string
+	keysVer uint64
 	// pinned holds rows that left the window while they contained the focused
 	// node. They stay in the tree hidden, so focus and IME state survive, and
 	// the row is reused when its key enters the window again.
@@ -125,6 +129,12 @@ func (t *Tree) initVirtual(eb *eachBlock) {
 	}
 	if callsHandler(eb.rng) {
 		t.warnf("virtual: a loop over a store handler result cannot be windowed; store the list first")
+		return
+	}
+	if p.Snapping() {
+		// A snap point is a child edge; the rows outside the window have no
+		// nodes to snap to, so the wheel would settle on the wrong row.
+		t.warnf("virtual: scroll snap needs every row position; remove scrollSnapType or virtual")
 		return
 	}
 	_, table := p.Node().(*Table)
@@ -716,24 +726,45 @@ func (s *rangeSeq) at(i int) rangePair {
 
 // rangeCount is the number of items a loop walks, without building the pairs.
 func (t *Tree) rangeCount(eb *eachBlock) (int, bool) {
-	v, ok := t.rangeValue(eb)
-	if !ok {
-		return 0, false
-	}
-	seq, ok := seqOf(v)
+	seq, ok := t.virtualSeq(eb)
 	if !ok {
 		return 0, false
 	}
 	return seq.n, true
 }
 
-// virtualSeq returns the lazy range a windowed loop walks.
+// virtualSeq returns the lazy range a windowed loop walks. A map's keys are
+// sorted once per store write, not once per scroll.
 func (t *Tree) virtualSeq(eb *eachBlock) (rangeSeq, bool) {
 	v, ok := t.rangeValue(eb)
 	if !ok {
 		return rangeSeq{}, false
 	}
-	return seqOf(v)
+	rv := reflect.ValueOf(v)
+	for rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
+		if rv.IsNil() {
+			return rangeSeq{}, false
+		}
+		rv = rv.Elem()
+	}
+	if rv.Kind() != reflect.Map {
+		return seqOf(v)
+	}
+	if rv.Type().Key().Kind() != reflect.String {
+		return rangeSeq{}, false
+	}
+	keys := eb.virtual.keys
+	if eb.virtual.keysVer != t.dataVersion || len(keys) != rv.Len() {
+		keys = keys[:0]
+		iter := rv.MapRange()
+		for iter.Next() {
+			keys = append(keys, iter.Key().String())
+		}
+		sort.Strings(keys)
+		eb.virtual.keys = keys
+		eb.virtual.keysVer = t.dataVersion
+	}
+	return rangeSeq{mapv: rv, keys: keys, n: len(keys)}, true
 }
 
 // fillVirtual is the windowed fill path. It returns false when the range cannot
