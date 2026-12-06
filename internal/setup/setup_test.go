@@ -926,3 +926,19 @@ Window { Button { onClick: func() { } } }`)
 		t.Fatal("a fallback setup with an inline handler loaded")
 	}
 }
+
+// TestStoreWritesThroughCalls: a method or a builtin can mutate a store value
+// without an assignment; the file must still flush after the call.
+func TestStoreWritesThroughCalls(t *testing.T) {
+	for _, code := range []string{
+		`func f() { store.App.b.Inc() }`,
+		`func f() { delete(store.App.m, "k") }`,
+		`func f() { clear(store.App.m) }`,
+		`func f() { copy(store.App.s, other) }`,
+		`func f() { sort.Slice(store.App.rows, nil) }`,
+	} {
+		if !storeWrites(code) {
+			t.Errorf("storeWrites(%q) = false", code)
+		}
+	}
+}
