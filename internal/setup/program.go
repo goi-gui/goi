@@ -968,11 +968,17 @@ func storeWrites(code string) bool {
 				found = true
 			}
 		case *ast.CallExpr:
-			// A method on a store value can mutate it without an assignment.
-			// A read-only handler call only makes the flush compare unchanged
-			// values, so it costs a little rather than losing the write.
+			// A method on a store value, or a builtin such as delete, clear,
+			// copy or sort.Slice, can mutate it without an assignment. A
+			// read-only call only makes the flush compare unchanged values, so
+			// it costs a little rather than losing the write.
 			if isStoreTarget(x.Fun) {
 				found = true
+			}
+			for _, a := range x.Args {
+				if isStoreTarget(a) {
+					found = true
+				}
 			}
 		}
 		return !found
