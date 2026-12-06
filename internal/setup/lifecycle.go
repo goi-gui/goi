@@ -231,6 +231,9 @@ func (s *Scope) callHook(name string) error {
 	if s.writesStore {
 		defer s.flushLocal()
 	}
+	if s.stateful[name] {
+		defer func() { s.funcs = nil }()
+	}
 	var callErr error
 	func() {
 		defer func() {

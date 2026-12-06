@@ -833,3 +833,81 @@ Column {
 		t.Fatalf("%d setup scopes after 30 fills, want the removed rows released", got)
 	}
 }
+
+// TestSetupFunctionWithErrorUsesProgram: a setup function may return one value
+// and an error, as the docs say. The shared program used to reject that shape
+// and fall back to a whole interpreter; it now generates the error check.
+func TestSetupFunctionWithErrorUsesProgram(t *testing.T) {
+	f := parse(t, `setup {
+	import "errors"
+
+	func risky() (int, error) { return 7, nil }
+	func fail() error { return errors.New("no") }
+}
+
+Window { Text { text: formatf("%d", risky()) } }`)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.programs[f.Src] == nil {
+		t.Fatal("a function returning an error fell back to the interpreter")
+	}
+	sc := r.For(f.Src, "")
+	if v, found, err := sc.Call("risky", nil); err != nil || !found || v != 7 {
+		t.Fatalf("risky = %v, %v, %v", v, found, err)
+	}
+	if _, found, err := sc.Call("fail", nil); err == nil || !found || !strings.Contains(err.Error(), "no") {
+		t.Fatalf("fail = %v, %v, want the error", found, err)
+	}
+}
+
+// TestFunctionValueStaysPerInstance: a setup variable holding a function may
+// close over setup state, so a lazy instance must copy its interpreter before
+// calling it instead of mutating the shared base.
+func TestFunctionValueStaysPerInstance(t *testing.T) {
+	f := parse(t, `setup {
+	var count int
+	var inc = func() { count++ }
+}
+Window {}`)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.programs[f.Src] != nil {
+		t.Skip("a function value compiles to the shared program")
+	}
+	a := r.For(f.Src, "x#1")
+	b := r.For(f.Src, "x#2")
+	if _, found, err := a.Call("inc", nil); err != nil || !found {
+		t.Fatalf("inc = %v, %v", found, err)
+	}
+	if v, _ := b.Value("count"); v != 0 {
+		t.Fatalf("second instance count = %v, want 0", v)
+	}
+}
+
+// TestFunctionValueReassignment: a setup variable holding a function can be
+// reassigned; the cached reflect.Value must not keep calling the old closure.
+func TestFunctionValueReassignment(t *testing.T) {
+	f := parse(t, `setup {
+	var f = func() string { return "a" }
+	func setB() { f = func() string { return "b" } }
+}
+Window {}`)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := r.For(f.Src, "x#1")
+	if v, found, err := sc.Call("f", nil); err != nil || !found || v != "a" {
+		t.Fatalf("f = %v, %v, %v", v, found, err)
+	}
+	if _, found, err := sc.Call("setB", nil); err != nil || !found {
+		t.Fatalf("setB = %v, %v", found, err)
+	}
+	if v, found, err := sc.Call("f", nil); err != nil || !found || v != "b" {
+		t.Fatalf("f after setB = %v, %v, %v, want b", v, found, err)
+	}
+}

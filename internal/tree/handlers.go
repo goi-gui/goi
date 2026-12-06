@@ -169,7 +169,7 @@ func callReflect(fn reflect.Value, args []any, label string) (result any, err er
 	if n := len(out); n > 0 {
 		last := out[n-1]
 		if last.Type().Implements(errorType) {
-			if !last.IsNil() {
+			if !IsNilValue(last) {
 				return nil, last.Interface().(error)
 			}
 			out = out[:n-1]
@@ -333,6 +333,17 @@ func storeStructArg(v any, rv reflect.Value, want reflect.Type) (reflect.Value, 
 }
 
 var errorType = reflect.TypeOf((*error)(nil)).Elem()
+
+// IsNilValue reports whether v can be nil and is. A concrete error struct
+// implements error but is not nil, so checking Kind first keeps a result check
+// from panicking on IsNil.
+func IsNilValue(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Ptr, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.Interface:
+		return v.IsNil()
+	}
+	return false
+}
 
 // SetStoreHandler registers the Go function a store handler name calls. Call it
 // through Window.Store, usually from Window.Bind, which runs again after every

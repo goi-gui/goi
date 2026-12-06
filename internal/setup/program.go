@@ -412,8 +412,8 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 				hooks[d.Name.Name] = d
 				continue
 			}
-			if d.Type.Results != nil && len(d.Type.Results.List) > 1 {
-				return "", fmt.Errorf("setup function %s returns more than one value", d.Name.Name)
+			if err := checkResults(d); err != nil {
+				return "", err
 			}
 			funcs = append(funcs, d)
 		case *ast.GenDecl:
@@ -967,6 +967,13 @@ func storeWrites(code string) bool {
 			if isStoreTarget(x.X) {
 				found = true
 			}
+		case *ast.CallExpr:
+			// A method on a store value can mutate it without an assignment.
+			// A read-only handler call only makes the flush compare unchanged
+			// values, so it costs a little rather than losing the write.
+			if isStoreTarget(x.Fun) {
+				found = true
+			}
 		}
 		return !found
 	})
@@ -1036,6 +1043,42 @@ func nodeText(fset *token.FileSet, n ast.Node) (string, error) {
 	return b.String(), nil
 }
 
+func checkResults(fn *ast.FuncDecl) error {
+	n, secondError := resultShape(fn)
+	switch {
+	case n > 2:
+		return fmt.Errorf("setup function %s returns more than one value and an optional error", fn.Name.Name)
+	case n == 2 && !secondError:
+		return fmt.Errorf("setup function %s returns two values; the second must be error", fn.Name.Name)
+	}
+	return nil
+}
+
+// resultShape counts a function's results and reports whether the second one
+// is the error interface. A grouped declaration such as (a, b int) names two
+// results even though the AST has one field.
+func resultShape(fn *ast.FuncDecl) (n int, secondError bool) {
+	if fn == nil || fn.Type.Results == nil {
+		return 0, false
+	}
+	var types []ast.Expr
+	for _, field := range fn.Type.Results.List {
+		count := len(field.Names)
+		if count == 0 {
+			count = 1
+		}
+		for i := 0; i < count; i++ {
+			types = append(types, field.Type)
+		}
+	}
+	n = len(types)
+	if n == 2 {
+		id, ok := types[1].(*ast.Ident)
+		secondError = ok && id.Name == "error"
+	}
+	return n, secondError
+}
+
 func callCase(fn *ast.FuncDecl, storePkg string) (string, error) {
 	var params []*ast.Field
 	if fn.Type.Params != nil {
@@ -1084,12 +1127,25 @@ func callCase(fn *ast.FuncDecl, storePkg string) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "case %q:\n", fn.Name.Name)
 	b.WriteString(setup.String())
-	if fn.Type.Results != nil && len(fn.Type.Results.List) > 0 {
-		fmt.Fprintf(&b, "return %s, nil\n", call)
-	} else {
+	n, secondError := resultShape(fn)
+	switch {
+	case n == 0:
 		fmt.Fprintf(&b, "%s\nreturn nil, nil\n", call)
+	case n == 1 && isErrorType(fn.Type.Results.List[0].Type):
+		fmt.Fprintf(&b, "if goiErr := %s; goiErr != nil { return nil, goiErr }\nreturn nil, nil\n", call)
+	case n == 1:
+		fmt.Fprintf(&b, "return %s, nil\n", call)
+	case n == 2 && secondError:
+		fmt.Fprintf(&b, "goiV, goiErr := %s\nif goiErr != nil { return nil, goiErr }\nreturn goiV, nil\n", call)
+	default:
+		return "", fmt.Errorf("setup function %s returns an unsupported result list", fn.Name.Name)
 	}
 	return b.String(), nil
+}
+
+func isErrorType(t ast.Expr) bool {
+	id, ok := t.(*ast.Ident)
+	return ok && id.Name == "error"
 }
 
 func argConversion(name, expr, storePkg string) (string, bool) {

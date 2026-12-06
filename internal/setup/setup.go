@@ -117,11 +117,12 @@ type Scope struct {
 	i *interp.Interpreter
 	// names are the declarations the body wrote, so an enum literal in a
 	// property does not pay an interpreter lookup on every frame.
-	names     map[string]bool
-	dataNames map[string]bool
-	stateful  map[string]bool
-	values    map[string]reflect.Value
-	funcs     map[string]reflect.Value
+	names      map[string]bool
+	dataNames  map[string]bool
+	stateful   map[string]bool
+	funcValues map[string]bool
+	values     map[string]reflect.Value
+	funcs      map[string]reflect.Value
 
 	// The bridge callbacks are attached after the tree exists.
 	data    func(string) (any, bool)
@@ -308,6 +309,7 @@ func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataSh
 	s.dataNames, _ = valueNames(body)
 	s.writesStore = storeWrites(body)
 	s.stateful, _ = statefulFuncs(body)
+	s.funcValues, _ = functionValues(body)
 	return s, nil
 }
 
@@ -796,6 +798,11 @@ func (s *Scope) Call(name string, args []any) (result any, found bool, err error
 		return nil, false, nil
 	}
 	found = true
+	if s.stateful[name] || s.funcValues[name] {
+		// The call may reassign a function value; a cached reflect.Value would
+		// keep calling the old closure.
+		defer func() { s.funcs = nil }()
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("setup %s: %v", name, r)
@@ -844,7 +851,7 @@ func (s *Scope) Call(name string, args []any) (result any, found bool, err error
 	if n := len(out); n > 0 {
 		last := out[n-1]
 		if last.Type().Implements(errorType) {
-			if !last.IsNil() {
+			if !tree.IsNilValue(last) {
 				return nil, true, fmt.Errorf("setup %s: %w", name, last.Interface().(error))
 			}
 			out = out[:n-1]
@@ -867,7 +874,12 @@ func (s *Scope) Call(name string, args []any) (result any, found bool, err error
 // sharedFunc reports whether a function uses no setup variable, directly or
 // through another setup function, and may run on the shared base.
 func (s *Scope) sharedFunc(name string) bool {
-	return s != nil && s.stateful != nil && !s.stateful[name]
+	// A function value is a variable: its closure may read setup state even
+	// when the variable itself is not in stateful, so never share it.
+	if s == nil || s.stateful == nil || s.funcValues[name] {
+		return false
+	}
+	return !s.stateful[name]
 }
 
 // HasFunc reports whether name is a setup function, without evaluating its

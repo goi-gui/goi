@@ -2971,6 +2971,21 @@ func (v *validator) checkFuncLit(e *syntax.Element, pname string, lit *syntax.Fu
 	v.checkFuncBody(e, pname, lit)
 }
 
+// collectBaseIdents collects the identifiers a selector base reads, walking
+// through nested selectors without treating a field name as a variable.
+func collectBaseIdents(n ast.Node, out map[string]bool) {
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			collectBaseIdents(x.X, out)
+			return false
+		case *ast.Ident:
+			out[x.Name] = true
+		}
+		return true
+	})
+}
+
 // checkFuncBody parses the raw Go body, records the loop variables it captures
 // and reports a body that is not Go.
 func (v *validator) checkFuncBody(e *syntax.Element, pname string, lit *syntax.FuncLit) {
@@ -2996,10 +3011,9 @@ func (v *validator) checkFuncBody(e *syntax.Element, pname string, lit *syntax.F
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.SelectorExpr:
-			// The field of `row.title` is not a capture; its base may be.
-			if id, ok := x.X.(*ast.Ident); ok {
-				captures[id.Name] = true
-			}
+			// The selected field is not a capture; its base expression may be.
+			// Walk the whole base chain, so `row.meta.title` still captures row.
+			collectBaseIdents(x.X, captures)
 			return false
 		case *ast.Ident:
 			captures[x.Name] = true
@@ -3024,10 +3038,12 @@ func (v *validator) checkFuncBody(e *syntax.Element, pname string, lit *syntax.F
 		list = append(list, syntax.Field{Name: name, Type: *t, At: lit.BodyAt, Raw: rawCaptureType(t, v.file)})
 	}
 	key := syntax.FuncLitKey(lit)
-	if cached, ok := v.funcCaptures[key]; ok {
+	if cached, ok := v.funcCaptures[key]; ok && len(cached) > 0 {
 		lit.Captures = cached
 		return
 	}
+	// A fragment copy can be validated before the caller copy; its scope has no
+	// caller loop variable, so an empty result must not win the cache.
 	v.funcCaptures[key] = list
 	lit.Captures = list
 }

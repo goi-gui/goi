@@ -116,6 +116,11 @@ func main() {
 			fail = true
 			continue
 		}
+		if diag := schema.InlineDiagnostics(b.File); !diag.Empty() {
+			fmt.Fprintln(os.Stderr, diag.FormatFiles(name, b.Sources[name], b.Sources))
+			fail = true
+			continue
+		}
 		// The root decides: a Window is a program's entry point whatever slots
 		// its children pass, and anything else is part of a design. A file that
 		// fills an empty slot is not a fragment for this.

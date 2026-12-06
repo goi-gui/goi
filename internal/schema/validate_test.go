@@ -1338,3 +1338,49 @@ func TestVirtualWindowsOneLoop(t *testing.T) {
 		t.Fatalf("diag = %v, want the one-loop message", diag)
 	}
 }
+
+// TestInlineCapturesNestedSelectorBase: a loop variable read through a nested
+// selector (`row.meta.title`) is still a capture; the selected field names are
+// not.
+func TestInlineCapturesNestedSelectorBase(t *testing.T) {
+	f, diag := syntax.Parse([]byte(`store App {
+	rows []item
+	open(title string)
+}
+
+type meta struct {
+	title string
+}
+
+type item struct {
+	meta meta
+}
+
+Window {
+	Column {
+		for _, row := range store.App.rows {
+			Button {
+				label: "x"
+				onClick: func() { store.App.open(row.meta.title) }
+			}
+		}
+	}
+}`))
+	if !diag.Empty() {
+		t.Fatalf("parse: %v", diag)
+	}
+	if _, diag := Validate(f); !diag.Empty() {
+		t.Fatalf("validate: %v", diag)
+	}
+	found := false
+	for _, lit := range syntax.FuncLits(f) {
+		for _, c := range lit.Captures {
+			if c.Name == "row" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("row was not captured from row.meta.title")
+	}
+}

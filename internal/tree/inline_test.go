@@ -262,3 +262,49 @@ Window {
 		t.Fatalf("scroll payload = %v", got)
 	}
 }
+
+type inlineMeta struct {
+	Title string `goi:"title"`
+}
+
+type inlineNestedRow struct {
+	Meta inlineMeta `goi:"meta"`
+}
+
+// TestInlineNestedSelectorCapture: a row read through row.meta.title is still
+// captured; the selected field names are not mistaken for loop variables.
+func TestInlineNestedSelectorCapture(t *testing.T) {
+	var errs []error
+	tr := buildInline(t, `store Test {
+	rows []inlineNestedRow
+	onOpen func(title string)
+}
+type meta struct { title string }
+type inlineNestedRow struct { meta meta }
+Window {
+	Column {
+		for _, row := range store.Test.rows {
+			Text { text: row.meta.title onClick: func() { store.Test.onOpen(row.meta.title) } }
+		}
+	}
+}`, &tree.Hooks{Error: func(err error) { errs = append(errs, err) }})
+	var opened []string
+	if err := tr.SetStoreHandler("Test.onOpen", func(title string) { opened = append(opened, title) }); err != nil {
+		t.Fatal(err)
+	}
+	var row tree.Node
+	tr.OnEach("Test.rows", func(n tree.Node, _ any) { row = n })
+	tr.SetStoreData("Test", "rows", []inlineNestedRow{{Meta: inlineMeta{Title: "A"}}})
+	if row == nil {
+		t.Fatal("no row")
+	}
+	row.Base().Click.Emit(tree.ClickEvent{})
+	tr.SetStoreData("Test", "rows", []inlineNestedRow{{Meta: inlineMeta{Title: "B"}}})
+	row.Base().Click.Emit(tree.ClickEvent{})
+	if len(opened) != 2 || opened[0] != "A" || opened[1] != "B" {
+		t.Fatalf("opened = %v, want [A B]", opened)
+	}
+	if len(errs) != 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+}
