@@ -1262,10 +1262,6 @@ Window {
 		t.Fatal("no button")
 	}
 	btn.Base().Click.Emit(tree.ClickEvent{})
-	if err := tr.Err(); err != nil {
-	}
-	if err := r.Err(); err != nil {
-	}
 	if len(got) != 1 || got[0] != 7 {
 		t.Fatalf("got %v", got)
 	}
