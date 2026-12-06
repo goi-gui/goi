@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/goi-gui/goi/internal/asset"
@@ -502,5 +503,19 @@ Row {
 	}
 	if fields != 1 {
 		t.Fatalf("%d text fields, want 1 (setup state is per row)", fields)
+	}
+}
+
+// TestLoadBundleRejectsBrokenInlineBody: an inline handler body is type-checked
+// with its setup before the window opens, so a typo is a load error instead of a
+// dead button that reports on click.
+func TestLoadBundleRejectsBrokenInlineBody(t *testing.T) {
+	fsys := fstest.MapFS{
+		"Main.goi": {Data: []byte(`setup { var n = 1 }
+Window { Button { label: "x" onClick: func() { missing() } } }`)},
+	}
+	_, err := loadBundle(fsys, "Main.goi")
+	if err == nil || !strings.Contains(err.Error(), "undefined: missing") {
+		t.Fatalf("err = %v, want the inline body error", err)
 	}
 }

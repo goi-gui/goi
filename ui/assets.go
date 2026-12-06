@@ -55,6 +55,9 @@ func loadBundle(fsys fs.FS, name string) (*asset.Bundle, error) {
 	if _, diag := schema.ValidateEntry(b.File); !diag.Empty() {
 		return nil, &loadError{diag: diag, sources: b.Sources, name: name}
 	}
+	if diag := schema.InlineDiagnostics(b.File); !diag.Empty() {
+		return nil, &loadError{diag: diag, sources: b.Sources, name: name}
+	}
 	return b, nil
 }
 
