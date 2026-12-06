@@ -21,7 +21,7 @@ func SetupFuncTypes(code string) map[string]*syntax.Type {
 	for _, d := range f.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
-			if d.Recv == nil && d.Name.Name != "onMount" && d.Name.Name != "onUnmount" {
+			if d.Recv == nil && !IsLifecycle(d.Name.Name) {
 				out[d.Name.Name] = astFuncType(d.Type)
 			}
 		case *ast.GenDecl:

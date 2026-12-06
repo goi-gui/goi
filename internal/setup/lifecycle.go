@@ -7,12 +7,12 @@ import (
 	"go/token"
 	"reflect"
 
+	"github.com/goi-gui/goi/internal/gosetup"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
 // A setup file may declare these to run when its instance appears and leaves.
 // They are framework hooks, not design functions.
-func isLifecycle(name string) bool { return name == "onMount" || name == "onUnmount" }
 
 func setupHooks(code string) bool {
 	f, err := parser.ParseFile(token.NewFileSet(), "_.go", "package setup\n"+code, 0)
@@ -20,7 +20,7 @@ func setupHooks(code string) bool {
 		return false
 	}
 	for _, d := range f.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && isLifecycle(fn.Name.Name) {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && gosetup.IsLifecycle(fn.Name.Name) {
 			return true
 		}
 	}
@@ -35,7 +35,8 @@ type lifecycle interface {
 }
 
 // Note creates the setup instance of a scope that is on screen, even when no
-// expression reads its names, so a file with only onMount still mounts.
+// expression reads its names, so a file with only a lifecycle hook still
+// mounts.
 func (r *Registry) Note(src, scope string) {
 	if r == nil || !r.hookSrc[src] {
 		return
@@ -45,7 +46,8 @@ func (r *Registry) Note(src, scope string) {
 
 // Start runs onMount for every instance created so far and for instances
 // created later. post queues work on the UI goroutine; the caller runs it after
-// the first frame, so loading never waits for a mount hook.
+// the first frame, so loading never waits for a mount hook. onBeforeMount has
+// already run: Bind runs it before the first frame.
 func (r *Registry) Start(post func(func()), report func(error)) {
 	if r == nil || r.started {
 		return
@@ -86,9 +88,28 @@ func (r *Registry) track(sc tree.SetupScope) {
 		return
 	}
 	r.order = append(r.order, sc)
+	// A scope created after Bind is new to the tree, so its pre-mount hook runs
+	// now; Bind covers the scopes that existed before it.
+	if r.tr != nil {
+		r.beforeMount(sc)
+	}
 	if r.started {
 		r.schedule(sc)
 	}
+}
+
+// beforeMount runs onBeforeMount once, before the instance's first frame. Bind
+// runs it for the scopes built with the design; track and SetVisible run it for
+// the ones a later fill or a condition adds.
+func (r *Registry) beforeMount(sc tree.SetupScope) {
+	if sc == nil || r.before[sc] {
+		return
+	}
+	if r.visibilityKnown && !r.visible[sc] {
+		return
+	}
+	r.before[sc] = true
+	r.hook(sc, "onBeforeMount")
 }
 
 func (r *Registry) schedule(sc tree.SetupScope) {
@@ -134,6 +155,7 @@ func (r *Registry) SetVisible(src, scope string, visible bool) {
 			return
 		}
 		r.visible[sc] = true
+		r.beforeMount(sc)
 		if r.started {
 			r.schedule(sc)
 		}
@@ -148,6 +170,9 @@ func (r *Registry) SetVisible(src, scope string, visible bool) {
 		delete(r.mounted, sc)
 		r.hook(sc, "onUnmount")
 	}
+	// A hidden instance runs onBeforeMount again before it is shown again, the
+	// way onMount does.
+	delete(r.before, sc)
 }
 
 func (r *Registry) hook(sc tree.SetupScope, name string) {
@@ -166,6 +191,8 @@ func (e *errScope) callHook(string) error { return nil }
 
 func (p *programInstance) field(name string) reflect.Value {
 	switch name {
+	case "onBeforeMount":
+		return p.beforeMount
 	case "onMount":
 		return p.mount
 	case "onUnmount":
@@ -247,7 +274,7 @@ func (s *Scope) callHook(name string) error {
 }
 
 func (s *Scope) hookFn(name string) (reflect.Value, error) {
-	if !isLifecycle(name) || s == nil || (s.names != nil && !s.names[name]) {
+	if !gosetup.IsLifecycle(name) || s == nil || (s.names != nil && !s.names[name]) {
 		return reflect.Value{}, nil
 	}
 	fn, ok := s.fn(name)

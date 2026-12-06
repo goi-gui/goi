@@ -534,6 +534,72 @@ Window {}`)
 	}
 }
 
+// TestSetupBeforeMountRunsOnBind: onBeforeMount runs when the instance is
+// bound, before any frame, and before onMount which still waits for Start. It
+// works on both the shared program and the fallback interpreter.
+func TestSetupBeforeMountRunsOnBind(t *testing.T) {
+	for _, tc := range []struct{ name, extra string }{
+		{"program", ""},
+		{"fallback", "\n\tvar n int\n\ttype T struct{ n int }\n\tfunc (t T) M() int { return n }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := parse(t, `setup {
+	var order string`+tc.extra+`
+
+	func onBeforeMount() { order += "b" }
+	func onMount() { order += "m" }
+	func onUnmount() { order += "u" }
+	func state() string { return order }
+}
+
+Window {}`)
+			r, err := New(f.Setups, f.Stores, f.Shapes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tr, err := tree.Build(f, &tree.Hooks{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sc := r.For(f.Src, "a")
+			if _, found, _ := sc.Call("onBeforeMount", nil); found {
+				t.Fatal("onBeforeMount is visible to the design")
+			}
+			r.Bind(tr)
+			if v, _, _ := sc.Call("state", nil); v != "b" {
+				t.Fatalf("after bind = %v, want b", v)
+			}
+			var posts []func()
+			r.Start(func(fn func()) { posts = append(posts, fn) }, func(err error) { t.Error(err) })
+			for len(posts) > 0 {
+				fn := posts[0]
+				posts = posts[1:]
+				fn()
+			}
+			if v, _, _ := sc.Call("state", nil); v != "bm" {
+				t.Fatalf("after start = %v, want bm", v)
+			}
+			r.SetVisible(f.Src, "a", false)
+			if v, _, _ := sc.Call("state", nil); v != "bmu" {
+				t.Fatalf("after hide = %v, want bmu", v)
+			}
+			r.SetVisible(f.Src, "a", true)
+			if v, _, _ := sc.Call("state", nil); v != "bmub" {
+				t.Fatalf("after show = %v, want bmub", v)
+			}
+			for len(posts) > 0 {
+				fn := posts[0]
+				posts = posts[1:]
+				fn()
+			}
+			r.Unmount()
+			if v, _, _ := sc.Call("state", nil); v != "bmubmu" {
+				t.Fatalf("after unmount = %v, want bmubmu", v)
+			}
+		})
+	}
+}
+
 func TestSetupLifecycleFallsBackWithTheInterpreter(t *testing.T) {
 	f := parse(t, `setup {
 	var mounted bool

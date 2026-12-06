@@ -10,6 +10,12 @@ import (
 	"github.com/goi-gui/goi/internal/syntax"
 )
 
+// IsLifecycle reports a framework hook name, which setup never exposes as a
+// design function and which must take no parameters and return nothing.
+func IsLifecycle(name string) bool {
+	return name == "onBeforeMount" || name == "onMount" || name == "onUnmount"
+}
+
 // setupReserved are names the generated setup program uses for its own
 // declarations. A setup name that shadows one makes the fast path impossible
 // and used to fall back silently, which is why this is a diagnostic now.
@@ -17,7 +23,7 @@ var setupReserved = map[string]bool{
 	"value": true, "call": true, "store": true, "props": true,
 	"goiSetup": true, "goiNewSetup": true, "goiGet": true, "goiName": true,
 	"goiArgs": true, "goiArg": true, "goiRest": true, "goiMount": true,
-	"goiUnmount": true, "goiFlush": true, "goiSetProps": true, "goiStore": true, "goiSync": true,
+	"goiUnmount": true, "goiBeforeMount": true, "goiFlush": true, "goiSetProps": true, "goiStore": true, "goiSync": true,
 	"goiVarargs": true, "goiVar": true, "goiResult": true,
 	"goiInline": true, "goiIndex": true, "goiCap": true, "goiPropsArg": true,
 }
@@ -57,7 +63,7 @@ func CheckSetup(code string, shapes []syntax.DataShape) []Diagnostic {
 			if reserved[name] || generatedPrefix(name) {
 				add(d.Name.Pos(), "setup name %s collides with the generated program", name)
 			}
-			if name == "onMount" || name == "onUnmount" {
+			if IsLifecycle(name) {
 				if (d.Type.Params != nil && len(d.Type.Params.List) > 0) ||
 					(d.Type.Results != nil && len(d.Type.Results.List) > 0) {
 					add(d.Name.Pos(), "setup %s must take no parameters and return nothing", name)

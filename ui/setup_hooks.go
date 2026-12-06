@@ -18,7 +18,7 @@ type setupBuild struct {
 }
 
 // noteSetups creates the setup instance of every scope the tree holds, so a
-// file whose setup only has onMount still mounts. Scopes are one per fragment
+// file whose setup only has a lifecycle hook still mounts. Scopes are one per fragment
 // call site; rows cloned from the same call share it.
 func noteSetups(b setupBuild, tr *tree.Tree) {
 	if b.instance == nil || tr == nil {

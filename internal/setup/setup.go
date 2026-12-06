@@ -39,11 +39,12 @@ type Registry struct {
 	err error
 	// tr resolves the props a fragment instance passed.
 	tr *tree.Tree
-	// hookSrc marks files that declare onMount or onUnmount.
+	// hookSrc marks files that declare a lifecycle hook.
 	hookSrc map[string]bool
 	// order is every instance created, so mounts and unmounts have a stable
-	// order. queued and mounted track the lifecycle of one instance.
+	// order. before, queued and mounted track the lifecycle of one instance.
 	order   []tree.SetupScope
+	before  map[tree.SetupScope]bool
 	queued  map[tree.SetupScope]bool
 	mounted map[tree.SetupScope]bool
 	// visible tracks the fragments an if or a hidden ancestor currently shows.
@@ -195,6 +196,7 @@ func newRegistry(setups []syntax.Setup, stores []syntax.DataStore, shapes []synt
 		programs:  map[string]*program{},
 		templates: map[string]*template{},
 		hookSrc:   map[string]bool{},
+		before:    map[tree.SetupScope]bool{},
 		queued:    map[tree.SetupScope]bool{},
 		mounted:   map[tree.SetupScope]bool{},
 		visible:   map[tree.SetupScope]bool{},
@@ -374,6 +376,10 @@ func (r *Registry) Bind(tr *tree.Tree) {
 		case *lazyScope:
 			x.bind()
 		}
+	}
+	// The scopes are bound now, so a pre-mount hook can read props and store.
+	for _, sc := range r.order {
+		r.beforeMount(sc)
 	}
 }
 
@@ -664,9 +670,7 @@ func (r *Registry) Release(src, scope string) {
 		delete(r.mounted, sc)
 		r.hook(sc, "onUnmount")
 	}
-	// A lazy scope materializes for the unmount hook and puts itself back in
-	// scopes; it still leaves now.
-	delete(r.scopes, key)
+	delete(r.before, sc)
 	delete(r.queued, sc)
 	for i, o := range r.order {
 		if o == sc {
@@ -774,7 +778,8 @@ func (l *lazyScope) materialize() (*Scope, error) {
 		l.private = l.base
 		l.private.propGet = l.propGet
 		l.base = nil
-		r.scopes[l.key] = l.private
+		// scopes keeps the lazy handle: the lifecycle maps and order use it, so
+		// a later hide or release must find the same key.
 		return l.private, nil
 	}
 	r.baseRefs[l.src]--
@@ -790,7 +795,6 @@ func (l *lazyScope) materialize() (*Scope, error) {
 	sc.propGet = l.propGet
 	l.private = sc
 	l.base = nil
-	l.r.scopes[l.key] = sc
 	if r.baseRefs[l.src] == 0 {
 		r.bases[l.src] = nil
 		delete(r.scopes, scopeKey(l.src, ""))
@@ -827,7 +831,7 @@ func (s *Scope) Value(name string) (any, bool) {
 // Call invokes a setup function. found is false when the name is not a
 // function, which lets the expression engine fall back to its builtins.
 func (s *Scope) Call(name string, args []any) (result any, found bool, err error) {
-	if isLifecycle(name) {
+	if gosetup.IsLifecycle(name) {
 		return nil, false, nil
 	}
 	s.syncProps()
@@ -929,7 +933,7 @@ func (s *Scope) sharedFunc(name string) bool {
 // HasFunc reports whether name is a setup function, without evaluating its
 // arguments.
 func (s *Scope) HasFunc(name string) bool {
-	if isLifecycle(name) {
+	if gosetup.IsLifecycle(name) {
 		return false
 	}
 	_, ok := s.fn(name)

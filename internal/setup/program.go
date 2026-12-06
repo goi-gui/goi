@@ -51,16 +51,17 @@ type program struct {
 }
 
 type programInstance struct {
-	p         *program
-	value     reflect.Value
-	call      reflect.Value
-	mount     reflect.Value
-	unmount   reflect.Value
-	syncProps reflect.Value
-	syncStore reflect.Value
-	propsFn   reflect.Value
-	storeFn   reflect.Value
-	inline    reflect.Value
+	p           *program
+	value       reflect.Value
+	call        reflect.Value
+	beforeMount reflect.Value
+	mount       reflect.Value
+	unmount     reflect.Value
+	syncProps   reflect.Value
+	syncStore   reflect.Value
+	propsFn     reflect.Value
+	storeFn     reflect.Value
+	inline      reflect.Value
 }
 
 // inlineImports adds the stdlib packages an inline body names, so a handler
@@ -193,16 +194,17 @@ func (p *program) newInstance(get func() map[string]any) *programInstance {
 		return nil
 	}
 	return &programInstance{
-		p:         p,
-		value:     v,
-		call:      c,
-		mount:     state.FieldByName("Mount"),
-		unmount:   state.FieldByName("Unmount"),
-		syncProps: state.FieldByName("SyncProps"),
-		syncStore: state.FieldByName("SyncStore"),
-		propsFn:   state.FieldByName("Props"),
-		storeFn:   state.FieldByName("Store"),
-		inline:    state.FieldByName("Inline"),
+		p:           p,
+		value:       v,
+		call:        c,
+		beforeMount: state.FieldByName("BeforeMount"),
+		mount:       state.FieldByName("Mount"),
+		unmount:     state.FieldByName("Unmount"),
+		syncProps:   state.FieldByName("SyncProps"),
+		syncStore:   state.FieldByName("SyncStore"),
+		propsFn:     state.FieldByName("Props"),
+		storeFn:     state.FieldByName("Store"),
+		inline:      state.FieldByName("Inline"),
 	}
 }
 
@@ -404,7 +406,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 				methods = append(methods, d)
 				continue
 			}
-			if isLifecycle(d.Name.Name) {
+			if gosetup.IsLifecycle(d.Name.Name) {
 				if (d.Type.Params != nil && len(d.Type.Params.List) > 0) ||
 					(d.Type.Results != nil && len(d.Type.Results.List) > 0) {
 					return "", fmt.Errorf("setup %s must take no parameters and return nothing", d.Name.Name)
@@ -514,7 +516,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		// The factory below uses these names for its own locals.
 		switch name {
 		case "goiSetup", "goiNewSetup", "value", "call", "goiName", "goiArgs", "goiRest", "goiArg",
-			"goiMount", "goiUnmount", "goiFlush", "goiSetProps", "goiSyncStore":
+			"goiBeforeMount", "goiMount", "goiUnmount", "goiFlush", "goiSetProps", "goiSyncStore":
 			return "", fmt.Errorf("setup name %s collides with the generated program", name)
 		}
 	}
@@ -598,7 +600,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	if len(inlines) > 0 {
 		b.WriteString("Inline func(int, []any, map[string]any) (any, error)\n")
 	}
-	b.WriteString("Mount func()\nUnmount func()\nSyncProps func()\nSyncStore func()\nProps func() any\nStore func() any\n}\n\n")
+	b.WriteString("BeforeMount func()\nMount func()\nUnmount func()\nSyncProps func()\nSyncStore func()\nProps func() any\nStore func() any\n}\n\n")
 	b.WriteString("func goiNewSetup(goiGet func() map[string]any) *goiSetup {\n")
 	if len(st.Props) > 0 {
 		b.WriteString("props := goiProps{}\n")
@@ -680,8 +682,8 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		writeLine(&b, st, fset.Position(fn.Pos()).Line)
 		fmt.Fprintf(&b, "%s = %s\n", fn.Name.Name, text)
 	}
-	b.WriteString("var goiMount func()\nvar goiUnmount func()\n")
-	for _, name := range []string{"onMount", "onUnmount"} {
+	b.WriteString("var goiBeforeMount func()\nvar goiMount func()\nvar goiUnmount func()\n")
+	for _, name := range []string{"onBeforeMount", "onMount", "onUnmount"} {
 		fn := hooks[name]
 		if fn == nil {
 			continue
@@ -693,7 +695,10 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		}
 		writeLine(&b, st, fset.Position(fn.Pos()).Line)
 		local := "goiMount"
-		if name == "onUnmount" {
+		switch name {
+		case "onBeforeMount":
+			local = "goiBeforeMount"
+		case "onUnmount":
 			local = "goiUnmount"
 		}
 		fmt.Fprintf(&b, "%s = %s\n", local, text)
@@ -762,10 +767,11 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		fields += "Inline: inline, "
 	}
 	if len(vis) > 0 {
+		b.WriteString("if goiBeforeMount != nil { raw := goiBeforeMount; goiBeforeMount = func() { raw(); flushLocal() } }\n")
 		b.WriteString("if goiMount != nil { raw := goiMount; goiMount = func() { raw(); flushLocal() } }\n")
 		b.WriteString("if goiUnmount != nil { raw := goiUnmount; goiUnmount = func() { raw(); flushLocal() } }\n")
 	}
-	b.WriteString("return &goiSetup{" + fields + "Mount: goiMount, Unmount: goiUnmount, SyncProps: syncProps, SyncStore: syncStore}\n}\n")
+	b.WriteString("return &goiSetup{" + fields + "BeforeMount: goiBeforeMount, Mount: goiMount, Unmount: goiUnmount, SyncProps: syncProps, SyncStore: syncStore}\n}\n")
 
 	out, err := format.Source([]byte(b.String()))
 	if err != nil {
@@ -960,7 +966,7 @@ func functionValues(code string) (map[string]bool, error) {
 	for _, d := range f.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
-			if d.Recv == nil && !isLifecycle(d.Name.Name) {
+			if d.Recv == nil && !gosetup.IsLifecycle(d.Name.Name) {
 				funcs = append(funcs, d)
 			}
 		case *ast.GenDecl:
@@ -1094,7 +1100,7 @@ func functionNames(code string) (map[string]bool, error) {
 	}
 	out := map[string]bool{}
 	for _, d := range f.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && !isLifecycle(fn.Name.Name) {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && !gosetup.IsLifecycle(fn.Name.Name) {
 			out[fn.Name.Name] = true
 		}
 	}
@@ -1275,7 +1281,7 @@ func writeNodeProxies(b *strings.Builder, pkg string, ids []string, taken map[st
 func generatedLocal(name string) bool {
 	switch name {
 	case "props", "store", "value", "call", "setupCall", "rawCall", "inline",
-		"syncProps", "syncStore", "flush", "flushLocal", "goiMount", "goiUnmount",
+		"syncProps", "syncStore", "flush", "flushLocal", "goiBeforeMount", "goiMount", "goiUnmount",
 		"goiGet", "goiArgs", "goiVarargs", "goiV", "goiH", "goiResult",
 		"goiName", "goiIndex", "goiCap", "goiPropsArg", "raw", "v", "err", "m", "k":
 		return true

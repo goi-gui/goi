@@ -409,14 +409,16 @@ Window { }`), "Main.goi")
 	}
 }
 
-// TestSetupLifecycleRunsAfterLoad covers the app side: onMount is queued after
-// the first frame, updates state, and onUnmount runs when the design is
-// replaced.
+// TestSetupLifecycleRunsAfterLoad covers the app side: onBeforeMount runs at
+// bind, before the first frame, onMount is queued after the first frame, and
+// onUnmount runs when the design is replaced.
 func TestSetupLifecycleRunsAfterLoad(t *testing.T) {
 	f, diag := syntax.ParseNamed([]byte(`setup {
+	var early bool
 	var ready bool
 	var closed bool
 
+	func onBeforeMount() { early = true }
 	func onMount() { ready = true }
 	func onUnmount() { closed = true }
 	func label() string {
@@ -448,6 +450,12 @@ Window { Text { id: label text: label() } }`), "Main.goi")
 		t.Fatal(err)
 	}
 	sb.bind(tr)
+	if v, ok := scopes.For("Main.goi", "").Value("early"); !ok || fmt.Sprint(v) != "true" {
+		t.Fatalf("onBeforeMount did not run at bind: %v, %v", v, ok)
+	}
+	if v, ok := scopes.For("Main.goi", "").Value("ready"); !ok || fmt.Sprint(v) != "false" {
+		t.Fatalf("onMount ran before the first frame: %v, %v", v, ok)
+	}
 	a := newHeadlessApp()
 	a.startSetups(sb)
 	label := MustByID[*Text](&Window{tree: tr}, "label")
