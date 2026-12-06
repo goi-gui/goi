@@ -1384,3 +1384,46 @@ Window {
 		t.Fatal("row was not captured from row.meta.title")
 	}
 }
+
+// TestInlineCaptureIgnoresNestedShadow: a local row inside a nested block must
+// not hide the outer row used before it.
+func TestInlineCaptureIgnoresNestedShadow(t *testing.T) {
+	f, diag := syntax.Parse([]byte(`store App {
+	rows []item
+	open(title string)
+}
+type item struct { title string }
+Window {
+	Column {
+		for _, row := range store.App.rows {
+			Button {
+				label: "x"
+				onClick: func() {
+					store.App.open(row.title)
+					if true {
+						row := 1
+						_ = row
+					}
+				}
+			}
+		}
+	}
+}`))
+	if !diag.Empty() {
+		t.Fatalf("parse: %v", diag)
+	}
+	if _, diag := Validate(f); !diag.Empty() {
+		t.Fatalf("validate: %v", diag)
+	}
+	found := false
+	for _, lit := range syntax.FuncLits(f) {
+		for _, c := range lit.Captures {
+			if c.Name == "row" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the outer row was hidden by a nested shadow")
+	}
+}

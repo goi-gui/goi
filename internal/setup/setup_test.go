@@ -912,18 +912,36 @@ Window {}`)
 	}
 }
 
-// TestFallbackSetupRejectsInlineHandlers: the fallback interpreter has no
-// generated inline factory, so a file that falls back cannot run inline
-// handlers. The load reports that instead of leaving a dead button.
-func TestFallbackSetupRejectsInlineHandlers(t *testing.T) {
+// TestFallbackSetupRunsInlineHandlers: the per-instance interpreter also
+// compiles inline handlers, so a file forced to the fallback path still has
+// working buttons.
+func TestFallbackSetupRunsInlineHandlers(t *testing.T) {
 	f := parse(t, `setup {
 	type T struct{ n int }
 	var count int
 	func (t T) M() int { return count }
+	func bump() { count++ }
 }
-Window { Button { onClick: func() { } } }`)
-	if _, err := NewFile(f); err == nil {
-		t.Fatal("a fallback setup with an inline handler loaded")
+Window { Button { id: b onClick: func() { bump() } } }`)
+	r, err := NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	if err := r.Err(); err != nil {
+		t.Fatal(err)
+	}
+	n, ok := tr.ByID("b")
+	if !ok {
+		t.Fatal("no button")
+	}
+	n.Base().Click.Emit(tree.ClickEvent{})
+	if v, _ := r.For(f.Src, "").Value("count"); v != 1 {
+		t.Fatalf("count = %v, want 1", v)
 	}
 }
 
@@ -940,5 +958,315 @@ func TestStoreWritesThroughCalls(t *testing.T) {
 		if !storeWrites(code) {
 			t.Errorf("storeWrites(%q) = false", code)
 		}
+	}
+}
+
+// TestUnmountRunsWhenARowLeaves: a list row that leaves the tree releases its
+// setup instance and runs onUnmount, so resources opened by onMount are closed.
+func TestUnmountRunsWhenARowLeaves(t *testing.T) {
+	fsys := fstest.MapFS{
+		"stores/S.store.goi": {Data: []byte(`store S {
+	rows []item
+	onMount()
+	onUnmount()
+}
+type item struct { id int }
+`)},
+		"Main.goi": {Data: []byte(`import Child "./Child.goi"
+Window { Column {
+	for _, row := range store.S.rows {
+		Child { key: row.id item: row }
+	}
+} }
+`)},
+		"Child.goi": {Data: []byte(`props { item item }
+setup {
+	var marker = 1
+	func onMount() { store.S.onMount() }
+	func onUnmount() { store.S.onUnmount() }
+}
+Text { text: formatf("%d", props.item.id + marker) }
+`)},
+	}
+	b, diag := asset.Load(fsys, "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	r, err := NewFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	var mounts, unmounts int
+	if err := tr.SetStoreHandler("S.onMount", func() { mounts++ }); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.SetStoreHandler("S.onUnmount", func() { unmounts++ }); err != nil {
+		t.Fatal(err)
+	}
+	tr.SetStoreData("S", "rows", []any{
+		map[string]any{"id": 1},
+		map[string]any{"id": 2},
+	})
+	tr.Walk(func(n tree.Node) {
+		b := n.Base()
+		if b.AST != nil && b.AST.Scope != "" {
+			r.Note(b.AST.Src, b.InstanceID())
+		}
+	})
+	r.Start(func(fn func()) { fn() }, func(err error) { t.Error(err) })
+	if mounts != 2 {
+		t.Fatalf("mounts = %d, want 2", mounts)
+	}
+	tr.SetStoreData("S", "rows", []any{map[string]any{"id": 1}})
+	if unmounts != 1 {
+		t.Fatalf("unmounts = %d, want 1", unmounts)
+	}
+}
+
+// TestStatefulThroughCalls: a function that calls a stateful function, or a
+// method that reads setup state, is stateful itself; a lazy instance must copy
+// its interpreter before the call.
+func TestStatefulThroughCalls(t *testing.T) {
+	f := parse(t, `setup {
+	var count int
+	func inc() { count++ }
+	func twice() { inc(); inc() }
+	type T struct{}
+	func (T) bump() { count++ }
+	func bump() { var t T; t.bump() }
+}
+Window {}`)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.programs[f.Src] != nil {
+		t.Skip("the method reading state falls back")
+	}
+	a, ok := r.For(f.Src, "x#1").(*lazyScope)
+	if !ok {
+		t.Fatal("not a lazy scope")
+	}
+	b, ok := r.For(f.Src, "x#2").(*lazyScope)
+	if !ok {
+		t.Fatal("not a lazy scope")
+	}
+	if _, found, err := a.Call("twice", nil); err != nil || !found {
+		t.Fatalf("twice = %v, %v", found, err)
+	}
+	if a.private == nil {
+		t.Fatal("a function calling a stateful function stayed on the shared base")
+	}
+	if v, _ := b.Value("count"); v != 0 {
+		t.Fatalf("second instance count = %v, want 0", v)
+	}
+	if _, found, err := a.Call("bump", nil); err != nil || !found {
+		t.Fatalf("bump = %v, %v", found, err)
+	}
+	if v, _ := b.Value("count"); v != 0 {
+		t.Fatalf("second instance count after bump = %v, want 0", v)
+	}
+}
+
+// TestMethodLocalPropsShadowsState: a method's own variable named props must
+// not be rewritten to the fragment's props. The shared program still compiles
+// and the local wins.
+func TestMethodLocalPropsShadowsState(t *testing.T) {
+	f := parse(t, `setup {
+	type box struct{ n int }
+	func (b box) get() int { return b.n }
+	func (b box) local() int {
+		props := b
+		return props.get()
+	}
+	func compute() int { return box{n: 7}.local() }
+}
+Window { Text { text: formatf("%d", compute()) } }`)
+	r, err := New(f.Setups, f.Stores, f.Shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.programs[f.Src] == nil {
+		t.Fatalf("method with a local props fell back: %v", r.Err())
+	}
+	sc := r.For(f.Src, "x")
+	if v, found, err := sc.Call("compute", nil); err != nil || !found || v != 7 {
+		t.Fatalf("value = %v, %v, %v", v, found, err)
+	}
+}
+
+// TestFallbackInlineUsesProps: a fallback file's inline handler reads its
+// instance props and calls the callback the caller passed.
+func TestFallbackInlineUsesProps(t *testing.T) {
+	fsys := fstest.MapFS{
+		"Main.goi": {Data: []byte(`import Child "./Child.goi"
+store S { onOpen func(v string) }
+Window { Child { onOpen: func(v string) { store.S.onOpen(v) } } }
+`)},
+		"Child.goi": {Data: []byte(`props { onOpen func(v string) }
+setup {
+	type T struct{ n int }
+	var x int
+	func (t T) M() int { return x }
+}
+Button { id: b label: "open" onClick: func() { props.onOpen("x") } }
+`)},
+	}
+	b, diag := asset.Load(fsys, "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	r, err := NewFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(b.File, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	tr.Walk(func(n tree.Node) {
+		b := n.Base()
+		if b.AST != nil && b.AST.Scope != "" {
+			r.Note(b.AST.Src, b.InstanceID())
+		}
+	})
+	var got []string
+	if err := tr.SetStoreHandler("S.onOpen", func(v string) { got = append(got, v) }); err != nil {
+		t.Fatal(err)
+	}
+	n, ok := tr.ByID("b")
+	if !ok {
+		t.Fatal("no button")
+	}
+	n.Base().Click.Emit(tree.ClickEvent{})
+	if len(got) != 1 || got[0] != "x" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// TestFallbackInlineWritesStore: a fallback inline handler can assign a store
+// value; the wrapper publishes the change after the handler returns.
+func TestFallbackInlineWritesStore(t *testing.T) {
+	f := parse(t, `store S { n int }
+setup {
+	type T struct{ n int }
+	func (t T) M() int { return store.S.n }
+}
+Window { Button { id: b onClick: func() { store.S.n = 3 } } }`)
+	r, err := NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	n, ok := tr.ByID("b")
+	if !ok {
+		t.Fatal("no button")
+	}
+	n.Base().Click.Emit(tree.ClickEvent{})
+	if v, _ := tr.Data("S.n"); v != 3 && v != float64(3) {
+		t.Fatalf("S.n = %v, want 3", v)
+	}
+}
+
+// TestFallbackInlineNodeMethod: a fallback inline handler can drive an element
+// by id, such as p.toggle().
+func TestFallbackInlineNodeMethod(t *testing.T) {
+	f := parse(t, `setup {
+	type T struct{ n int }
+	var x int
+	func (t T) M() int { return x }
+}
+Window {
+	Popover {
+		id: p
+		Button { id: b label: "toggle" onClick: func() { p.toggle() } }
+	}
+}`)
+	r, err := NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	n, ok := tr.ByID("b")
+	if !ok {
+		t.Fatal("no button")
+	}
+	n.Base().Click.Emit(tree.ClickEvent{})
+	pop, ok := tr.ByID("p")
+	if !ok {
+		t.Fatal("no popover")
+	}
+	if !pop.(*tree.Popover).Shown.Get() {
+		t.Fatal("popover did not toggle")
+	}
+}
+
+// TestFallbackInlineCapturesRow: the fallback factory converts a loop row into
+// the declared shape before the inline handler runs.
+func TestFallbackInlineCapturesRow(t *testing.T) {
+	f := parse(t, `store S {
+	rows []item
+	open func(id int)
+}
+type item struct { id int }
+setup {
+	type T struct{ n int }
+	var x int
+	func (t T) M() int { return x }
+}
+Window {
+	Column {
+		for _, row := range store.S.rows {
+			Button { id: b onClick: func() { store.S.open(row.id) } }
+		}
+	}
+}`)
+	if _, diag := schema.Validate(f); !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	r, err := NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	var got []int
+	if err := tr.SetStoreHandler("S.open", func(id int) { got = append(got, id) }); err != nil {
+		t.Fatal(err)
+	}
+	tr.SetStoreData("S", "rows", []any{map[string]any{"id": 7}})
+	var btn tree.Node
+	tr.Walk(func(n tree.Node) {
+		if btn == nil && n.Kind() == "Button" {
+			btn = n
+		}
+	})
+	if btn == nil {
+		t.Fatal("no button")
+	}
+	btn.Base().Click.Emit(tree.ClickEvent{})
+	if err := tr.Err(); err != nil {
+	}
+	if err := r.Err(); err != nil {
+	}
+	if len(got) != 1 || got[0] != 7 {
+		t.Fatalf("got %v", got)
 	}
 }

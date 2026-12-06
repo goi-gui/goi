@@ -96,6 +96,8 @@ type template struct {
 	values     map[string]bool
 	funcs      map[string]bool
 	funcValues map[string]bool
+	inlines    []*syntax.FuncLit
+	ids        []string
 }
 
 // storesVisible lists the stores a setup block may read: every global store
@@ -117,17 +119,21 @@ type Scope struct {
 	i *interp.Interpreter
 	// names are the declarations the body wrote, so an enum literal in a
 	// property does not pay an interpreter lookup on every frame.
-	names      map[string]bool
-	dataNames  map[string]bool
-	stateful   map[string]bool
-	funcValues map[string]bool
-	values     map[string]reflect.Value
-	funcs      map[string]reflect.Value
+	names       map[string]bool
+	dataNames   map[string]bool
+	stateful    map[string]bool
+	funcValues  map[string]bool
+	values      map[string]reflect.Value
+	funcs       map[string]reflect.Value
+	inline      reflect.Value
+	inlineIndex map[string]int
 
 	// The bridge callbacks are attached after the tree exists.
 	data    func(string) (any, bool)
 	version func() uint64
 	call    func(string, []any) (any, error)
+	node    func(string, string, []any)
+	window  func(string, []any)
 	// synced is the last DataVersion copied into the interpreted bridge.
 	synced   uint64
 	hasStore bool
@@ -210,13 +216,10 @@ func newRegistry(setups []syntax.Setup, stores []syntax.DataStore, shapes []synt
 			r.programs[st.Src] = p
 			continue
 		}
-		if len(inlines[st.Src]) > 0 {
-			return nil, fmt.Errorf("%s: inline event handlers need the shared setup program; this file's setup falls back to the per-instance interpreter (a state-reading method, a non-primitive parameter, or a function-valued variable)", st.Src)
-		}
 		values, _ := valueNames(st.Code)
 		funcs, _ := functionNames(st.Code)
 		funcValues, _ := functionValues(st.Code)
-		r.templates[st.Src] = &template{setup: st, stores: stores, shapes: shapes, values: values, funcs: funcs, funcValues: funcValues}
+		r.templates[st.Src] = &template{setup: st, stores: stores, shapes: shapes, values: values, funcs: funcs, funcValues: funcValues, inlines: inlines[st.Src], ids: ids[st.Src]}
 	}
 	return r, nil
 }
@@ -271,9 +274,10 @@ func (r *Registry) CompileAll() error {
 	return r.err
 }
 
-func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape) (*Scope, error) {
+func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape, inlines []*syntax.FuncLit, ids []string) (*Scope, error) {
 	vis := storesVisible(stores, st.Src)
 	body, imports := gosetup.PrepareImports(st.Code)
+	imports = inlineImports(inlines, imports)
 	i := interp.New(interp.Options{})
 	if err := useImports(i, imports, map[string]bool{}); err != nil {
 		return nil, evalError(st, err)
@@ -291,12 +295,34 @@ func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataSh
 			"Field":       reflect.ValueOf(rowField),
 			"IsHandler":   reflect.ValueOf(isHandler),
 			"CallHandler": reflect.ValueOf(callPropHandler),
+			"NodeCall": reflect.ValueOf(func(id, method string, args []any) {
+				if s.node != nil {
+					s.node(id, method, args)
+				}
+			}),
+			"WindowCall": reflect.ValueOf(func(method string, args []any) {
+				if s.window != nil {
+					s.window(method, args)
+				}
+			}),
 		},
 	})
 	// The generated bridge and shape types come first: Yaegi rejects a setup
 	// function that names a shape declared after it, even though Go allows it.
 	src := gosetup.ImportBlock(imports) + gosetup.StorePrelude(vis, st.Props) + "\n//line _.go:1\n" +
 		gosetup.StoreDecls(vis, shapes, st.Props) + "\n//line " + st.Src + ":" + strconv.Itoa(st.Line) + "\n" + body
+	if len(inlines) > 0 && !strings.Contains(src, "\"goisetup\"") {
+		// The inline factory calls the generated NodeCall and conversion helpers.
+		src = "import goisetup \"goisetup\"\n" + src
+	}
+	if len(inlines) > 0 {
+		inlineSrc, index, err := inlineSource(st, body, stores, shapes, inlines, ids)
+		if err != nil {
+			return nil, evalError(st, err)
+		}
+		src += "\n" + inlineSrc
+		s.inlineIndex = index
+	}
 	if _, err := i.Eval(src); err != nil {
 		return nil, evalError(st, err)
 	}
@@ -307,6 +333,11 @@ func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataSh
 	}
 	if v, err := i.Eval("goiFlush"); err == nil && v.IsValid() && v.Kind() == reflect.Func {
 		s.flush = v
+	}
+	if len(inlines) > 0 {
+		if v, err := i.Eval("goiInline"); err == nil && v.IsValid() && v.Kind() == reflect.Func {
+			s.inline = v
+		}
 	}
 	s.names, _ = declaredNames(body)
 	s.dataNames, _ = valueNames(body)
@@ -351,6 +382,10 @@ func (r *Registry) bind(sc *Scope) {
 	sc.version = r.version
 	sc.call = r.call
 	sc.set = r.set
+	if r.m != nil {
+		sc.node = r.m.node
+		sc.window = r.m.window
+	}
 	sc.synced = ^uint64(0)
 	_ = sc.syncStore()
 }
@@ -625,7 +660,13 @@ func (r *Registry) Release(src, scope string) {
 		}
 	}
 	delete(r.visible, sc)
-	delete(r.mounted, sc)
+	if r.mounted[sc] {
+		delete(r.mounted, sc)
+		r.hook(sc, "onUnmount")
+	}
+	// A lazy scope materializes for the unmount hook and puts itself back in
+	// scopes; it still leaves now.
+	delete(r.scopes, key)
 	delete(r.queued, sc)
 	for i, o := range r.order {
 		if o == sc {
@@ -643,7 +684,7 @@ func (r *Registry) baseFor(src string) *Scope {
 	if t == nil {
 		return nil
 	}
-	sc, err := newScope(t.setup, t.stores, t.shapes)
+	sc, err := newScope(t.setup, t.stores, t.shapes, t.inlines, t.ids)
 	if err != nil {
 		r.fail(err)
 		return nil
@@ -741,7 +782,7 @@ func (l *lazyScope) materialize() (*Scope, error) {
 	if t == nil {
 		return nil, fmt.Errorf("%s: setup instance is no longer available", l.src)
 	}
-	sc, err := newScope(t.setup, t.stores, t.shapes)
+	sc, err := newScope(t.setup, t.stores, t.shapes, t.inlines, t.ids)
 	if err != nil {
 		return nil, err
 	}
@@ -887,12 +928,6 @@ func (s *Scope) sharedFunc(name string) bool {
 
 // HasFunc reports whether name is a setup function, without evaluating its
 // arguments.
-// Inline compiles an inline function. The fallback interpreter path does not
-// generate a closure factory, so it can only report the limit.
-func (s *Scope) Inline(*syntax.FuncLit, []any, map[string]any) (any, error) {
-	return nil, fmt.Errorf("setup inline functions are not supported in this file")
-}
-
 func (s *Scope) HasFunc(name string) bool {
 	if isLifecycle(name) {
 		return false
@@ -963,6 +998,7 @@ func statefulFuncs(code string) (map[string]bool, error) {
 	}
 	vars := map[string]bool{}
 	funcs := map[string]bool{}
+	methods := map[string]bool{}
 	for _, d := range f.Decls {
 		switch d := d.(type) {
 		case *ast.GenDecl:
@@ -979,6 +1015,8 @@ func statefulFuncs(code string) (map[string]bool, error) {
 		case *ast.FuncDecl:
 			if d.Recv == nil {
 				funcs[d.Name.Name] = true
+			} else {
+				methods[d.Name.Name] = true
 			}
 		}
 	}
@@ -986,19 +1024,29 @@ func statefulFuncs(code string) (map[string]bool, error) {
 	calls := map[string][]string{}
 	for _, d := range f.Decls {
 		fn, ok := d.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil || fn.Body == nil {
+		if !ok || fn.Body == nil {
 			continue
 		}
+		sels := map[*ast.Ident]bool{}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				sels[sel.Sel] = true
+			}
+			return true
+		})
 		direct := false
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.Ident:
-				if vars[x.Name] {
+				if !sels[x] && vars[x.Name] {
 					direct = true
 				}
 			case *ast.CallExpr:
-				if id, ok := x.Fun.(*ast.Ident); ok {
-					calls[fn.Name.Name] = append(calls[fn.Name.Name], id.Name)
+				switch fun := x.Fun.(type) {
+				case *ast.Ident:
+					calls[fn.Name.Name] = append(calls[fn.Name.Name], fun.Name)
+				case *ast.SelectorExpr:
+					calls[fn.Name.Name] = append(calls[fn.Name.Name], fun.Sel.Name)
 				}
 			}
 			return true
@@ -1007,16 +1055,19 @@ func statefulFuncs(code string) (map[string]bool, error) {
 			stateful[fn.Name.Name] = true
 		}
 	}
+	// A function that calls a stateful function or method reads state through
+	// it, so the call graph propagates from callee to caller.
 	for changed := true; changed; {
 		changed = false
 		for name, called := range calls {
-			if !stateful[name] {
+			if stateful[name] {
 				continue
 			}
 			for _, c := range called {
-				if funcs[c] && !stateful[c] {
-					stateful[c] = true
+				if (funcs[c] || methods[c]) && stateful[c] {
+					stateful[name] = true
 					changed = true
+					break
 				}
 			}
 		}

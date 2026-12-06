@@ -107,6 +107,70 @@ func (a *Analysis) Diagnostics() []Diagnostic {
 	return a.diags
 }
 
+// CapturedNames reports which candidate names the body reads without
+// declaring them itself. It puts the body in an inner block under one `var name
+// any` per candidate, so go/types resolves local shadowing, parameters and
+// selector fields instead of matching names. Type errors from the `any`
+// placeholders are ignored; the uses are what matters.
+func CapturedNames(body string, candidates []string) (map[string]bool, bool) {
+	var decls strings.Builder
+	for _, name := range candidates {
+		if name == "" || name == "_" {
+			continue
+		}
+		fmt.Fprintf(&decls, "var %s any\n", name)
+	}
+	wrapper := "func _() {\n" + decls.String() + "{\n" + body + "\n}\n}"
+	code, imports := PrepareImports(wrapper)
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "captures.go", "package p\n"+ImportBlock(imports)+code, parser.SkipObjectResolution)
+	if err != nil || f == nil {
+		return nil, false
+	}
+	info := &types.Info{
+		Defs:  map[*ast.Ident]types.Object{},
+		Uses:  map[*ast.Ident]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{},
+	}
+	conf := types.Config{Importer: importer.Default(), Error: func(error) {}}
+	_, _ = conf.Check("p", fset, []*ast.File{f}, info)
+	declared := map[types.Object]string{}
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		for _, stmt := range fn.Body.List {
+			ds, ok := stmt.(*ast.DeclStmt)
+			if !ok {
+				continue
+			}
+			gen, ok := ds.Decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for _, id := range vs.Names {
+					if obj := info.Defs[id]; obj != nil {
+						declared[obj] = id.Name
+					}
+				}
+			}
+		}
+	}
+	out := map[string]bool{}
+	for _, obj := range info.Uses {
+		if name, ok := declared[obj]; ok {
+			out[name] = true
+		}
+	}
+	return out, true
+}
+
 // Symbols lists the declarations visible to the rest of the design.
 func (a *Analysis) Symbols() []Symbol {
 	if a == nil || a.pkg == nil {

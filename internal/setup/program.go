@@ -532,7 +532,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 			stateStore = true
 		}
 		if up || us {
-			rewriteStateRefs(m.Body, up, us)
+			rewriteStateRefs(m.Body, up, us, methodLocals(m))
 		}
 	}
 
@@ -650,6 +650,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		fmt.Fprintf(&b, "%s.Enter(%s)\n", storePkg, strings.Join(args, ", "))
 	}
 	b.WriteString("syncProps()\n")
+	b.WriteString("syncStore()\n")
 	if len(inlines) > 0 {
 		for _, id := range ids {
 			if !takenSet[id] && !generatedLocal(id) && isGoName(id) {
@@ -773,11 +774,14 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	return string(out), nil
 }
 
-// methodUsesState reports whether a setup method reads props or store.
+// methodUsesState reports whether a setup method reads props or store. A local
+// variable with one of those names shadows the generated state, so it is not a
+// read of the instance.
 func methodUsesState(m *ast.FuncDecl) (props, store bool) {
 	if m == nil || m.Body == nil {
 		return false, false
 	}
+	locals := methodLocals(m)
 	sels := map[*ast.Ident]bool{}
 	ast.Inspect(m.Body, func(n ast.Node) bool {
 		if s, ok := n.(*ast.SelectorExpr); ok {
@@ -787,7 +791,7 @@ func methodUsesState(m *ast.FuncDecl) (props, store bool) {
 	})
 	ast.Inspect(m.Body, func(n ast.Node) bool {
 		id, ok := n.(*ast.Ident)
-		if !ok || sels[id] {
+		if !ok || sels[id] || locals[id.Name] {
 			return true
 		}
 		switch id.Name {
@@ -801,17 +805,73 @@ func methodUsesState(m *ast.FuncDecl) (props, store bool) {
 	return props, store
 }
 
+// methodLocals lists the names a method body declares, including parameters,
+// results, receiver, short declarations and range variables. A name in this set
+// shadows the package-level props or store inside the method.
+func methodLocals(m *ast.FuncDecl) map[string]bool {
+	out := map[string]bool{}
+	addField := func(f *ast.FieldList) {
+		if f == nil {
+			return
+		}
+		for _, field := range f.List {
+			for _, n := range field.Names {
+				out[n.Name] = true
+			}
+		}
+	}
+	addField(m.Recv)
+	addField(m.Type.Params)
+	addField(m.Type.Results)
+	ast.Inspect(m.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			addField(x.Type.Params)
+			addField(x.Type.Results)
+		case *ast.AssignStmt:
+			if x.Tok == token.DEFINE {
+				for _, lhs := range x.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok {
+						out[id.Name] = true
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			for _, name := range x.Names {
+				out[name.Name] = true
+			}
+		case *ast.RangeStmt:
+			if id, ok := x.Key.(*ast.Ident); ok {
+				out[id.Name] = true
+			}
+			if id, ok := x.Value.(*ast.Ident); ok {
+				out[id.Name] = true
+			}
+		case *ast.TypeSwitchStmt:
+			if as, ok := x.Assign.(*ast.AssignStmt); ok {
+				for _, lhs := range as.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok {
+						out[id.Name] = true
+					}
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
 // rewriteStateRefs turns `props.x` and `store.Auth.x` in a method body into the
 // running instance's value. Setup methods live at package level, where the
 // factory's locals are not visible.
-func rewriteStateRefs(n ast.Node, props, store bool) {
+func rewriteStateRefs(n ast.Node, props, store bool, locals map[string]bool) {
 	ast.Inspect(n, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
 		id, ok := sel.X.(*ast.Ident)
-		if !ok {
+		if !ok || locals[id.Name] {
 			return true
 		}
 		var fn string

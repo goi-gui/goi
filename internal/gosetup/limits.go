@@ -19,6 +19,7 @@ var setupReserved = map[string]bool{
 	"goiArgs": true, "goiArg": true, "goiRest": true, "goiMount": true,
 	"goiUnmount": true, "goiFlush": true, "goiSetProps": true, "goiStore": true, "goiSync": true,
 	"goiVarargs": true, "goiVar": true, "goiResult": true,
+	"goiInline": true, "goiIndex": true, "goiCap": true, "goiPropsArg": true,
 }
 
 // CheckSetup reports declarations the design cannot express: a lifecycle hook

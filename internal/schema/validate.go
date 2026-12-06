@@ -3022,10 +3022,24 @@ func (v *validator) checkFuncBody(e *syntax.Element, pname string, lit *syntax.F
 		}
 		return true
 	})
+	// A name-based walk over-captures locals and composite-literal keys and
+	// under-captures a shadowed name. Let go/types resolve the body against the
+	// loop variables when it can; fall back to names if the wrapper does not
+	// type-check.
+	candidates := make([]string, 0, len(captures))
+	for name := range captures {
+		if v.lookupLoopName(name) {
+			candidates = append(candidates, name)
+		}
+	}
+	free, resolved := gosetup.CapturedNames(lit.Body, candidates)
 	seen := map[string]bool{}
 	var list []syntax.Field
 	for _, name := range identOrder(f) {
 		if !captures[name] || params[name] || seen[name] || !v.lookupLoopName(name) {
+			continue
+		}
+		if resolved && !free[name] {
 			continue
 		}
 		seen[name] = true
@@ -3038,6 +3052,9 @@ func (v *validator) checkFuncBody(e *syntax.Element, pname string, lit *syntax.F
 			}
 		}
 		list = append(list, syntax.Field{Name: name, Type: *t, At: lit.BodyAt, Raw: rawCaptureType(t, v.file)})
+	}
+	if strings.Contains(lit.Body, "save") {
+		fmt.Printf("DBG body=%q caps=%+v\n", lit.Body, list)
 	}
 	key := syntax.FuncLitKey(lit)
 	if cached, ok := v.funcCaptures[key]; ok && len(cached) > 0 {
