@@ -519,3 +519,15 @@ Window { Button { label: "x" onClick: func() { missing() } } }`)},
 		t.Fatalf("err = %v, want the inline body error", err)
 	}
 }
+
+// TestLoadBundleChecksInlineBodyWithoutSetup: a file with no setup block still
+// gets a synthetic setup at runtime, so its inline body is type-checked too.
+func TestLoadBundleChecksInlineBodyWithoutSetup(t *testing.T) {
+	fsys := fstest.MapFS{
+		"Main.goi": {Data: []byte(`Window { Button { label: "x" onClick: func() { missing() } } }`)},
+	}
+	_, err := loadBundle(fsys, "Main.goi")
+	if err == nil || !strings.Contains(err.Error(), "undefined: missing") {
+		t.Fatalf("err = %v, want the inline body error", err)
+	}
+}

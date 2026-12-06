@@ -2095,7 +2095,9 @@ func InlineDiagnostics(f *syntax.File) syntax.Diagnostics {
 			}
 		}
 		if st == nil {
-			continue
+			// A file with inline handlers but no setup block still gets a
+			// synthetic setup at runtime; type-check the body the same way.
+			st = &syntax.Setup{Src: lit.Src, Props: lit.Props}
 		}
 		var params []string
 		used := map[string]bool{}

@@ -911,3 +911,18 @@ Window {}`)
 		t.Fatalf("f after setB = %v, %v, %v, want b", v, found, err)
 	}
 }
+
+// TestFallbackSetupRejectsInlineHandlers: the fallback interpreter has no
+// generated inline factory, so a file that falls back cannot run inline
+// handlers. The load reports that instead of leaving a dead button.
+func TestFallbackSetupRejectsInlineHandlers(t *testing.T) {
+	f := parse(t, `setup {
+	type T struct{ n int }
+	var count int
+	func (t T) M() int { return count }
+}
+Window { Button { onClick: func() { } } }`)
+	if _, err := NewFile(f); err == nil {
+		t.Fatal("a fallback setup with an inline handler loaded")
+	}
+}

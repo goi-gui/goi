@@ -210,6 +210,9 @@ func newRegistry(setups []syntax.Setup, stores []syntax.DataStore, shapes []synt
 			r.programs[st.Src] = p
 			continue
 		}
+		if len(inlines[st.Src]) > 0 {
+			return nil, fmt.Errorf("%s: inline event handlers need the shared setup program; this file's setup falls back to the per-instance interpreter (a state-reading method, a non-primitive parameter, or a function-valued variable)", st.Src)
+		}
 		values, _ := valueNames(st.Code)
 		funcs, _ := functionNames(st.Code)
 		funcValues, _ := functionValues(st.Code)
