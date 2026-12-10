@@ -37,6 +37,9 @@ func (i *interactor) startRipple(n tree.Node, x, y float64) {
 // sleep instead of drawing at the display rate while a field is focused.
 func (i *interactor) tick(dt float64) (bool, time.Duration) {
 	scrolling := i.autoScroll(dt)
+	if i.dragAutoScroll(dt) {
+		scrolling = true
+	}
 	if i.tickFling(dt) {
 		scrolling = true
 	}

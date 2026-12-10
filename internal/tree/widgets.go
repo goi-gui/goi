@@ -299,6 +299,14 @@ func (*TitleBar) DragRegion() bool { return true }
 type Flex struct {
 	Container
 	Direction Prop[string]
+	// Accepts admits internal drags, operating-system files, or both.
+	Accepts Prop[string]
+	// Move reports a live reorder of the direct Draggable children.
+	Move Event[ReorderEvent]
+	// Drop reports an internal drag from outside this list.
+	Drop Event[DragEvent]
+	// DropFile reports one operating-system file dropped on the list.
+	DropFile Event[DropFileEvent]
 }
 
 // Kind implements Node.
@@ -306,8 +314,19 @@ func (*Flex) Kind() string { return "Flex" }
 
 func (c *Flex) namedProps() []NamedProp {
 	return append(c.Container.namedProps(),
-		EnumProp(&c.NodeBase, "direction", DirtyLayout, &c.Direction, DirectionValues))
+		EnumProp(&c.NodeBase, "direction", DirtyLayout, &c.Direction, DirectionValues),
+		EnumProp(&c.NodeBase, "accepts", DirtyPaint, &c.Accepts, AcceptsValues))
 }
+
+// OnMove subscribes to live reorder steps. The app moves its slice and calls
+// Store.SetData; a keyed loop animates the move with flip.
+func (f *Flex) OnMove(fn func(ReorderEvent)) (off func()) { return f.Move.On(fn) }
+
+// OnDrop subscribes to an internal drag released on this list.
+func (f *Flex) OnDrop(fn func(DragEvent)) (off func()) { return f.Drop.On(fn) }
+
+// OnDropFile subscribes to files dropped from the operating system.
+func (f *Flex) OnDropFile(fn func(DropFileEvent)) (off func()) { return f.DropFile.On(fn) }
 
 // DirectionValues lists the axes a Flex runs along.
 var DirectionValues = []string{"row", "column"}
@@ -323,6 +342,9 @@ func (*Stack) Kind() string { return "Stack" }
 // tap, a long press and a pan beside the click every element already has.
 type GestureDetector struct {
 	Container
+	// DragHandle marks this detector as the place a surrounding Draggable may
+	// be grabbed. Without one the whole Draggable is the grab area.
+	DragHandle Prop[bool]
 	DoubleTap  Event[ClickEvent]
 	LongPress  Event[ClickEvent]
 	PanStart   Event[PanEvent]
@@ -335,6 +357,11 @@ type GestureDetector struct {
 
 // Kind implements Node.
 func (*GestureDetector) Kind() string { return "GestureDetector" }
+
+func (g *GestureDetector) namedProps() []NamedProp {
+	return append(g.Container.namedProps(),
+		BoolProp(&g.NodeBase, "dragHandle", DirtyPaint, &g.DragHandle))
+}
 
 // OnDoubleTap, OnLongPress and OnPanStep are the Go side of the gestures; each
 // returns an unsubscribe function.

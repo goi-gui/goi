@@ -277,6 +277,15 @@ var eventDefs = []EventDef{
 	{Name: "onPanStart"},
 	{Name: "onPanUpdate"},
 	{Name: "onPanEnd"},
+	// Drag and drop. A drop names the payload and the target slot, a reorder
+	// step the two indexes, and a file drop the path and the slot.
+	{Name: "onDragStart"},
+	{Name: "onDragEnd"},
+	{Name: "onDragEnter"},
+	{Name: "onDragLeave"},
+	{Name: "onMove", Payload: []syntax.Field{intParam("from"), intParam("to")}},
+	{Name: "onDrop", Payload: []syntax.Field{stringParam("data"), intParam("index")}},
+	{Name: "onDropFile", Payload: []syntax.Field{stringParam("path"), intParam("index")}},
 }
 
 func boolParam(name string) syntax.Field {
@@ -475,6 +484,7 @@ var elements = func() []Element {
 			// The axis is a property, so an expression or a Go call can flip it:
 			// row is a Row, column a Column.
 			Prop{Name: "direction", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"row", "column"}, Default: "row"},
+			Prop{Name: "accepts", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"any", "files", "all"}, Default: "any"},
 			Prop{Name: "spacing", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
 			Prop{Name: "gap", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
 			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
@@ -500,7 +510,18 @@ var elements = func() []Element {
 			Prop{Name: "tag", Type: TypeString, Dirty: DirtyPaint, Default: ""},
 			Prop{Name: "duration", Type: TypeDuration, Dirty: DirtyPaint, Default: 300 * time.Millisecond},
 		)},
-		{Name: "GestureDetector", Children: true, Attrs: withCommon()},
+		{Name: "GestureDetector", Children: true, Attrs: withCommon(
+			// dragHandle marks the detector a surrounding Draggable may be
+			// grabbed from; without one the whole Draggable is the grab area.
+			Prop{Name: "dragHandle", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+		)},
+		{Name: "Draggable", Children: true, Attrs: withCommon(
+			Prop{Name: "data", Type: TypeString, Dirty: DirtyPaint, Default: ""},
+			Prop{Name: "disabled", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+		)},
+		{Name: "DropTarget", Children: true, Attrs: withCommon(
+			Prop{Name: "accepts", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"any", "files", "all"}, Default: "any"},
+		)},
 		{Name: "Positioned", Children: true, Attrs: withCommon(
 			Prop{Name: "left", Type: TypeNumber, Dirty: DirtyLayout, Default: -1.0}, // -1 = auto
 			Prop{Name: "top", Type: TypeNumber, Dirty: DirtyLayout, Default: -1.0},
@@ -757,11 +778,21 @@ var elements = func() []Element {
 			out[i].Events = append(out[i].Events, "onPlay", "onPause", "onEnd")
 			continue
 		}
-		if out[i].Name == "GestureDetector" {
+		switch out[i].Name {
+		case "GestureDetector":
 			out[i].Events = append(out[i].Events,
 				"onDoubleTap", "onLongPress", "onMouseEnter", "onMouseMove", "onMouseLeave",
 				"onPanStart", "onPanUpdate", "onPanEnd")
 			continue
+		case "Draggable":
+			out[i].Events = append(out[i].Events, "onDragStart", "onDragEnd")
+			continue
+		case "DropTarget":
+			out[i].Events = append(out[i].Events,
+				"onDragEnter", "onDragLeave", "onDrop", "onDropFile")
+			continue
+		case "Flex":
+			out[i].Events = append(out[i].Events, "onMove", "onDrop", "onDropFile")
 		}
 		if out[i].Name == "TimePicker" || out[i].Name == "ColorPicker" {
 			out[i].Events = append(out[i].Events, "onCancel", "onOK")

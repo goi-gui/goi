@@ -3507,3 +3507,20 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   5000-row frame went from 8-9ms to 18µs, and a 100,000-row frame costs the
   same 18µs because only the window is built; a scroll frame that crosses a
   window costs about 0.6ms at 100,000 rows.
+- **Drag and drop is one tree-owned session, with a paint-copy ghost.** A press
+  inside a `Draggable` waits for the usual 8dp slop, then starts one
+  `tree.Drag` state shared by input, hit-testing and paint. A `GestureDetector`
+  with `dragHandle` limits where a grab may start; without one the whole
+  wrapper is the handle. The ghost is not a second widget tree: paint copies the
+  source's ops, translates them to the pointer, replaces their clip with the
+  window, and appends them after the page while the source stays in place at
+  35% opacity. This avoids a `$feedback` slot and keeps the design's source
+  content as the thing the reader sees. `Flex` owns list semantics because it
+  already has an axis and scrolls by default; its direct `Draggable` children
+  are the only items the reorder index counts, so headers and other siblings do
+  not shift the data indexes. A drop onto the source list uses `onMove`; a drop
+  onto another list or a `DropTarget` uses `onDrop`, so one release never moves
+  the same item twice. Auto-scroll lives in the existing interaction tick and
+  scrolls the nearest scrollable ancestor of the pointer. Desktop file drops use
+  SDL's paths; the web build would need `File` bytes and is deliberately not
+  part of this first cut.

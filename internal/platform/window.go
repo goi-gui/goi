@@ -282,6 +282,27 @@ func (p *Window) dispatch(ev rawEvent) {
 		if p.input != nil {
 			p.input.Preedit(ev.text, ev.caret)
 		}
+	case evDropBegin:
+		if p.input != nil {
+			p.input.DropBegin()
+		}
+	case evDropPosition:
+		if p.input != nil {
+			p.input.DropPosition(ev.x, ev.y)
+		}
+	case evDropFile:
+		if p.input != nil {
+			p.input.DropFile(ev.text)
+			p.input.DropPosition(ev.x, ev.y)
+		}
+	case evDropText:
+		if p.input != nil {
+			p.input.DropText(ev.text)
+		}
+	case evDropComplete:
+		if p.input != nil {
+			p.input.DropComplete()
+		}
 	}
 }
 

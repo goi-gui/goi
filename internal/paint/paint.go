@@ -239,6 +239,10 @@ type List struct {
 	// everything else, with the window as their clip, so a parent surface or a
 	// later sibling cannot cut or cover the label.
 	tooltips []tooltipPaint
+	// drag is the drag state this pass paints, and dragOps is the ghost copy of
+	// its source, collected during the walk and painted above the page.
+	drag    *tree.DragState
+	dragOps []Op
 }
 
 // Reset empties the list but keeps its capacity.
@@ -246,6 +250,7 @@ func (l *List) Reset() {
 	l.Ops = l.Ops[:0]
 	l.heroOps = l.heroOps[:0]
 	l.tooltips = l.tooltips[:0]
+	l.dragOps = l.dragOps[:0]
 	l.Animating = false
 }
 
@@ -273,6 +278,10 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 	l.window = tree.Rect{W: w, H: h}
 	l.scrollClip = clip
 	l.shadowClip = clip
+	l.drag = nil
+	if tr != nil {
+		l.drag = tr.Drag()
+	}
 	l.walk(tr.Root.Base(), 0, 0, clip, clip)
 	// A fullscreen video covers the window, so it is painted last rather than
 	// where its own box sits; the walk skipped it in place.
@@ -290,6 +299,10 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 	if len(l.heroOps) > 0 {
 		l.Ops = append(l.Ops, l.heroOps...)
 		l.heroOps = l.heroOps[:0]
+	}
+	if len(l.dragOps) > 0 {
+		l.Ops = append(l.Ops, l.dragOps...)
+		l.dragOps = l.dragOps[:0]
 	}
 	l.paintTooltips()
 }
@@ -433,10 +446,12 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 		l.paintComponentBorder(b, r, clip, from)
 	}
 	l.paintOverlay(b, r, clip)
+	l.paintDragTarget(b, r, clip)
 	l.roundClip(b, r, fromClip)
 	l.applyRotate(from, b, r)
 	l.applyScale(from, b, r)
 	l.applyTranslate(from, b)
+	l.dragFinish(b, r, from)
 	l.applyOpacity(from, b.Opacity()*b.EffectOpacity())
 	l.applyDisabled(from, b)
 	l.family = outerFamily
@@ -587,10 +602,12 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 		l.paintComponentBorder(b, r, clip, from)
 	}
 	l.paintOverlay(b, r, clip)
+	l.paintDragTarget(b, r, clip)
 	l.roundClip(b, r, fromClip)
 	l.applyRotate(from, b, r)
 	l.applyScale(from, b, r)
 	l.applyTranslate(from, b)
+	l.dragFinish(b, r, from)
 	l.applyOpacity(from, b.Opacity()*b.EffectOpacity())
 	l.applyDisabled(from, b)
 	l.heroFinish(b, r, from)

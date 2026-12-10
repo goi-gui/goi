@@ -44,6 +44,13 @@ type Input interface {
 	// LocaleChanged reports that the desktop's language setting changed, so a
 	// design reading `app.systemLanguage` can pick it up.
 	LocaleChanged()
+	// DropBegin starts an operating-system drag over the window. DropFile is
+	// one path, DropPosition the pointer, and DropComplete releases the set.
+	DropBegin()
+	DropPosition(x, y float64)
+	DropFile(path string)
+	DropText(text string)
+	DropComplete()
 	Close()
 }
 

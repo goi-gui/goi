@@ -42,6 +42,9 @@ type Tree struct {
 	// puts them in their new slot; flipActive lists the slides still running.
 	flipPending []*NodeBase
 	flipActive  []*NodeBase
+	// drag is the one drag in progress, shared by input, paint and the drop
+	// target hit-test.
+	drag DragState
 	// scrollEpoch advances once per paint pass, so a scroll container measures
 	// its content extent once instead of once per child.
 	scrollEpoch uint64
@@ -771,7 +774,7 @@ func newNode(name string) Node {
 			Maximized:       newProp(nil, "maximized", DirtyPaint, false),
 			Fullscreen:      newProp(nil, "fullscreen", DirtyPaint, false),
 		}
-	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "TitleBar", "AspectRatio", "GestureDetector", "Hero":
+	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
 		c := Container{
 			NodeBase:   b(),
 			Spacing:    newProp(nil, "spacing", DirtyLayout, 0.0),
@@ -786,7 +789,11 @@ func newNode(name string) Node {
 		case "Row":
 			return &Row{Container: c}
 		case "Flex":
-			return &Flex{Container: c, Direction: newProp(nil, "direction", DirtyLayout, "row")}
+			return &Flex{
+				Container: c,
+				Direction: newProp(nil, "direction", DirtyLayout, "row"),
+				Accepts:   newProp(nil, "accepts", DirtyPaint, "any"),
+			}
 		case "TitleBar":
 			return &TitleBar{Container: c}
 		case "Wrap":
@@ -800,7 +807,21 @@ func newNode(name string) Node {
 		case "AspectRatio":
 			return &AspectRatio{Container: c, Ratio: newProp(nil, "aspectRatio", DirtyLayout, 1.0)}
 		case "GestureDetector":
-			return &GestureDetector{Container: c}
+			return &GestureDetector{
+				Container:  c,
+				DragHandle: newProp(nil, "dragHandle", DirtyPaint, false),
+			}
+		case "Draggable":
+			return &Draggable{
+				Container: c,
+				Data:      newProp(nil, "data", DirtyPaint, ""),
+				Disabled:  newProp(nil, "disabled", DirtyPaint, false),
+			}
+		case "DropTarget":
+			return &DropTarget{
+				Container: c,
+				Accepts:   newProp(nil, "accepts", DirtyPaint, "any"),
+			}
 		case "Hero":
 			return &Hero{
 				Container: c,

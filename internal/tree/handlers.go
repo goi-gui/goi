@@ -483,6 +483,50 @@ func (t *Tree) bindEvent(b *NodeBase, name string, p *syntax.Property) error {
 		case "onMouseLeave":
 			g.MouseLeave.On(func(MouseEvent) { fire(nil) })
 		}
+	case "onDragStart", "onDragEnd":
+		d, ok := b.node.(*Draggable)
+		if !ok {
+			return fmt.Errorf("%s does not have %s", b.node.Kind(), name)
+		}
+		if name == "onDragStart" {
+			d.Start.On(func(DragEvent) { fire(nil) })
+		} else {
+			d.End.On(func(DragEvent) { fire(nil) })
+		}
+	case "onDragEnter", "onDragLeave":
+		d, ok := b.node.(*DropTarget)
+		if !ok {
+			return fmt.Errorf("%s does not have %s", b.node.Kind(), name)
+		}
+		if name == "onDragEnter" {
+			d.Enter.On(func(DragEvent) { fire(nil) })
+		} else {
+			d.Leave.On(func(DragEvent) { fire(nil) })
+		}
+	case "onMove":
+		f, ok := b.node.(*Flex)
+		if !ok {
+			return fmt.Errorf("%s does not have onMove", b.node.Kind())
+		}
+		f.Move.On(func(e ReorderEvent) { fire([]any{e.From, e.To}) })
+	case "onDrop":
+		switch n := b.node.(type) {
+		case *DropTarget:
+			n.Drop.On(func(e DragEvent) { fire([]any{e.Data, e.Index}) })
+		case *Flex:
+			n.Drop.On(func(e DragEvent) { fire([]any{e.Data, e.Index}) })
+		default:
+			return fmt.Errorf("%s does not have onDrop", b.node.Kind())
+		}
+	case "onDropFile":
+		switch n := b.node.(type) {
+		case *DropTarget:
+			n.DropFile.On(func(e DropFileEvent) { fire([]any{e.Path, e.Index}) })
+		case *Flex:
+			n.DropFile.On(func(e DropFileEvent) { fire([]any{e.Path, e.Index}) })
+		default:
+			return fmt.Errorf("%s does not have onDropFile", b.node.Kind())
+		}
 	case "onHover":
 		c := eventComponent(b)
 		if c == nil {

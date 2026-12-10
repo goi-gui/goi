@@ -11,13 +11,14 @@ import (
 // Window wraps a live node tree. Its methods must only be called from the UI
 // goroutine (inside Bind or via App.Post).
 type Window struct {
-	tree    *tree.Tree
-	app     *App
-	title   string
-	width   int
-	height  int
-	binding func(*Window) error
-	keys    tree.Event[tree.KeyEvent]
+	tree      *tree.Tree
+	app       *App
+	title     string
+	width     int
+	height    int
+	binding   func(*Window) error
+	keys      tree.Event[tree.KeyEvent]
+	dropFiles tree.Event[tree.DropFileEvent]
 
 	// customColors holds the names the app defined with SetCustomColor, and
 	// missingColors the names a design used that nobody defined, so the warning
@@ -120,6 +121,13 @@ func (w *Window) noteMissingTheme(name string) bool {
 // OnKey subscribes to key presses in this window, whether or not a text field
 // has focus. A drawer or a dialog uses it to close on Escape.
 func (w *Window) OnKey(fn func(KeyEvent)) (off func()) { return w.keys.On(fn) }
+
+// OnDropFile subscribes to files the operating system drops on the window
+// outside every DropTarget. A drop inside a DropTarget with an onDropFile
+// handler goes there instead.
+func (w *Window) OnDropFile(fn func(DropFileEvent)) (off func()) {
+	return w.dropFiles.On(fn)
+}
 
 // T returns the underlying tree. Internal use and tests.
 func (w *Window) T() *tree.Tree { return w.tree }

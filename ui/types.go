@@ -225,6 +225,11 @@ type (
 	Toolbar          = tree.Toolbar
 	AspectRatio      = tree.AspectRatio
 	GestureDetector  = tree.GestureDetector
+	Draggable        = tree.Draggable
+	DropTarget       = tree.DropTarget
+	DragEvent        = tree.DragEvent
+	DropFileEvent    = tree.DropFileEvent
+	ReorderEvent     = tree.ReorderEvent
 	PanEvent         = tree.PanEvent
 	MouseEvent       = tree.MouseEvent
 )

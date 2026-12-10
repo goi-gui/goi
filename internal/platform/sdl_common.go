@@ -22,6 +22,11 @@ const (
 	evTheme
 	evLocale
 	evPinch
+	evDropBegin
+	evDropPosition
+	evDropFile
+	evDropText
+	evDropComplete
 )
 
 // rawEvent is one translated SDL event.

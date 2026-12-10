@@ -145,6 +145,20 @@ type interactor struct {
 	hoverScroll tree.Node
 	hideTimer   *time.Timer
 
+	// Drag state: the Draggable under the press, where the press landed, and
+	// the last target so enter/leave fire once per crossing. The tree owns the
+	// live state paint reads; these fields are the gesture that drives it.
+	dragCandidate *tree.Draggable
+	dragNode      tree.Node
+	dragStartX    float64
+	dragStartY    float64
+	dragActive    bool
+	dragLast      tree.Node
+	fileDrag      bool
+	filePaths     []string
+	fileX, fileY  float64
+	fileText      string
+
 	// GestureDetector state: the detector under the press, where the press went
 	// down, whether it became a pan or a long press, and the clock that turns a
 	// still press into a long press.
@@ -261,6 +275,13 @@ func (i *interactor) resetPointerState() {
 	i.dragging, i.selecting, i.scrolled = false, false, false
 	i.gestureDown, i.gesturePanned, i.gestureLong = false, false, false
 	i.resizeCol = nil
+	i.dragCandidate, i.dragNode, i.dragLast = nil, nil, nil
+	i.dragActive = false
+	i.fileDrag = false
+	i.filePaths = nil
+	if i.tree != nil {
+		*i.tree.Drag() = tree.DragState{}
+	}
 }
 
 // fireLongPress runs on the UI goroutine once the pointer has rested on the
@@ -721,6 +742,9 @@ func (i *interactor) MouseMove(x, y float64) {
 		return
 	}
 	i.pointerAt(hit)
+	if i.dragMove(x, y) {
+		return
+	}
 	if i.gestureMove(x, y) {
 		return
 	}
@@ -1170,6 +1194,7 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	}
 	if button == 0 {
 		i.armGesture(hit, x, y)
+		i.armDrag(hit, x, y)
 	}
 	// A press inside a table cell selects its row; a control in the cell keeps
 	// its own click.
@@ -1245,6 +1270,13 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 		return
 	}
 	i.event("MouseUp", "x", x, "y", y, "button", button)
+	if i.dragActive {
+		i.finishDrag(true)
+		i.endPress()
+		return
+	}
+	i.dragCandidate = nil
+	i.dragNode = nil
 	if i.resizeCol != nil {
 		i.resizeCol = nil
 		i.cursorX, i.cursorY = x, y
@@ -3002,6 +3034,7 @@ func (i *interactor) MouseLeave() {
 		}
 		i.mouseNodes = i.mouseNodes[:0]
 	}
+	i.cancelDrag()
 	i.markDirty()
 }
 
@@ -3019,6 +3052,10 @@ func (i *interactor) Key(k platform.Key, mods platform.Mods) {
 
 // key handles a key press in framework terms, so tests need no platform types.
 func (i *interactor) key(k tree.Key, mods tree.Mods) {
+	if k == tree.KeyEscape && (i.dragActive || i.dragCandidate != nil) {
+		i.cancelDrag()
+		return
+	}
 	if i.app.win != nil {
 		i.app.win.keys.Emit(tree.KeyEvent{Key: k, Mods: mods})
 	}

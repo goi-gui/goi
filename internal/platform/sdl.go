@@ -164,6 +164,19 @@ func translateSDLEvent(e *sdl.Event) (rawEvent, bool) {
 		return rawEvent{kind: evLocale}, true
 	case sdl.EVENT_PINCH_UPDATE:
 		return rawEvent{kind: evPinch, scale: float64(pinchScale(e))}, true
+	case sdl.EVENT_DROP_BEGIN:
+		return rawEvent{kind: evDropBegin}, true
+	case sdl.EVENT_DROP_POSITION:
+		d := e.DropEvent()
+		return rawEvent{kind: evDropPosition, x: float64(d.X), y: float64(d.Y)}, true
+	case sdl.EVENT_DROP_FILE:
+		d := e.DropEvent()
+		return rawEvent{kind: evDropFile, x: float64(d.X), y: float64(d.Y), text: d.Data}, true
+	case sdl.EVENT_DROP_TEXT:
+		d := e.DropEvent()
+		return rawEvent{kind: evDropText, text: d.Data}, true
+	case sdl.EVENT_DROP_COMPLETE:
+		return rawEvent{kind: evDropComplete}, true
 	}
 	return rawEvent{}, false
 }

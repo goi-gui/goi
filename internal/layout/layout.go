@@ -175,7 +175,7 @@ func (e *Engine) growAutoHeight(b *tree.NodeBase, h float64) {
 		return
 	}
 	switch b.Node().Kind() {
-	case "Column", "Row", "Flex", "Wrap", "Grid", "Stack", "ClipRRect":
+	case "Column", "Row", "Flex", "Wrap", "Grid", "Stack", "ClipRRect", "Draggable", "DropTarget":
 	default:
 		return
 	}
@@ -274,7 +274,7 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 		e.linear(b, kids, cw, ch, pe.Left+be.Left, true, pe.Top+be.Top)
 	case "Flex":
 		e.linear(b, kids, cw, ch, pe.Left+be.Left, flowHorizontal(b), pe.Top+be.Top)
-	case "Stack", "ClipRRect", "Positioned", "AspectRatio", "GestureDetector", "Hero":
+	case "Stack", "ClipRRect", "Positioned", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
 		e.stackChildren(b, w, h, pe.Left+be.Left, pe.Top+be.Top, pe.Right+be.Right, pe.Bottom+be.Bottom)
 	case "Wrap":
 		e.wrap(b, kids, cw, ch, pe.Left+be.Left, pe.Top+be.Top)
@@ -2020,7 +2020,8 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 	}
 
 	horizontal := flowHorizontal(k)
-	stack := kind == "Stack" || kind == "Hero" || kind == "GestureDetector" || kind == "Point"
+	stack := kind == "Stack" || kind == "Hero" || kind == "GestureDetector" || kind == "Point" ||
+		kind == "Draggable" || kind == "DropTarget"
 	innerH := maxf(availH-insetH, 0)
 	var mainSum, maxW, maxH float64
 	widths := make([]float64, len(kids))
@@ -2117,7 +2118,7 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 func isContainer(k *tree.NodeBase) bool {
 	switch k.Node().Kind() {
 	case "Window", "Column", "Row", "Flex", "TitleBar", "Stack", "Positioned", "Wrap", "Grid",
-		"AspectRatio", "GestureDetector",
+		"AspectRatio", "GestureDetector", "Draggable", "DropTarget",
 		"Card", "Dialog", "BottomSheet", "SideSheet", "List", "Menu",
 		"NavigationDrawer", "NavigationBar", "NavigationRail", "Tabs",
 		"ButtonGroup", "Carousel":
