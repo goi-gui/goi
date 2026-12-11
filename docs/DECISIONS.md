@@ -3524,3 +3524,25 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   scrolls the nearest scrollable ancestor of the pointer. Desktop file drops use
   SDL's paths; the web build would need `File` bytes and is deliberately not
   part of this first cut.
+
+## Android
+
+**A resume rebinds the surface instead of restarting the renderer.** Android
+destroys the activity's `ANativeWindow` with the surface when an app is
+backgrounded, so a swapchain built on the old handle presents nothing and the
+returning app shows a blank window. The platform reports the changed handle and
+`render.GPU.RebindSurface` builds a new wgpu surface from it, reconfigures, and
+drops the cached multisample and backdrop targets that were sized for the old
+one; the adapter and device are kept, because re-creating them would cost the
+pipelines and the font library too. The alternative — tearing the renderer down
+and building it again — would also lose every texture the app had loaded.
+
+**The generated phone project carries the design's icon and the scheme's
+background.** A new `AndroidManifest.xml` with no icon opens as the Android
+robot, and a window with no background is black until the first frame, which
+was a visible gap after Android 12's splash. `goi run -d android` writes one
+launcher PNG per density from `goi.yaml`'s icon (the goi mark when a project
+names none), and a theme whose window background is the framework's surface
+role in the light and dark schemes, with the icon on the splash. Both are only
+written when missing, and the manifest is patched only where it still says what
+goi generated, so an app that tuned its own resources keeps them.
