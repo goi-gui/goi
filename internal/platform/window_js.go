@@ -747,6 +747,10 @@ func (p *Window) LogicalSize() (float64, float64) {
 	return float64(p.width), float64(p.height)
 }
 
+// TakeSurfaceChange reports whether the native surface was replaced. A browser
+// canvas lives as long as the page, so it never is.
+func (p *Window) TakeSurfaceChange() bool { return false }
+
 // Scale returns the device pixel ratio.
 func (p *Window) Scale() float32 { return p.scale }
 

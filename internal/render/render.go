@@ -12,6 +12,10 @@ type Renderer interface {
 	// Resize reconfigures the surface for a new framebuffer size in device
 	// pixels, with the given content scale (logical to device ratio).
 	Resize(width, height int, scale float32) error
+	// RebindSurface points the renderer at a native surface that replaced the
+	// one it was built on, which is what an Android activity does when the app
+	// comes back from the background.
+	RebindSurface(display, window uintptr, kind TargetKind) error
 	// SetVSync ties presentation to the display refresh, which is the default.
 	// With it off a frame is presented as soon as it is ready, so the app can
 	// draw faster than the panel.

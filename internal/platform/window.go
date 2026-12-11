@@ -38,6 +38,12 @@ type Window struct {
 	minW, minH int
 	maxW, maxH int
 	fullscreen bool
+
+	// surfaceWindow is the native handle WebGPU's surface was built on. It only
+	// changes behind an app's back on Android, where the activity's
+	// ANativeWindow is destroyed with the surface and a new one arrives on
+	// resume, so the renderer has to be pointed at the new one.
+	surfaceWindow uintptr
 	// minimizable and maximizable have no SDL flag: SDL can always ask the
 	// window manager for either. The framework honours them at its own request
 	// paths, which covers the design's own title bar and the Go API; the
@@ -365,6 +371,21 @@ func (p *Window) FramebufferSize() (int, int) {
 		return p.width, p.height
 	}
 	return w, h
+}
+
+// TakeSurfaceChange reports whether the native surface behind the window was
+// replaced since the last call. Only Android does that: the activity's
+// ANativeWindow goes with the surface when the app is backgrounded, and resume
+// hands over a new one, so a swapchain built on the old handle presents
+// nothing. Every other backend keeps one handle for the window's life.
+func (p *Window) TakeSurfaceChange() bool {
+	_, window, _, err := p.SurfaceHandles()
+	if err != nil || window == 0 {
+		return false
+	}
+	changed := p.surfaceWindow != 0 && p.surfaceWindow != window
+	p.surfaceWindow = window
+	return changed
 }
 
 // LogicalSize returns the client size in logical pixels.

@@ -1168,6 +1168,37 @@ func (g *GPU) configure() error {
 	})
 }
 
+// RebindSurface points the renderer at a replacement native surface. Android
+// destroys the activity's ANativeWindow when the app goes to the background and
+// hands over a new one on resume; a swapchain built on the old handle presents
+// nothing, which is the blank window an app comes back to. The adapter and
+// device stay: only the surface and the swapchain below it are new.
+func (g *GPU) RebindSurface(display, window uintptr, kind TargetKind) error {
+	if g.closed {
+		return nil
+	}
+	surface, err := createSurface(g.instance, display, window, kind)
+	if err != nil {
+		return fmt.Errorf("wgpu surface: %w", err)
+	}
+	old := g.surface
+	g.surface = surface
+	// The old surface's images are gone with its window, so the sizes the
+	// cached targets were made for no longer describe anything.
+	g.releaseMSAA()
+	if g.backdrop != nil {
+		g.backdrop.release()
+		g.backdrop = nil
+	}
+	if err := g.configure(); err != nil {
+		return err
+	}
+	if old != nil {
+		old.Release()
+	}
+	return nil
+}
+
 // Render converts the display list to instances, uploads them and draws.
 func (g *GPU) Render(list *paint.List, width, height int) error {
 	if g.closed || width <= 0 || height <= 0 {

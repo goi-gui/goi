@@ -278,6 +278,20 @@ func (a *App) frame() {
 		return
 	}
 
+	// Android hands back a new ANativeWindow when the app returns from the
+	// background, and everything drawn into the old one is gone. Rebinding is
+	// cheap and happens once per surface, so it is checked every frame.
+	if d.win.TakeSurfaceChange() {
+		display, handle, kind, err := d.win.SurfaceHandles()
+		if err != nil {
+			a.reportError(err)
+		} else if err := d.gpu.RebindSurface(display, handle, render.TargetKind(kind)); err != nil {
+			a.reportError(err)
+		}
+		// The new surface has no image yet, so this frame has to draw.
+		a.needsFrame = true
+	}
+
 	if d.resized {
 		d.resized = false
 		if err := d.gpu.Resize(d.pendingW, d.pendingH, d.pendingScale); err != nil {
