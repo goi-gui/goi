@@ -27,6 +27,11 @@ func sdlLibraryPath() string {
 		}
 	}
 	switch runtime.GOOS {
+	case "android":
+		// The Java SDLActivity has already loaded libSDL3.so from the APK.
+		// Ask the dynamic linker for that same soname; a bare path would open
+		// the process itself and then every symbol lookup would miss.
+		return "libSDL3.so"
 	case "darwin":
 		addEnv("DYLD_LIBRARY_PATH")
 		addEnv("DYLD_FALLBACK_LIBRARY_PATH")

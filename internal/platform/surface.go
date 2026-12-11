@@ -19,6 +19,8 @@ func surfaceKindFor(driver string) (SurfaceKind, bool) {
 		return SurfaceWin32, true
 	case "cocoa":
 		return SurfaceMetal, true
+	case "android":
+		return SurfaceAndroid, true
 	}
 	return 0, false
 }
@@ -61,6 +63,12 @@ func (p *Window) SurfaceHandles() (display, window uintptr, kind SurfaceKind, er
 			return 0, 0, 0, fmt.Errorf("platform: SDL returned a nil metal layer")
 		}
 		return 0, uintptr(layer), kind, nil
+	case SurfaceAndroid:
+		nativeWindow := sdlAndroidWindow(p.win)
+		if nativeWindow == nil {
+			return 0, 0, 0, fmt.Errorf("platform: SDL returned a nil Android window")
+		}
+		return 0, uintptr(nativeWindow), kind, nil
 	}
 	return 0, 0, 0, fmt.Errorf("platform: no WebGPU surface for %v", kind)
 }

@@ -169,6 +169,9 @@ const (
 	SurfaceX11
 	SurfaceWin32
 	SurfaceMetal
+	// SurfaceAndroid is an Android Activity's ANativeWindow. The display
+	// handle is unused; only the window is passed to wgpu.
+	SurfaceAndroid
 	// SurfaceWeb is a browser canvas. The handle is unused: the renderer takes
 	// the page's canvas.
 	SurfaceWeb

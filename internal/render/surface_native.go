@@ -14,6 +14,8 @@ func createSurface(inst *wgpu.Instance, display, window uintptr, kind TargetKind
 		target = wgpu.SurfaceTargetFromWindowsHWND(display, window)
 	case TargetMetal:
 		target = wgpu.SurfaceTargetFromMetalLayer(window)
+	case TargetAndroid:
+		target = wgpu.SurfaceTargetFromAndroidNativeWindow(window)
 	}
 	return inst.CreateSurfaceUnsafe(target)
 }

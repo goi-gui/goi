@@ -634,6 +634,8 @@ const (
 	TargetX11
 	TargetWin32
 	TargetMetal
+	// TargetAndroid is an Android ANativeWindow. The display handle is unused.
+	TargetAndroid
 	// TargetWeb is a browser canvas: the page provides it, so both handles are
 	// unused.
 	TargetWeb
@@ -1160,7 +1162,9 @@ func (g *GPU) configure() error {
 		Format:      g.format,
 		Usage:       gputypes.TextureUsageRenderAttachment,
 		PresentMode: mode,
-		AlphaMode:   gputypes.CompositeAlphaModeOpaque,
+		// Auto picks Opaque where the surface offers it and falls back to
+		// Inherit, which is all an Android ANativeWindow reports.
+		AlphaMode: gputypes.CompositeAlphaModeAuto,
 	})
 }
 

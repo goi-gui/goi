@@ -369,6 +369,12 @@ func (p *Window) LogicalSize() (float64, float64) {
 	if w <= 0 || h <= 0 {
 		return float64(p.width), float64(p.height)
 	}
+	// Android hands back the window size in pixels while the display still has
+	// its own content scale, so the two are split here rather than in the
+	// driver.
+	if s := p.Scale(); s > 1 && sdlWindowPixelDensity(p.win) == 1 {
+		return float64(w) / float64(s), float64(h) / float64(s)
+	}
 	return float64(w), float64(h)
 }
 

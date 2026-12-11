@@ -252,6 +252,22 @@ func sdlWindowSize(p unsafe.Pointer) (int, int) {
 }
 
 func sdlWindowScale(p unsafe.Pointer) float32 {
+	w := (*sdl.Window)(p)
+	s, err := w.PixelDensity()
+	if err != nil || s <= 0 {
+		s = 1
+	}
+	// Android reports the window size in pixels, so its pixel density is 1 and
+	// the display's content scale is the only density SDL has there.
+	if s == 1 {
+		if d, err := w.DisplayScale(); err == nil && d > 1 {
+			s = d
+		}
+	}
+	return s
+}
+
+func sdlWindowPixelDensity(p unsafe.Pointer) float32 {
 	s, err := (*sdl.Window)(p).PixelDensity()
 	if err != nil || s <= 0 {
 		return 1
@@ -372,6 +388,14 @@ func sdlX11Handles(p unsafe.Pointer) (display unsafe.Pointer, window uintptr) {
 	}
 	return unsafe.Pointer(props.PointerProperty(sdl.PROP_WINDOW_X11_DISPLAY_POINTER)),
 		uintptr(props.NumberProperty(sdl.PROP_WINDOW_X11_WINDOW_NUMBER, 0))
+}
+
+func sdlAndroidWindow(p unsafe.Pointer) unsafe.Pointer {
+	props, err := (*sdl.Window)(p).Properties()
+	if err != nil {
+		return nil
+	}
+	return props.PointerProperty(sdl.PROP_WINDOW_ANDROID_WINDOW_POINTER)
 }
 
 func sdlWin32Handles(p unsafe.Pointer) (instance, hwnd unsafe.Pointer) {
