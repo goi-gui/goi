@@ -244,18 +244,22 @@ func (p *Window) dispatch(ev rawEvent) {
 		}
 	case evMotion:
 		if p.input != nil {
-			p.input.MouseMove(ev.x, ev.y)
+			x, y := p.toPoints(ev.x, ev.y)
+			p.input.MouseMove(x, y)
 		}
 	case evButton:
 		if p.input == nil {
 			return
 		}
+		// Pointer events arrive in the same units as the window size, so they
+		// reach the layout through the same division.
+		x, y := p.toPoints(ev.x, ev.y)
 		if ev.down {
 			// SDL's button event carries no modifier state, so the current one
 			// is read instead; it is updated before the event is queued.
-			p.input.MouseDown(ev.x, ev.y, ev.button, translateMods(sdlModState()).Shift)
+			p.input.MouseDown(x, y, ev.button, translateMods(sdlModState()).Shift)
 		} else {
-			p.input.MouseUp(ev.x, ev.y, ev.button)
+			p.input.MouseUp(x, y, ev.button)
 		}
 	case evPinch:
 		if p.input != nil {
@@ -372,10 +376,30 @@ func (p *Window) LogicalSize() (float64, float64) {
 	// Android hands back the window size in pixels while the display still has
 	// its own content scale, so the two are split here rather than in the
 	// driver.
-	if s := p.Scale(); s > 1 && sdlWindowPixelDensity(p.win) == 1 {
-		return float64(w) / float64(s), float64(h) / float64(s)
+	if s := p.pointScale(); s > 1 {
+		return float64(w) / s, float64(h) / s
 	}
 	return float64(w), float64(h)
+}
+
+// pointScale is what SDL's pixels must be divided by to reach the logical
+// points a layout uses. It is 1 everywhere SDL already measures the window in
+// points, which is every desktop backend; Android measures it in pixels while
+// the display keeps its own content scale.
+// toPoints converts an event position into the logical points of a layout.
+func (p *Window) toPoints(x, y float64) (float64, float64) {
+	s := p.pointScale()
+	if s == 1 {
+		return x, y
+	}
+	return x / s, y / s
+}
+
+func (p *Window) pointScale() float64 {
+	if s := p.Scale(); s > 1 && sdlWindowPixelDensity(p.win) == 1 {
+		return float64(s)
+	}
+	return 1
 }
 
 // Scale returns the content scale.
