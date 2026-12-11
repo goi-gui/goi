@@ -5,6 +5,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/goi-gui/goi/internal/asset"
@@ -333,6 +334,15 @@ func carryScroll(old, fresh *tree.Tree) {
 	}
 	restore(fresh.Root, "")
 }
+
+// drawnFrames counts the frames this process has presented. A phone build
+// reads it to keep its splash up until the app has something on screen.
+var drawnFrames uint64
+
+// FrameCount is the number of frames this process has presented. A development
+// Android build uses it to dismiss its splash only once the app has drawn,
+// rather than as soon as the activity starts.
+func FrameCount() uint64 { return atomic.LoadUint64(&drawnFrames) }
 
 // enableWatcher starts watching the assets root, its i18n folder and every
 // directory the loaded design actually reads.

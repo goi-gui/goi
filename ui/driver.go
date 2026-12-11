@@ -492,6 +492,7 @@ func (a *App) frame() {
 	if err := d.gpu.Render(&d.list, d.pendingW, d.pendingH); err != nil {
 		a.reportError(err)
 	} else {
+		atomic.AddUint64(&drawnFrames, 1)
 		// The browser page can cover the canvas until this first presented
 		// frame; the desktop method is a no-op.
 		d.win.Ready()

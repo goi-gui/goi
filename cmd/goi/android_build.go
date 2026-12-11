@@ -142,6 +142,7 @@ import "C"
 import (
 	"os"
 	"strings"
+	"time"
 
 	"github.com/goi-gui/goi/ui"
 )
@@ -151,27 +152,53 @@ func SDL_main(argc C.int, argv **C.char) C.int {
 	if dir := goiDevDesign(); dir != "" {
 		ui.RegisterAssets(ui.DirAssets(dir))
 	}
+	goiDismissSplash()
 	main()
 	return 0
 }
 
-// goiDevDesign is the directory goi run -d android pushes the design into, or
-// "" when the app is not a development build. An Android app cannot read the
+// goiFilesDir is the app's private directory. An Android app cannot read the
 // environment, and /proc/self/cmdline is its package name.
-func goiDevDesign() string {
+func goiFilesDir() (string, bool) {
 	b, err := os.ReadFile("/proc/self/cmdline")
 	if err != nil {
-		return ""
+		return "", false
 	}
 	pkg := strings.Trim(string(b), "\x00")
 	if pkg == "" || strings.ContainsAny(pkg, "/ ") {
+		return "", false
+	}
+	return "/data/user/0/" + pkg + "/files", true
+}
+
+// goiDevDesign is the directory goi run -d android pushes the design into, or
+// "" when the app is not a development build.
+func goiDevDesign() string {
+	dir, ok := goiFilesDir()
+	if !ok {
 		return ""
 	}
-	dir := "/data/user/0/" + pkg + "/files/goi"
+	dir += "/goi"
 	if info, err := os.Stat(dir); err == nil && info.IsDir() {
 		return dir
 	}
 	return ""
+}
+
+// goiDismissSplash takes the splash screen down once the app has drawn a frame.
+// MainActivity keeps it up until then, so the window never shows a bare surface
+// while the design loads.
+func goiDismissSplash() {
+	dir, ok := goiFilesDir()
+	if !ok {
+		return
+	}
+	go func() {
+		for ui.FrameCount() == 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+		os.Remove(dir + "/goi-splash")
+	}()
 }
 `
 
