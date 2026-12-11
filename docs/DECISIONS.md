@@ -3546,3 +3546,14 @@ names none), and a theme whose window background is the framework's surface
 role in the light and dark schemes, with the icon on the splash. Both are only
 written when missing, and the manifest is patched only where it still says what
 goi generated, so an app that tuned its own resources keeps them.
+
+**The splash is a view in the activity, not the platform's splash API.** Android
+dismisses the system splash when the activity first draws, which is before the
+design has loaded, so the bare SDL surface showed for about a second. Holding it
+with `SplashScreen.setKeepOnScreenCondition` is not an option: the method is
+missing from the public `android-36` stubs, so it is a hidden API. Instead the
+generated activity adds a full-screen view over the surface with the launcher
+icon on the theme colour, and removes it when the library deletes a marker file
+in the app's own directory; `ui.FrameCount` is what the library waits on, so the
+splash goes away on the first presented frame and not a frame sooner. A ten
+second deadline covers an app that never draws.
