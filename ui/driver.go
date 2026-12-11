@@ -196,6 +196,11 @@ func (d *gpuDriver) run(frame func()) error {
 		// frame, so the loop wakes once per frame the clip actually shows
 		// rather than once per display refresh.
 		if !d.app.needsFrame {
+			// Closing wakes the loop with an event, which PollEvents has already
+			// taken; without this check the wait below would sleep through it.
+			if d.win.ShouldClose() {
+				return nil
+			}
 			switch {
 			case d.app.animWait > 0:
 				d.win.WaitEventsTimeout(d.app.animWait)
@@ -276,6 +281,12 @@ func (a *App) frame() {
 	d, ok := a.driver.(*gpuDriver)
 	if !ok || d == nil || a.win == nil {
 		return
+	}
+
+	// A back request arrives from the activity through ui.RequestBack; it runs
+	// here, where the rest of the input does.
+	if backRequested.Swap(false) && d.input != nil {
+		d.input.back()
 	}
 
 	// Android hands back a new ANativeWindow when the app returns from the

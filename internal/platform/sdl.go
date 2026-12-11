@@ -188,7 +188,14 @@ func pinchScale(e *sdl.Event) float32 {
 	return *(*float32)(unsafe.Add(unsafe.Pointer(e), 16))
 }
 
+// sdlStarted guards the calls that would fault before the library is loaded: a
+// request can arrive from Java while an app is still starting.
+var sdlStarted bool
+
 func sdlPushUserEvent() {
+	if !sdlStarted {
+		return
+	}
 	var e sdl.Event
 	e.Type = sdl.EVENT_USER
 	_ = sdl.PushEvent(&e)
@@ -265,6 +272,12 @@ func sdlWindowScale(p unsafe.Pointer) float32 {
 		}
 	}
 	return s
+}
+
+// sdlTrapBackButton makes SDL report Android's back button as a key event, so
+// the framework's own handler sees it instead of the activity finishing.
+func sdlTrapBackButton() {
+	_ = sdl.SetHint(sdl.HINT_ANDROID_TRAP_BACK_BUTTON, "1")
 }
 
 func sdlWindowPixelDensity(p unsafe.Pointer) float32 {
@@ -460,5 +473,6 @@ const (
 	scancodeRight     = int(sdl.SCANCODE_RIGHT)
 	scancodeSpace     = int(sdl.SCANCODE_SPACE)
 	scancodeTab       = int(sdl.SCANCODE_TAB)
+	scancodeBack      = int(sdl.SCANCODE_AC_BACK)
 	scancodeUp        = int(sdl.SCANCODE_UP)
 )

@@ -3039,6 +3039,12 @@ func (i *interactor) MouseLeave() {
 }
 
 func (i *interactor) Key(k platform.Key, mods platform.Mods) {
+	// Android has exactly one system key, and a phone user expects it to undo
+	// the last thing they opened before it ends the app.
+	if k == platform.KeyBack {
+		i.back()
+		return
+	}
 	if e := i.app.focusedWebview; e != nil {
 		// A navigation or modifier key has to reach the page directly.
 		if mods.Ctrl || mods.Alt || mods.Super || webviewNavKey(k) {
@@ -3048,6 +3054,25 @@ func (i *interactor) Key(k platform.Key, mods platform.Mods) {
 	}
 	i.event("Key", "key", int(k), "shift", mods.Shift, "ctrl", mods.Ctrl, "alt", mods.Alt, "super", mods.Super)
 	i.key(toTreeKey(k), tree.Mods{Shift: mods.Shift, Ctrl: mods.Ctrl, Alt: mods.Alt, Super: mods.Super})
+}
+
+// back is what the Android back button does: it takes the keyboard down, then
+// cancels a drag, then asks the window to close, which the platform turns into
+// the app exiting. A design that shows a dialog closes it from Go before the
+// press reaches here, so this stays the framework-wide fallback.
+func (i *interactor) back() {
+	i.event("Back")
+	if i.focus != nil {
+		i.setFocus(nil)
+		return
+	}
+	if i.dragActive || i.dragCandidate != nil {
+		i.cancelDrag()
+		return
+	}
+	if i.app.win != nil {
+		i.app.win.Close()
+	}
 }
 
 // key handles a key press in framework terms, so tests need no platform types.

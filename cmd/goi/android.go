@@ -436,6 +436,7 @@ dependencies {
 `, cfg.ID, androidSDK, androidMinAPI, androidABI),
 		"app/src/main/AndroidManifest.xml": fmt.Sprintf(`<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
         android:label="%s"
@@ -478,6 +479,12 @@ import java.io.File;
 import java.io.IOException;
 
 public class MainActivity extends org.libsdl.app.SDLActivity {
+    static {
+        // The activity calls into the app, so the library has to be loaded even
+        // before SDL runs it.
+        System.loadLibrary("main");
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -489,15 +496,21 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         // Keep the SDL surface out of the system bars, so a design lays out in
         // the safe area without engine support. An activity that hides the bars
         // gets zero insets and the whole window back.
+        //
+        // The keyboard is an inset like them: the surface ends above it, so the
+        // field the user is typing into stays on screen, which is what an
+        // adjustResize window does and what a design with its own layout needs
+        // to hear about through a resize.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int l, t, r, b;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(
                         WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                l = bars.left;
-                t = bars.top;
-                r = bars.right;
-                b = bars.bottom;
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                l = Math.max(bars.left, ime.left);
+                t = Math.max(bars.top, ime.top);
+                r = Math.max(bars.right, ime.right);
+                b = Math.max(bars.bottom, ime.bottom);
             } else {
                 l = insets.getSystemWindowInsetLeft();
                 t = insets.getSystemWindowInsetTop();
@@ -509,7 +522,25 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         });
         root.requestApplyInsets();
         showSplash(content);
+
+        // Android 13 and newer route the back gesture through a dispatcher
+        // instead of onBackPressed; registering here makes the gesture and the
+        // key both arrive at the same place, where the app decides what to undo.
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+        }
     }
+
+    // onBackPressed hands the press to the app instead of letting the system
+    // finish the activity: the framework takes the keyboard down, cancels a
+    // drag, or closes the window, so a dialog or a field gets the first press.
+    @Override
+    public void onBackPressed() {
+        goiBack();
+    }
+
+    private static native void goiBack();
 
     // showSplash covers the surface with the launcher icon on the theme colour,
     // the way Android draws its own splash, and takes it down once the library

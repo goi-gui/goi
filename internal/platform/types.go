@@ -98,6 +98,9 @@ const (
 	KeyX
 	KeyY
 	KeyZ
+	// KeyBack is Android's system back button. It is a key of its own rather
+	// than Escape, because a phone has no other way out of the app.
+	KeyBack
 )
 
 // Mods is modifier state.

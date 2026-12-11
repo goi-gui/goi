@@ -11,6 +11,7 @@ import (
 	"github.com/goi-gui/goi/internal/asset"
 	"github.com/goi-gui/goi/internal/hotreload"
 	"github.com/goi-gui/goi/internal/i18n"
+	"github.com/goi-gui/goi/internal/platform"
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -333,6 +334,18 @@ func carryScroll(old, fresh *tree.Tree) {
 		}
 	}
 	restore(fresh.Root, "")
+}
+
+// backRequested is set by RequestBack and consumed by the next frame.
+var backRequested atomic.Bool
+
+// RequestBack asks the running app to handle Android's back button: the
+// generated activity calls it from onBackPressed, where the platform would
+// otherwise finish the activity. The request is applied on the next frame, on
+// the UI goroutine, next to the rest of the input.
+func RequestBack() {
+	backRequested.Store(true)
+	platform.PostEmptyEvent()
 }
 
 // drawnFrames counts the frames this process has presented. A phone build

@@ -143,6 +143,15 @@ func Init() error {
 			initErr = fmt.Errorf("platform: %w", err)
 			return
 		}
+		sdlStarted = true
+		// Android's back button belongs to the app: without this hint SDL drops
+		// the key and the activity finishes, which leaves a design no way to
+		// close what it opened first. The activity hands the gesture to
+		// ui.RequestBack; this covers the key. SDL reads the hint when the key
+		// arrives, so it is set once the library is loaded.
+		if runtime.GOOS == "android" {
+			sdlTrapBackButton()
+		}
 		startThemeWatcher()
 	})
 	return initErr
@@ -667,7 +676,12 @@ func SystemLanguage() string { return sdlSystemLanguage() }
 func (p *Window) Maximized() bool { return sdlWindowFlags(p.win)&flagMaximized != 0 }
 
 // Close asks the window to close, as the platform close button would.
-func (p *Window) Close() { p.closing = true }
+func (p *Window) Close() {
+	p.closing = true
+	// A loop that is waiting for an event only sees the flag after it wakes, so
+	// closing pushes one. The desktop's own close event does the same thing.
+	sdlPushUserEvent()
+}
 
 // Clipboard returns the clipboard text.
 func Clipboard() string { return sdlClipboard() }
@@ -708,6 +722,8 @@ func translateKey(s int) Key {
 		return KeySpace
 	case scancodeEscape:
 		return KeyEscape
+	case scancodeBack:
+		return KeyBack
 	case scancodeUp:
 		return KeyUp
 	case scancodeDown:
