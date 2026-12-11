@@ -3,6 +3,9 @@
 package main
 
 import (
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,5 +79,63 @@ func TestEnsureAndroidProjectWritesTheAppId(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(settings); string(b) != "edited" {
 		t.Error("an existing android/ directory was rewritten")
+	}
+}
+
+func TestEnsureAndroidResourcesUsesTheDesignIcon(t *testing.T) {
+	dir := t.TempDir()
+	iconPath := filepath.Join(dir, "assets", "icon.png")
+	if err := os.MkdirAll(filepath.Dir(iconPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 256, 256))
+	for x := 0; x < 256; x++ {
+		for y := 0; y < 256; y++ {
+			img.Set(x, y, color.RGBA{R: 255, A: 255})
+		}
+	}
+	f, err := os.Create(iconPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	cfg := config{Name: "Counter", ID: "com.example.counter", Icon: "assets/icon.png", Assets: "assets", Entrypoint: "."}
+	project, err := ensureAndroidProject(dir, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureAndroidResources(dir, cfg, project); err != nil {
+		t.Fatal(err)
+	}
+
+	written, err := os.Open(filepath.Join(project.dir, "app", "src", "main", "res", "mipmap-xxxhdpi", "ic_launcher.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer written.Close()
+	got, err := png.Decode(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := got.Bounds(); b.Dx() != 192 || b.Dy() != 192 {
+		t.Errorf("icon is %dx%d, want 192x192", b.Dx(), b.Dy())
+	}
+	if r, _, _, _ := got.At(96, 96).RGBA(); r>>8 < 200 {
+		t.Errorf("icon pixel is not the design's red: %d", r>>8)
+	}
+
+	manifest, err := os.ReadFile(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(manifest)
+	for _, want := range []string{`android:icon="@mipmap/ic_launcher"`, `android:theme="@style/GoiTheme"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("manifest is missing %s:\n%s", want, text)
+		}
 	}
 }

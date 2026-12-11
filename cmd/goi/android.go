@@ -208,6 +208,9 @@ func runAndroidProject(dir string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureAndroidResources(dir, cfg, project); err != nil {
+		return err
+	}
 	warnAdreno(dir, stderr)
 
 	build := func() error {
