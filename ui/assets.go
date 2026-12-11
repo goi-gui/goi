@@ -35,6 +35,12 @@ func registeredAssets() fs.FS {
 	return staticAssets
 }
 
+// DirAssets returns a design container read from a directory on disk, with hot
+// reload watching it. A development build uses it to prefer a design pushed to
+// the device over the one embedded in the binary; a desktop app has no reason
+// to call it, because LoadWindow builds the same container from goi.yaml.
+func DirAssets(dir string) fs.FS { return dirFS(dir) }
+
 // dirFS is a directory that also reports where it came from, so hot reload can
 // watch it. LoadWindow builds one from the ui value in goi.yaml.
 type dirFS string

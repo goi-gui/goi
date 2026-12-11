@@ -1,0 +1,497 @@
+//go:build !js && !wasip1
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/huh"
+)
+
+// Android is the one target built as a c-shared library that a Java activity
+// starts, so it needs cgo, an NDK, Gradle and an SDL3 package. None of that is
+// on the desktop path.
+const (
+	androidMinAPI  = 29
+	androidABI     = "arm64-v8a"
+	androidSDK     = 36
+	androidAGP     = "9.5.3"
+	androidNDKGlob = "ndk/*"
+)
+
+// androidDevice is one phone adb reports.
+type androidDevice struct {
+	Serial string
+	Model  string
+	State  string // device, unauthorized, offline
+}
+
+// parseAndroidDevices reads `adb devices -l`. A line is a serial, a state and
+// then key:value pairs, of which model is the one worth showing.
+func parseAndroidDevices(out string) []androidDevice {
+	var devices []androidDevice
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] == "List" {
+			continue
+		}
+		switch fields[1] {
+		case "device", "unauthorized", "offline":
+		default:
+			continue
+		}
+		d := androidDevice{Serial: fields[0], Model: fields[0], State: fields[1]}
+		for _, f := range fields[2:] {
+			if model, ok := strings.CutPrefix(f, "model:"); ok {
+				d.Model = strings.ReplaceAll(model, "_", " ")
+			}
+		}
+		devices = append(devices, d)
+	}
+	return devices
+}
+
+// androidTools is everything a phone build needs, found the way goi finds the
+// rest of its toolchain: from the environment, with a few well-known defaults.
+type androidTools struct {
+	sdk, adb, ndk, gradle, sdl3, java string
+}
+
+func detectAndroidTools() (androidTools, error) {
+	t := androidTools{}
+	var missing []string
+
+	t.sdk = os.Getenv("ANDROID_HOME")
+	if !isDir(t.sdk) {
+		t.sdk = filepath.Join(homeDir(), "Android", "Sdk")
+	}
+	if !isDir(t.sdk) {
+		missing = append(missing, "the Android SDK (ANDROID_HOME)")
+	}
+
+	t.adb = filepath.Join(t.sdk, "platform-tools", "adb")
+	if !isFile(t.adb) {
+		t.adb, _ = exec.LookPath("adb")
+	}
+	if t.adb == "" {
+		missing = append(missing, "adb (Android SDK platform-tools)")
+	}
+
+	t.ndk = os.Getenv("ANDROID_NDK_HOME")
+	if !isDir(t.ndk) {
+		t.ndk = newestMatch(filepath.Join(t.sdk, "ndk"), "*")
+	}
+	if !isDir(t.ndk) {
+		missing = append(missing, "an NDK (sdkmanager \"ndk;29.0.14206865\")")
+	}
+
+	// Gradle has no standard install location on Linux, so an unset GOI_GRADLE
+	// falls back to PATH and then to the directory goi's own setup leaves it in.
+	t.gradle = os.Getenv("GOI_GRADLE")
+	if t.gradle == "" {
+		t.gradle, _ = exec.LookPath("gradle")
+	}
+	if t.gradle == "" {
+		if dir := newestMatch(filepath.Join(homeDir(), "android-deps"), "gradle-*"); dir != "" {
+			t.gradle = filepath.Join(dir, "bin", "gradle")
+		}
+	}
+	if !isFile(t.gradle) {
+		missing = append(missing, "Gradle 9 (GOI_GRADLE, or gradle in PATH)")
+	}
+
+	// SDL3 ships as an AAR; GOI_SDL3_AAR names it, otherwise the newest one in
+	// the goi dependencies directory is used.
+	t.sdl3 = os.Getenv("GOI_SDL3_AAR")
+	if !isFile(t.sdl3) {
+		t.sdl3 = newestFile(filepath.Join(homeDir(), "android-deps", "sdl3-android"), ".aar")
+	}
+	if !isFile(t.sdl3) {
+		missing = append(missing, "the SDL3 Android package (GOI_SDL3_AAR)")
+	}
+
+	t.java = os.Getenv("JAVA_HOME")
+	if !isDir(t.java) {
+		t.java = filepath.Join("/opt", "android-studio", "jbr")
+	}
+	if !isDir(t.java) {
+		t.java = ""
+	}
+
+	if len(missing) > 0 {
+		return t, fmt.Errorf("goi run -d android needs %s", strings.Join(missing, ", "))
+	}
+	return t, nil
+}
+
+// androidDeviceOrAsk lists the phones and asks which one to use when more than
+// one is plugged in.
+func androidDeviceOrAsk(tools androidTools, stdout io.Writer) (androidDevice, error) {
+	out, err := exec.Command(tools.adb, "devices", "-l").Output()
+	if err != nil {
+		return androidDevice{}, fmt.Errorf("adb devices: %w", err)
+	}
+	devices := parseAndroidDevices(string(out))
+	var ready []androidDevice
+	for _, d := range devices {
+		if d.State == "device" {
+			ready = append(ready, d)
+			continue
+		}
+		reason := "is not ready"
+		if d.State == "unauthorized" {
+			reason = "has not authorized this computer; accept the USB debugging prompt on the phone"
+		}
+		fmt.Fprintf(stdout, "goi: %s (%s) %s\n", d.Model, d.Serial, reason)
+	}
+	switch len(ready) {
+	case 0:
+		return androidDevice{}, errors.New("no Android device: plug in a phone with USB debugging enabled")
+	case 1:
+		return ready[0], nil
+	}
+	options := make([]huh.Option[int], len(ready))
+	for i, d := range ready {
+		options[i] = huh.NewOption(fmt.Sprintf("%s (%s)", d.Model, d.Serial), i)
+	}
+	choice := 0
+	err = huh.NewSelect[int]().
+		Title("Which device?").
+		Options(options...).
+		Value(&choice).
+		Run()
+	if err != nil {
+		return androidDevice{}, err
+	}
+	return ready[choice], nil
+}
+
+// runAndroidProject builds the project for the phone, installs it on the
+// selected device and keeps it in step with the project while it runs: a design
+// edit is pushed to the device and reloaded there, a Go edit rebuilds the
+// library and installs it again.
+func runAndroidProject(dir string, stdout, stderr io.Writer) error {
+	cfg, err := loadConfig(dir)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(dir, cfg.Entrypoint, "main.go")); err != nil {
+		return fmt.Errorf("no %s/main.go in %s; run goi init first", cfg.Entrypoint, dir)
+	}
+	if cfg.ID == "" {
+		return errors.New("goi.yaml has no id; add id: com.example.myapp")
+	}
+	flags, err := resolveFlags(dir, cfg.Assets, cfg.RunFlags)
+	if err != nil {
+		return err
+	}
+	tools, err := detectAndroidTools()
+	if err != nil {
+		return err
+	}
+	device, err := androidDeviceOrAsk(tools, stdout)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "goi: device %s (%s)\n", device.Model, device.Serial)
+
+	project, err := ensureAndroidProject(dir, cfg)
+	if err != nil {
+		return err
+	}
+	warnAdreno(dir, stderr)
+
+	build := func() error {
+		if err := buildAndroidLibrary(dir, cfg, flags, tools, stdout, stderr); err != nil {
+			return err
+		}
+		apk, err := androidAssemble(project, tools, stdout, stderr)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, "goi: installing", filepath.Base(apk))
+		if err := adbRun(stdout, tools, device, "install", "-r", apk); err != nil {
+			return err
+		}
+		return nil
+	}
+	assets := resolvePath(dir, cfg.Assets)
+	launch := func() error {
+		if err := pushAndroidDesign(assets, cfg.ID, tools, device, stdout); err != nil {
+			return err
+		}
+		return adbRun(stdout, tools, device, "shell", "am", "start", "-n", cfg.ID+"/.MainActivity")
+	}
+
+	if err := build(); err != nil {
+		return err
+	}
+	if err := launch(); err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "goi: watching for changes; Ctrl-C to stop")
+
+	return watchAndroidProject(dir, cfg, stdout, stderr, func(goChanged bool) error {
+		if !goChanged {
+			return pushAndroidDesign(assets, cfg.ID, tools, device, stdout)
+		}
+		fmt.Fprintln(stdout, "goi: Go changed, rebuilding")
+		if err := build(); err != nil {
+			return err
+		}
+		return launch()
+	})
+}
+
+// warnAdreno points at the one known phone-only failure: an Adreno driver
+// crashes on the bounds-check SPIR-V naga emits for a storage array, and the
+// workaround is a wgpu replace that a project has to add itself.
+func warnAdreno(dir string, stderr io.Writer) {
+	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil || strings.Contains(string(b), "gogpu/wgpu =>") {
+		return
+	}
+	fmt.Fprintln(stderr, "goi: this app does not replace gogpu/wgpu. On an Adreno phone the driver crashes on the\n"+
+		"shader naga emits for a storage array; see https://github.com/gogpu/wgpu/issues/500 for the one-line patch.")
+}
+
+// watchAndroidProject calls changed whenever the project's files change. A
+// build of its own does not count: the generated embed files are gone before
+// the next scan, and android/ and dist/ are build output.
+func watchAndroidProject(dir string, cfg config, stdout, stderr io.Writer, changed func(goChanged bool) error) error {
+	seen := androidSnapshot(dir, cfg)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt)
+	defer signal.Stop(signals)
+
+	ticker := time.NewTicker(300 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-signals:
+			return nil
+		case <-ticker.C:
+		}
+		next := androidSnapshot(dir, cfg)
+		goChanged, designChanged := androidDiff(seen, next)
+		seen = next
+		if !goChanged && !designChanged {
+			continue
+		}
+		if err := changed(goChanged); err != nil {
+			// A broken edit keeps the watcher alive, like goi run does.
+			fmt.Fprintf(stderr, "goi: %v\n", err)
+		}
+	}
+}
+
+// androidSnapshot stamps the files a rebuild or a design reload depends on.
+func androidSnapshot(dir string, cfg config) map[string]fileStamp {
+	out := map[string]fileStamp{}
+	skip := map[string]bool{".git": true, "android": true, "dist": true, "node_modules": true, ".idea": true, ".vscode": true}
+	_ = filepath.WalkDir(dir, func(p string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if entry.IsDir() {
+			if p != dir && skip[entry.Name()] {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		switch entry.Name() {
+		case "goi_embed_gen.go", "goi_android_gen.go":
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil
+		}
+		out[p] = fileStamp{mod: info.ModTime(), size: info.Size()}
+		return nil
+	})
+	return out
+}
+
+// androidDiff reports whether the change needs a Go build or only a design
+// push. A .goi edit, an image or a catalog reloads the design; everything else
+// is code.
+func androidDiff(before, after map[string]fileStamp) (goChanged, designChanged bool) {
+	for p, stamp := range after {
+		if before[p] == stamp {
+			continue
+		}
+		switch strings.ToLower(filepath.Ext(p)) {
+		case ".goi", ".json", ".yaml", ".yml", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ttf", ".woff", ".woff2":
+			designChanged = true
+		default:
+			goChanged = true
+		}
+	}
+	for p := range before {
+		if _, ok := after[p]; !ok {
+			goChanged = true
+		}
+	}
+	return goChanged, designChanged
+}
+
+// androidProject is the generated Gradle project next to the goi project.
+type androidProject struct {
+	dir string
+	id  string
+}
+
+// ensureAndroidProject writes the Gradle project the first time a project is
+// run on a phone. A hand-edited android/ directory is left alone.
+func ensureAndroidProject(dir string, cfg config) (androidProject, error) {
+	project := androidProject{dir: filepath.Join(dir, "android"), id: cfg.ID}
+	if isDir(project.dir) {
+		return project, nil
+	}
+	files := androidProjectFiles(cfg)
+	for name, content := range files {
+		full := filepath.Join(project.dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return project, err
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			return project, err
+		}
+	}
+	for _, d := range []string{
+		filepath.Join(project.dir, "app", "libs"),
+		filepath.Join(project.dir, "app", "src", "main", "jniLibs", androidABI),
+	} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return project, err
+		}
+	}
+	return project, nil
+}
+
+// androidProjectFiles is the Gradle project, with the app's name and id filled
+// in. It is generated rather than embedded from files so a project carries one
+// small set of files a user can edit.
+func androidProjectFiles(cfg config) map[string]string {
+	name := strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(cfg.Name)
+	pkgPath := strings.ReplaceAll(cfg.ID, ".", "/")
+	return map[string]string{
+		"settings.gradle": fmt.Sprintf(`pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = '%s'
+include ":app"
+`, name),
+		"build.gradle": fmt.Sprintf(`// Code generated by goi run -d android.
+plugins {
+    id 'com.android.application' version '%s' apply false
+}
+`, androidAGP),
+		"app/build.gradle": fmt.Sprintf(`// Code generated by goi run -d android.
+plugins { id 'com.android.application' }
+
+android {
+    namespace '%[1]s'
+    compileSdk %[2]d
+
+    defaultConfig {
+        applicationId '%[1]s'
+        minSdk %[3]d
+        targetSdk %[2]d
+        versionCode 1
+        versionName '0.1'
+        ndk { abiFilters '%[4]s' }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packagingOptions {
+        jniLibs { useLegacyPackaging true }
+    }
+}
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.aar'])
+}
+`, cfg.ID, androidSDK, androidMinAPI, androidABI),
+		"app/src/main/AndroidManifest.xml": fmt.Sprintf(`<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:label="%s"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+`, cfg.Name),
+		"app/src/main/java/" + pkgPath + "/MainActivity.java": "package " + cfg.ID + `;
+
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+
+// Code generated by goi run -d android.
+
+public class MainActivity extends org.libsdl.app.SDLActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        ViewGroup content = findViewById(android.R.id.content);
+        View root = content.getChildAt(0);
+        if (root == null) {
+            return;
+        }
+        // Keep the SDL surface out of the system bars, so a design lays out in
+        // the safe area without engine support. An activity that hides the bars
+        // gets zero insets and the whole window back.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l, t, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                l = bars.left;
+                t = bars.top;
+                r = bars.right;
+                b = bars.bottom;
+            } else {
+                l = insets.getSystemWindowInsetLeft();
+                t = insets.getSystemWindowInsetTop();
+                r = insets.getSystemWindowInsetRight();
+                b = insets.getSystemWindowInsetBottom();
+            }
+            v.setPadding(l, t, r, b);
+            return WindowInsets.CONSUMED;
+        });
+        root.requestApplyInsets();
+    }
+}
+`,
+	}
+}

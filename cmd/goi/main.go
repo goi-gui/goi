@@ -248,14 +248,26 @@ func newInitCmd(goCmd commandRunner) *cobra.Command {
 }
 
 func newRunCmd(goRun runFunc) *cobra.Command {
-	return &cobra.Command{
+	var device string
+	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "run the entrypoint package with hot reload",
-		Args:  cobra.NoArgs,
+		Long: "Run the entrypoint package here, or with -d android on a phone plugged in over USB. A phone run builds the\n" +
+			"app as the shared library SDLActivity loads, installs it, and then keeps it in step with the project: a\n" +
+			"design edit is pushed to the device and reloaded there, a Go edit is rebuilt and installed again.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if device != "" {
+				if device != "android" {
+					return fmt.Errorf("goi run -d %s: only android is supported", device)
+				}
+				return runAndroidProject(".", cmd.OutOrStdout(), cmd.ErrOrStderr())
+			}
 			return runProject(".", goRun, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
+	cmd.Flags().StringVarP(&device, "device", "d", "", "run on a device instead of here (android)")
+	return cmd
 }
 
 func newBuildCmd(goRun runFunc) *cobra.Command {
