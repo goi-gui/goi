@@ -1337,6 +1337,12 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 			return c.tree.Dark(), true
 		case "os":
 			return c.tree.OS(), true
+		case "statusBarHeight":
+			top, _ := c.tree.Root.Insets()
+			return top, true
+		case "navigationBarHeight":
+			_, bottom := c.tree.Root.Insets()
+			return bottom, true
 		}
 		return nil, false
 	case "window":

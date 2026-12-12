@@ -467,6 +467,9 @@ var elements = func() []Element {
 			Prop{Name: "minimized", Type: TypeBool, Dirty: DirtyNone, Default: false},
 			Prop{Name: "maximized", Type: TypeBool, Dirty: DirtyNone, Default: false},
 			Prop{Name: "fullscreen", Type: TypeBool, Dirty: DirtyNone, Default: false},
+			// The system bar icon colour: `auto` follows whatever the design
+			// draws behind them, the other two force it.
+			Prop{Name: "barIcons", Type: TypeEnum, Dirty: DirtyNone, Enum: []string{"auto", "light", "dark"}, Default: "auto"},
 		)},
 		{Name: "Column", Children: true, Attrs: withCommon(
 			Prop{Name: "spacing", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},

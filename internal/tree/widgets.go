@@ -149,10 +149,42 @@ type Window struct {
 	platformKnown                          bool
 	// Fullscreen fills the display instead of showing a normal window.
 	Fullscreen Prop[bool]
+	// BarIcons chooses the status and navigation bar icon colour: "auto" reads
+	// what the design draws behind them, "light" forces light icons, "dark"
+	// forces dark ones. Only a phone has bars over the window.
+	BarIcons Prop[string]
+
+	// insetTop/insetBottom are the system bars the window sits under, in logical
+	// pixels, as the platform last reported them. `app.statusBarHeight` and
+	// `app.navigationBarHeight` read them; a design pads with them when it does
+	// not want to draw under the bars.
+	insetTop, insetBottom float64
 }
 
 // Kind implements Node.
 func (w *Window) Kind() string { return "Window" }
+
+// SetInsets records the system bars the window sits under and reports whether
+// either changed. A design padding with `app.statusBarHeight` needs the layout
+// redone when it does.
+func (w *Window) SetInsets(top, bottom float64) bool {
+	if w == nil {
+		return false
+	}
+	if w.insetTop == top && w.insetBottom == bottom {
+		return false
+	}
+	w.insetTop, w.insetBottom = top, bottom
+	return true
+}
+
+// Insets returns the system bar heights in logical pixels.
+func (w *Window) Insets() (top, bottom float64) {
+	if w == nil {
+		return 0, 0
+	}
+	return w.insetTop, w.insetBottom
+}
 
 // SetPlatformState records the state the platform actually reported, so a design
 // reading `window.minimized` sees the truth, and reports whether either value
@@ -188,6 +220,7 @@ func (w *Window) namedProps() []NamedProp {
 		BoolProp(&w.NodeBase, "minimized", DirtyPaint, &w.Minimized),
 		BoolProp(&w.NodeBase, "maximized", DirtyPaint, &w.Maximized),
 		BoolProp(&w.NodeBase, "fullscreen", DirtyPaint, &w.Fullscreen),
+		EnumProp(&w.NodeBase, "barIcons", DirtyPaint, &w.BarIcons, BarIconsValues),
 	)
 }
 
@@ -207,6 +240,11 @@ var AlignSelfValues = []string{"start", "center", "end", "stretch"}
 
 // TitleBarValues are the two window chrome modes.
 var TitleBarValues = []string{"system", "custom"}
+
+// BarIconsValues are the ways the system bar icons can be chosen. `light` and
+// `dark` name the icon colour: light icons on a dark backdrop, dark icons on a
+// light one.
+var BarIconsValues = []string{"auto", "light", "dark"}
 
 // GridVariantValues are the grid layouts.
 var GridVariantValues = []string{"normal", "masonry"}

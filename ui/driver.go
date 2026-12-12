@@ -25,6 +25,11 @@ type gpuDriver struct {
 	// keyboard behind SDL's back, so a size change there needs a new surface.
 	kind  render.TargetKind
 	input *interactor
+	// barStatusLight and barNavLight are the last icon choices (-1 unknown), and
+	// barIconsAt when they were made, so a scrolling backdrop does not flicker.
+	barStatusLight int
+	barNavLight    int
+	barIconsAt     time.Time
 
 	stopped atomic.Bool
 	closing bool
@@ -143,11 +148,13 @@ func (a *App) initWindow(w *Window) error {
 		meas.lib.SetFamilyResolver(a.resolveSystemFamily)
 	}
 	d := &gpuDriver{
-		app:    a,
-		win:    pw,
-		gpu:    gpu,
-		kind:   render.TargetKind(kind),
-		engine: layout.New(meas),
+		app:            a,
+		win:            pw,
+		gpu:            gpu,
+		kind:           render.TargetKind(kind),
+		barStatusLight: barIconsUnread,
+		barNavLight:    barIconsUnread,
+		engine:         layout.New(meas),
 	}
 	d.list.Measure = func(s string, size float64, weight int) float64 {
 		w, _ := meas.MeasureWeight(s, size, weight)
@@ -323,6 +330,17 @@ func (a *App) frame() {
 		} else {
 			d.pendingW, d.pendingH, d.pendingScale = fw, fh, d.win.Scale()
 			d.resized = true
+		}
+	}
+
+	// The system bars a phone sits under, in logical pixels: a design pads with
+	// them when it does not want to draw under them. A platform without bars
+	// reports zero, so the layout only hears about a real change.
+	if a.win.tree.Root != nil {
+		scale := float64(maxScale(d.pendingScale))
+		if top, bottom := platform.SystemInsets(); a.win.tree.Root.SetInsets(top/scale, bottom/scale) {
+			a.win.tree.Root.Base().MarkDirty(tree.DirtyLayout)
+			a.needsFrame = true
 		}
 	}
 
@@ -550,6 +568,7 @@ func (a *App) frame() {
 		d.list.Theme = theme
 		d.list.Build(a.win.tree, lw, lh)
 	}
+	d.updateBarIcons(lw, lh)
 	if err := d.gpu.Render(&d.list, d.pendingW, d.pendingH); err != nil {
 		a.reportError(err)
 	} else {

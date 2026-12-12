@@ -498,16 +498,24 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         if (root == null) {
             return;
         }
-        // Keep the SDL surface out of the system bars, so a design lays out in
-        // the safe area without engine support. An activity that hides the bars
-        // gets zero insets and the whole window back.
+        // Edge-to-edge, which Android 15 asks for anyway: the window covers the
+        // display, the activity draws under the system bars, and the listener
+        // below reports their heights to the app instead of insetting the
+        // surface. Before API 30 the insets cannot tell the navigation bar from
+        // the keyboard, so those versions keep the safe-area layout and the
+        // design reads zero.
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+        // The design draws under the status and navigation bars, so the surface
+        // keeps the whole window. The bars are reported to the app instead:
+        // a design pads with app.statusBarHeight and app.navigationBarHeight
+        // when it does not want to draw under them.
         //
-        // The keyboard is an inset like them: the surface ends above it, so the
-        // field the user is typing into stays on screen, which is what an
-        // adjustResize window does and what a design with its own layout needs
-        // to hear about through a resize.
+        // The keyboard is the one inset that still shrinks the surface, so the
+        // field the user is typing into stays on screen.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int l, t, r, b;
+            int l = 0, r = 0, b = 0, top = 0, bottom = 0;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(
                         WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -519,17 +527,21 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                     hideKeyboard();
                 }
                 imeBottom = ime.bottom;
-                l = Math.max(bars.left, ime.left);
-                t = Math.max(bars.top, ime.top);
-                r = Math.max(bars.right, ime.right);
-                b = Math.max(bars.bottom, ime.bottom);
+                l = ime.left;
+                r = ime.right;
+                b = ime.bottom;
+                top = bars.top;
+                bottom = bars.bottom;
             } else {
-                l = insets.getSystemWindowInsetLeft();
-                t = insets.getSystemWindowInsetTop();
-                r = insets.getSystemWindowInsetRight();
-                b = insets.getSystemWindowInsetBottom();
+                // The old insets lump the navigation bar and the keyboard
+                // together, so the surface keeps clear of both and the design
+                // hears nothing.
+                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                return insets;
             }
-            v.setPadding(l, t, r, b);
+            v.setPadding(l, 0, r, b);
+            goiInsets(top, bottom);
             // The insets are passed on: SDL listens on the surface below and
             // stops asking for the keyboard once it hears the keyboard is gone.
             // Consuming them here left it believing the keyboard was still up.
@@ -537,6 +549,7 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         });
         root.requestApplyInsets();
         showSplash(content);
+        startBarIconsPoll();
 
         // Android 13 and newer route the back gesture through a dispatcher
         // instead of onBackPressed; registering here makes the gesture and the
@@ -558,6 +571,78 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     private static native void goiBack();
 
     private static native void goiImeHidden();
+
+    // goiInsets reports the system bars the window sits under, in pixels.
+    private static native void goiInsets(int top, int bottom);
+
+    // goiBarIcons reports the icon colour the app chose for the bars: -1 leaves
+    // it to the system, bit 0 is light status icons, bit 1 light navigation
+    // icons.
+    private static native int goiBarIcons();
+
+    private final Handler barIconsHandler = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onDestroy() {
+        barIconsHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    // startBarIconsPoll asks the app for the bar icon colour a few times a
+    // second. The app decides from what it draws behind each bar, so the poll is
+    // the return path and needs no native callback into Java.
+    private void startBarIconsPoll() {
+        final Handler handler = barIconsHandler;
+        handler.postDelayed(new Runnable() {
+            private int last = -2;
+
+            @Override
+            public void run() {
+                int bits = goiBarIcons();
+                if (bits != last) {
+                    last = bits;
+                    applyBarIcons(bits);
+                }
+                handler.postDelayed(this, 200);
+            }
+        }, 200);
+    }
+
+    // applyBarIcons asks the system for light or dark bar icons, following what
+    // the design draws behind them.
+    private void applyBarIcons(int bits) {
+        if (bits < 0) {
+            return;
+        }
+        boolean lightStatus = (bits & 1) != 0;
+        boolean lightNav = (bits & 2) != 0;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c == null) {
+                return;
+            }
+            int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            int appearance = 0;
+            // The system's "light bars" flag means dark icons on a light backdrop.
+            if (!lightStatus) {
+                appearance |= android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            }
+            if (!lightNav) {
+                appearance |= android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            }
+            c.setSystemBarsAppearance(appearance, mask);
+            return;
+        }
+        int flags = 0;
+        if (!lightStatus) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        }
+        if (!lightNav) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
 
     // hideKeyboard makes the keyboard stay down after the app let go of its
     // field. SDL asks for it again on its own while the window resizes around

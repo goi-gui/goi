@@ -1,0 +1,15 @@
+package ui
+
+import "github.com/goi-gui/goi/internal/platform"
+
+// SetSystemInsets hands the system bar heights the activity measured, in device
+// pixels, to the framework. A design reads them in logical pixels as
+// `app.statusBarHeight` and `app.navigationBarHeight`, and pads with them when it
+// does not want to draw under the bars. The generated Android entry calls it
+// from Java; an app has no reason to.
+func SetSystemInsets(top, bottom float64) { platform.SetSystemInsets(top, bottom) }
+
+// BarIconBits reports the system bar icon style to a platform that asks: -1 when
+// the design leaves it to the system, else bit 0 for light status bar icons and
+// bit 1 for light navigation bar icons. The generated Android entry calls it.
+func BarIconBits() int { return platform.BarIconBits() }

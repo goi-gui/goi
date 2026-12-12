@@ -818,6 +818,8 @@ func globalItems(ref string) []completionResult {
 			{"systemLanguage", "string", "the desktop's language as an ISO 639-1 code, e.g. tr or en"},
 			{"dark", "bool", "true when the resolved scheme is dark"},
 			{"os", "string", "runtime.GOOS: linux, darwin, windows, freebsd"},
+			{"statusBarHeight", "number", "the status bar's height in logical pixels, 0 without one"},
+			{"navigationBarHeight", "number", "the navigation bar's height in logical pixels, 0 without one"},
 		}
 	case "window":
 		names = []member{
@@ -829,6 +831,7 @@ func globalItems(ref string) []completionResult {
 			{"maximizable", "bool", "whether the framework may maximize the window"},
 			{"resizable", "bool", "whether the user may resize the window"},
 			{"fullscreen", "bool", "whether the window fills the display"},
+			{"barIcons", "auto | light | dark", "the system bar icon colour; `auto` follows what the design draws behind them"},
 		}
 	default:
 		return nil
@@ -4581,6 +4584,12 @@ func propDoc(el string, p schema.Prop) string {
 		b.WriteString("\n\n`true` fills the display. A request when written; read the live " +
 			"state as `window.fullscreen` or with `Window.Fullscreen`. Reactive from Go, " +
 			"with no reload.")
+	case "barIcons":
+		b.WriteString("\n\nThe system bar icons: `auto` (the default) reads what the design " +
+			"draws behind each bar and picks light or dark icons to contrast with it, " +
+			"following scrolls and picture changes. `light` forces light icons on a " +
+			"dark backdrop and `dark` forces dark ones. Only a phone has system bars, " +
+			"so a desktop window ignores it.")
 	case "minWidth", "minHeight":
 		b.WriteString("\n\nThe smallest the element may lay out, and on `Window` the smallest the user " +
 			"may drag the native window.")

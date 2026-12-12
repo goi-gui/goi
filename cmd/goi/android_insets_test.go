@@ -1,0 +1,46 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestAndroidInsetsAndBarIconsWiring: Java calls the two natives through their
+// exact names, so a rename on either side is a crash on the phone and nothing
+// else. The activity and the generated entry have to agree.
+func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config{Name: "Counter", ID: "com.example.counter", Assets: "assets", Entrypoint: "."}
+	project, err := ensureAndroidProject(dir, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activity, err := os.ReadFile(filepath.Join(project.dir, "app", "src", "main", "java", "com", "example", "counter", "MainActivity.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"goiInsets(top, bottom);",
+		"startBarIconsPoll();",
+		"setDecorFitsSystemWindows(false);",
+		"private static native void goiInsets(int top, int bottom);",
+		"private static native int goiBarIcons();",
+	} {
+		if !strings.Contains(string(activity), want) {
+			t.Errorf("the activity does not carry %q", want)
+		}
+	}
+	entry := androidEntrySource(cfg.ID)
+	for _, want := range []string{
+		"Java_com_example_counter_MainActivity_goiInsets",
+		"Java_com_example_counter_MainActivity_goiBarIcons",
+		"ui.SetSystemInsets(",
+		"ui.BarIconBits()",
+	} {
+		if !strings.Contains(entry, want) {
+			t.Errorf("the entry does not carry %q", want)
+		}
+	}
+}

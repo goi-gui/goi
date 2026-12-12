@@ -776,6 +776,7 @@ func newNode(name string) Node {
 			Minimized:       newProp(nil, "minimized", DirtyPaint, false),
 			Maximized:       newProp(nil, "maximized", DirtyPaint, false),
 			Fullscreen:      newProp(nil, "fullscreen", DirtyPaint, false),
+			BarIcons:        newProp(nil, "barIcons", DirtyPaint, "auto"),
 		}
 	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
 		c := Container{
