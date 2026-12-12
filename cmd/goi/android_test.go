@@ -178,7 +178,7 @@ func TestPatchAndroidManifestAddsPermissionsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := patchAndroidManifest(path, permissions); err != nil {
+		if err := patchAndroidManifest(path, permissions, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -209,7 +209,7 @@ func TestPatchAndroidManifestAddsPermissionsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := patchAndroidManifest(path, more); err != nil {
+	if err := patchAndroidManifest(path, more, ""); err != nil {
 		t.Fatal(err)
 	}
 	late, err := os.ReadFile(path)

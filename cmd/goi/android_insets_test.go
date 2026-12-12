@@ -29,16 +29,19 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"private static native int goiBarIcons();",
 		"private static native int goiInputType();",
 		"applyInputType(goiInputType());",
+		"private static native String goiShare();",
+		"shareText(share);",
 	} {
 		if !strings.Contains(string(activity), want) {
 			t.Errorf("the activity does not carry %q", want)
 		}
 	}
-	entry := androidEntrySource(cfg.ID, true)
+	entry := androidEntrySource(cfg.ID, cfg, true)
 	for _, want := range []string{
 		"Java_com_example_counter_MainActivity_goiInsets",
 		"Java_com_example_counter_MainActivity_goiBarIcons",
 		"Java_com_example_counter_MainActivity_goiInputType",
+		"Java_com_example_counter_MainActivity_goiShare",
 		"ui.SetSystemInsets(",
 		"ui.BarIconBits()",
 	} {

@@ -34,18 +34,30 @@ func TestAndroidProjectCarriesTheVersion(t *testing.T) {
 // TestAndroidEntryDropsTheDevLog: a release entry keeps the splash and the JNI
 // hooks but writes no log and reads no pushed design.
 func TestAndroidEntryDropsTheDevLog(t *testing.T) {
-	dev := androidEntrySource("com.example.app", true)
+	dev := androidEntrySource("com.example.app", config{}, true)
 	if !strings.Contains(dev, "\tgoiDevLog()") || !strings.Contains(dev, "goiDevDesign()") {
 		t.Fatal("the development entry has no dev log")
 	}
-	release := androidEntrySource("com.example.app", false)
+	release := androidEntrySource("com.example.app", config{}, false)
 	if strings.Contains(release, "\tgoiDevLog()") || strings.Contains(release, "if dir := goiDevDesign()") {
 		t.Fatal("the release entry still turns on the development log")
 	}
-	for _, want := range []string{"goiDismissSplash()", "main()", "goiInsets", "goiInputType"} {
+	for _, want := range []string{"goiDismissSplash()", "main()", "goiInsets", "goiInputType", "goiShare"} {
 		if !strings.Contains(release, want) {
 			t.Errorf("the release entry does not carry %q", want)
 		}
+	}
+}
+
+// TestAndroidEntryPinsTheOrientation: a design that names one gets it before the
+// window exists, which is when SDL reads its own orientation hint.
+func TestAndroidEntryPinsTheOrientation(t *testing.T) {
+	cfg := config{Android: android{Orientation: "portrait"}}
+	if src := androidEntrySource("com.example.app", cfg, false); !strings.Contains(src, `ui.SetOrientation("portrait")`) {
+		t.Fatal("the entry does not pin the orientation")
+	}
+	if src := androidEntrySource("com.example.app", config{}, false); strings.Contains(src, "ui.SetOrientation(") {
+		t.Fatal("the entry pins an orientation nobody asked for")
 	}
 }
 
@@ -100,7 +112,7 @@ func TestAndroidManifestSurvivesConfigChanges(t *testing.T) {
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := patchAndroidManifest(path, nil); err != nil {
+	if err := patchAndroidManifest(path, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)
@@ -111,6 +123,23 @@ func TestAndroidManifestSurvivesConfigChanges(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("configChanges does not keep %q from restarting the app:\n%s", want, b)
 		}
+	}
+
+	// An orientation the design names is added to the activity, and a later
+	// value replaces it.
+	if err := patchAndroidManifest(path, nil, "portrait"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), `android:screenOrientation="portrait"`) {
+		t.Fatalf("the orientation was not added:\n%s", b)
+	}
+	if err := patchAndroidManifest(path, nil, "landscape"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(path)
+	if !strings.Contains(string(b), `android:screenOrientation="landscape"`) ||
+		strings.Contains(string(b), `android:screenOrientation="portrait"`) {
+		t.Fatalf("the orientation was not replaced:\n%s", b)
 	}
 }
 

@@ -31,6 +31,7 @@ func sdlInit() error {
 	if wantWaylandDriver(os.Getenv) {
 		_ = sdl.SetHint(sdl.HINT_VIDEO_DRIVER, "wayland")
 	}
+	applyOrientationHint()
 	// Video starts later, after the design is known: a WebView imports GTK's
 	// wl_display before SDL connects, and a design without one starts SDL's own.
 	return sdl.Init(sdl.INIT_EVENTS)

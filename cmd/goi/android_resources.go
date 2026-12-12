@@ -59,7 +59,15 @@ func ensureAndroidResources(dir string, cfg config, project androidProject) erro
 	if err != nil {
 		return err
 	}
-	return patchAndroidManifest(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"), permissions)
+	// Haptics are a normal permission: every app may buzz, and a design that
+	// never calls ui.Haptic simply never does.
+	permissions = append(permissions, "android.permission.VIBRATE")
+	orientation := strings.TrimSpace(cfg.Android.Orientation)
+	if orientation != "" && !validAndroidOrientation(orientation) {
+		return fmt.Errorf("android.orientation: %q is not an Android orientation; use one of %s",
+			orientation, strings.Join(androidOrientations, ", "))
+	}
+	return patchAndroidManifest(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"), permissions, orientation)
 }
 
 // refreshGeneratedActivity replaces an activity goi wrote, so a project that
@@ -249,6 +257,21 @@ func androidResourceFiles() map[string]string {
 	}
 }
 
+// setManifestAttribute gives the activity one attribute, replacing it when the
+// manifest already carries it and adding it next to the activity's name when it
+// does not.
+func setManifestAttribute(text, name, value string) string {
+	prefix := name + `="`
+	if start := strings.Index(text, prefix); start >= 0 {
+		if end := strings.Index(text[start+len(prefix):], `"`); end >= 0 {
+			return text[:start] + prefix + value + text[start+len(prefix)+end:]
+		}
+	}
+	return strings.Replace(text,
+		`android:name=".MainActivity"`,
+		`android:name=".MainActivity"`+"\n            "+prefix+value+`"`, 1)
+}
+
 // androidPermissions turns goi.yaml's list into the names a manifest declares,
 // in the order written and without repeats. A bare name is what a person writes
 // ("internet"); a dotted one is already a manifest name.
@@ -281,7 +304,7 @@ func androidPermissions(list []string) ([]string, error) {
 // generated activity at the GoiTheme and gives the app its icon. A manifest that
 // already says something else is left alone, and a permission it already
 // declares is not repeated.
-func patchAndroidManifest(path string, permissions []string) error {
+func patchAndroidManifest(path string, permissions []string, orientation string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -313,6 +336,9 @@ func patchAndroidManifest(path string, permissions []string) error {
 	patched = strings.ReplaceAll(patched,
 		`android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"`,
 		`android:configChanges="`+androidConfigChanges+`"`)
+	if orientation != "" {
+		patched = setManifestAttribute(patched, "android:screenOrientation", orientation)
+	}
 	if !strings.Contains(patched, "android:icon=") {
 		patched = strings.Replace(patched, "<application",
 			"<application\n        android:icon=\"@mipmap/ic_launcher\"\n        android:roundIcon=\"@mipmap/ic_launcher\"", 1)

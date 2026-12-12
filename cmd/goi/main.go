@@ -193,6 +193,9 @@ type android struct {
 	// they never land in goi.yaml.
 	Keystore string `yaml:"keystore"`
 	KeyAlias string `yaml:"keyAlias"`
+	// Orientation pins the activity to one orientation, such as portrait or
+	// landscape. Empty follows the phone's own setting.
+	Orientation string `yaml:"orientation"`
 }
 
 // commandRunner runs one go command in dir. It is a value so tests can record
