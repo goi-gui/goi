@@ -31,8 +31,9 @@ type gpuDriver struct {
 	barNavLight    int
 	barIconsAt     time.Time
 	// imeNow is how much of the window the keyboard takes, in logical pixels, as
-	// the design eases towards the reported height.
-	imeNow float64
+	// the design eases towards the reported height, and imeVel how fast that is
+	// changing: the spring that keeps the design with the keyboard.
+	imeNow, imeVel float64
 
 	stopped atomic.Bool
 	closing bool
