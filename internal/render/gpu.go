@@ -1177,11 +1177,17 @@ func (g *GPU) RebindSurface(display, window uintptr, kind TargetKind) error {
 	if g.closed {
 		return nil
 	}
+	// The old surface goes first: Android's Vulkan backend refuses a second
+	// surface on a window that still has one, which is exactly the keyboard's
+	// case, where the window is the same and only its size changed.
+	if g.surface != nil {
+		g.surface.Release()
+		g.surface = nil
+	}
 	surface, err := createSurface(g.instance, display, window, kind)
 	if err != nil {
 		return fmt.Errorf("wgpu surface: %w", err)
 	}
-	old := g.surface
 	g.surface = surface
 	// The old surface's images are gone with its window, so the sizes the
 	// cached targets were made for no longer describe anything.
@@ -1190,13 +1196,7 @@ func (g *GPU) RebindSurface(display, window uintptr, kind TargetKind) error {
 		g.backdrop.release()
 		g.backdrop = nil
 	}
-	if err := g.configure(); err != nil {
-		return err
-	}
-	if old != nil {
-		old.Release()
-	}
-	return nil
+	return g.configure()
 }
 
 // Render converts the display list to instances, uploads them and draws.

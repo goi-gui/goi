@@ -375,6 +375,9 @@ func (p *Window) contentScale() float32 {
 
 // FramebufferSize returns the device-pixel size of the client area.
 func (p *Window) FramebufferSize() (int, int) {
+	if w, h := surfaceSize(p.win); w > 0 && h > 0 {
+		return w, h
+	}
 	w, h := sdlWindowSizePixels(p.win)
 	if w <= 0 || h <= 0 {
 		return p.width, p.height

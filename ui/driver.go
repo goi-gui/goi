@@ -21,7 +21,10 @@ type gpuDriver struct {
 	gpu    render.Renderer
 	list   paint.List
 	engine *layout.Engine
-	input  *interactor
+	// kind is the surface the renderer draws into. Android shrinks it for the
+	// keyboard behind SDL's back, so a size change there needs a new surface.
+	kind  render.TargetKind
+	input *interactor
 
 	stopped atomic.Bool
 	closing bool
@@ -143,6 +146,7 @@ func (a *App) initWindow(w *Window) error {
 		app:    a,
 		win:    pw,
 		gpu:    gpu,
+		kind:   render.TargetKind(kind),
 		engine: layout.New(meas),
 	}
 	d.list.Measure = func(s string, size float64, weight int) float64 {
@@ -306,8 +310,25 @@ func (a *App) frame() {
 		a.needsFrame = true
 	}
 
+	// A phone shrinks the surface for the keyboard through the activity's insets,
+	// and SDL reports the window rather than the surface, so a size change can
+	// arrive with no event at all. Reading the framebuffer every frame keeps the
+	// swapchain the size of the surface; without it the presented image is
+	// stretched to a size the renderer never adopted.
+	if fw, fh := d.win.FramebufferSize(); fw > 0 && fh > 0 && (fw != d.pendingW || fh != d.pendingH) {
+		// Through the input path, so the tree lays out again for the new size:
+		// a resize the renderer adopts alone leaves the design at the old one.
+		if d.input != nil {
+			d.input.Resize(fw, fh, d.win.Scale())
+		} else {
+			d.pendingW, d.pendingH, d.pendingScale = fw, fh, d.win.Scale()
+			d.resized = true
+		}
+	}
+
 	if d.resized {
 		d.resized = false
+		logg().Debug(logCtx, "ui: framebuffer", "width", d.pendingW, "height", d.pendingH, "scale", d.pendingScale)
 		if err := d.gpu.Resize(d.pendingW, d.pendingH, d.pendingScale); err != nil {
 			a.reportError(err)
 			return
@@ -317,6 +338,7 @@ func (a *App) frame() {
 		scale := maxScale(d.pendingScale)
 		a.win.width = int(float64(d.pendingW) / float64(scale))
 		a.win.height = int(float64(d.pendingH) / float64(scale))
+		logg().Debug(logCtx, "ui: logical", "width", a.win.width, "height", a.win.height)
 	}
 
 	// Advance animations before the frame check so they can ask for a frame.
