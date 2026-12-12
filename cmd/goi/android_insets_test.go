@@ -38,6 +38,8 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"onRequestPermissionsResult(int requestCode",
 		"private static native String goiFileRequest();",
 		"private static native void goiFileResult(String paths);",
+		"private static native void goiFontScale(float scale);",
+		"onConfigurationChanged(Configuration newConfig)",
 		"openFilePicker(pick);",
 		"copyPicked(android.net.Uri uri)",
 	} {
@@ -56,6 +58,7 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"Java_com_example_counter_MainActivity_goiPermissionResult",
 		"Java_com_example_counter_MainActivity_goiFileRequest",
 		"Java_com_example_counter_MainActivity_goiFileResult",
+		"Java_com_example_counter_MainActivity_goiFontScale",
 		"ui.SetSystemInsets(",
 		"ui.BarIconBits()",
 	} {

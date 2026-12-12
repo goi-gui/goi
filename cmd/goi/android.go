@@ -551,6 +551,7 @@ func androidActivitySource(id string) string {
 package ` + id + `;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -632,6 +633,7 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         root.requestApplyInsets();
         showSplash(content);
         startSystemPoll();
+        goiFontScale(getResources().getConfiguration().fontScale);
 
         // Android 13 and newer route the back gesture through a dispatcher
         // instead of onBackPressed; registering here makes the gesture and the
@@ -648,6 +650,14 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     @Override
     public void onBackPressed() {
         goiBack();
+    }
+
+    // onConfigurationChanged keeps the font-size setting current: SDL handles
+    // the theme and the locale itself, and this is goi's half of the change.
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        goiFontScale(newConfig.fontScale);
     }
 
     private static native void goiBack();
@@ -686,6 +696,10 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // goiFileResult is the picked paths, newline separated, or null when the
     // user canceled.
     private static native void goiFileResult(String paths);
+
+    // goiFontScale is the phone's font-size setting, which a design reads as
+    // app.textScale.
+    private static native void goiFontScale(float scale);
 
     private static final int GOI_PERMISSION_REQUEST = 4101;
     private static final int GOI_FILE_REQUEST = 4103;

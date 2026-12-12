@@ -463,6 +463,9 @@ func (a *App) frame() {
 	// because a design's conditional may read them. They come from the resolved
 	// scheme only, so they need no expression pass first.
 	a.win.tree.SetMode(modeFor(themeFor(a.win)))
+	// A phone's font-size setting reaches a design as `app.textScale`; the
+	// framework's own text keeps its sizes.
+	a.win.tree.SetTextScale(platform.TextScale())
 	// Expressions run before the theme resolver: a conditional can pick a role,
 	// and the role then resolves in the same frame. They also run before the
 	// frame check, because a Go property change may be what an expression reads.

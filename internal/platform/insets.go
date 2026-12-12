@@ -17,6 +17,7 @@ var (
 	systemInsetRight  atomic.Uint64
 	systemInsetBottom atomic.Uint64
 	imeInset          atomic.Uint64
+	textScale         atomic.Uint64
 	barIconBits       atomic.Int32
 )
 
@@ -49,6 +50,25 @@ func SystemInsets() (left, top, right, bottom float64) {
 // device pixels. The surface keeps the whole window; the design is what makes
 // room for the keyboard.
 func ImeInset() float64 { return math.Float64frombits(imeInset.Load()) }
+
+// SetTextScale records the phone's font-size setting: 1 is the design's own
+// sizes, 1.3 a third larger. A design reads it as app.textScale; the framework
+// draws its own text as designed.
+func SetTextScale(scale float64) {
+	if scale <= 0 {
+		scale = 1
+	}
+	textScale.Store(math.Float64bits(scale))
+	PostEmptyEvent()
+}
+
+// TextScale returns the system font-size setting, 1 when the platform has none.
+func TextScale() float64 {
+	if v := math.Float64frombits(textScale.Load()); v > 0 {
+		return v
+	}
+	return 1
+}
 
 // SetBarIconStyle records whether the status and navigation bar icons should be
 // light, for a window whose design draws a dark colour behind them.

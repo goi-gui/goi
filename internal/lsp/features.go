@@ -823,6 +823,7 @@ func globalItems(ref string) []completionResult {
 			{"safeAreaLeft", "number", "the cutout on the left edge in logical pixels, 0 without one"},
 			{"safeAreaRight", "number", "the cutout on the right edge in logical pixels, 0 without one"},
 			{"keyboardHeight", "number", "how much of the window the on-screen keyboard takes, 0 without one"},
+			{"textScale", "number", "the phone's font-size setting, 1 when it has none"},
 		}
 	case "window":
 		names = []member{

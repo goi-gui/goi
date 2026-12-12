@@ -90,6 +90,10 @@ type Tree struct {
 	// systemLanguage is the desktop's preferred language code, read once at
 	// startup and again on a locale change. `app.systemLanguage` exposes it.
 	systemLanguage string
+	// textScale is the phone's font-size setting, 1 when it has none. A design
+	// reads it as `app.textScale` and can size its type from it; the framework
+	// draws its own text at the sizes it always did.
+	textScale float64
 	// i18n is the design's catalog, nil when the app ships no i18n folder. The
 	// language pair follows it: an empty code means "use systemLanguage", which
 	// is why both defaults need no startup write.

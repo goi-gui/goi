@@ -27,6 +27,7 @@ func TestAppInsetNamesValidate(t *testing.T) {
 			paddingLeft:   app.safeAreaLeft
 			paddingRight:  app.safeAreaRight
 			marginBottom:  app.keyboardHeight
+			Text { text: "x" fontSize: 16 * app.textScale }
 		}
 	}`
 	if diag := validateSource(t, good); !diag.Empty() {

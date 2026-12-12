@@ -31,6 +31,11 @@ func Haptic(kind string) {
 // from asking for every orientation afterwards.
 func SetOrientation(value string) { platform.SetOrientationHint(value) }
 
+// SetTextScale records the phone's font-size setting, which a design reads as
+// `app.textScale`. The generated Android entry calls it when the setting
+// changes; an app has no reason to.
+func SetTextScale(scale float64) { platform.SetTextScale(scale) }
+
 // TakeShare returns the queued share text once. The generated Android entry
 // hands it to Java, which starts the chooser; an app has no reason to call it.
 func TakeShare() string { return platform.TakeShare() }

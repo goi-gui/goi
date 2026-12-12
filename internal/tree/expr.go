@@ -443,6 +443,22 @@ func (t *Tree) SystemMode() Mode { return t.systemMode }
 // `theme: app.systemMode`.
 func (t *Tree) SetSystemMode(m Mode) { t.systemMode = m }
 
+// TextScale returns the phone's font-size setting, 1 when the platform reports
+// none. A design reads it as `app.textScale`.
+func (t *Tree) TextScale() float64 {
+	if t == nil || t.textScale <= 0 {
+		return 1
+	}
+	return t.textScale
+}
+
+// SetTextScale records the system font-size setting.
+func (t *Tree) SetTextScale(v float64) {
+	if v > 0 {
+		t.textScale = v
+	}
+}
+
 // SystemLanguage returns the desktop's preferred language code ("tr", "en"), or
 // "" when the platform does not report one. A design reads it as
 // `app.systemLanguage`.
@@ -1351,6 +1367,8 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 			return right, true
 		case "keyboardHeight":
 			return c.tree.Root.Keyboard(), true
+		case "textScale":
+			return c.tree.TextScale(), true
 		}
 		return nil, false
 	case "window":
