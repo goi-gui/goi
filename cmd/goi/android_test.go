@@ -139,3 +139,84 @@ func TestEnsureAndroidResourcesUsesTheDesignIcon(t *testing.T) {
 		}
 	}
 }
+
+func TestAndroidPermissions(t *testing.T) {
+	got, err := androidPermissions([]string{"internet", " camera ", "android.permission.READ_CONTACTS", "internet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"android.permission.INTERNET", "android.permission.CAMERA", "android.permission.READ_CONTACTS"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	if _, err := androidPermissions([]string{"internet access"}); err == nil {
+		t.Error("a name with a space was accepted")
+	}
+}
+
+func TestPatchAndroidManifestAddsPermissionsOnce(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AndroidManifest.xml")
+	source := `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="Counter">
+        <activity android:name=".MainActivity" android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+    </application>
+</manifest>
+`
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	permissions, err := androidPermissions([]string{"internet", "camera"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := patchAndroidManifest(path, permissions); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, want := range []string{
+		`<uses-permission android:name="android.permission.CAMERA" />`,
+		`android:icon="@mipmap/ic_launcher"`,
+		`android:theme="@style/GoiTheme"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("manifest is missing %s:\n%s", want, text)
+		}
+	}
+	if n := strings.Count(text, "android.permission.INTERNET"); n != 1 {
+		t.Errorf("INTERNET is declared %d times:\n%s", n, text)
+	}
+	if n := strings.Count(text, "android.permission.CAMERA"); n != 1 {
+		t.Errorf("CAMERA is declared %d times:\n%s", n, text)
+	}
+
+	// A permission added later still lands: the manifest already carries the
+	// theme and the icon, so nothing else marks it as changed.
+	more, err := androidPermissions([]string{"internet", "camera", "microphone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := patchAndroidManifest(path, more); err != nil {
+		t.Fatal(err)
+	}
+	late, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(late), "android.permission.MICROPHONE") {
+		t.Errorf("a later permission was not added:\n%s", late)
+	}
+}

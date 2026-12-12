@@ -172,6 +172,16 @@ type config struct {
 	Assets     string   `yaml:"assets"`
 	RunFlags   []string `yaml:"runFlags"`
 	BuildFlags []string `yaml:"buildFlags"`
+	Android    android  `yaml:"android"`
+}
+
+// android is the phone side of a project: what the generated Android project
+// asks the system for.
+type android struct {
+	// Permissions are Android permissions, either as the short name a manifest
+	// uses in prose ("internet", "camera") or as the full
+	// "android.permission.CAMERA".
+	Permissions []string `yaml:"permissions"`
 }
 
 // commandRunner runs one go command in dir. It is a value so tests can record

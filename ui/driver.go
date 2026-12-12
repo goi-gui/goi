@@ -288,6 +288,9 @@ func (a *App) frame() {
 	if backRequested.Swap(false) && d.input != nil {
 		d.input.back()
 	}
+	if imeHidden.Swap(false) && d.input != nil {
+		d.input.blurField()
+	}
 
 	// Android hands back a new ANativeWindow when the app returns from the
 	// background, and everything drawn into the old one is gone. Rebinding is

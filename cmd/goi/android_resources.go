@@ -52,7 +52,11 @@ func ensureAndroidResources(dir string, cfg config, project androidProject) erro
 	if err := refreshGeneratedActivity(project, cfg.ID); err != nil {
 		return err
 	}
-	return patchAndroidManifest(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"))
+	permissions, err := androidPermissions(cfg.Android.Permissions)
+	if err != nil {
+		return err
+	}
+	return patchAndroidManifest(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"), permissions)
 }
 
 // refreshGeneratedActivity replaces an activity goi wrote, so a project that
@@ -175,14 +179,62 @@ func androidResourceFiles() map[string]string {
 	}
 }
 
-// patchAndroidManifest points the generated activity at the GoiTheme and gives
-// the app its icon. A manifest that already says something else is left alone.
-func patchAndroidManifest(path string) error {
+// androidPermissions turns goi.yaml's list into the names a manifest declares,
+// in the order written and without repeats. A bare name is what a person writes
+// ("internet"); a dotted one is already a manifest name.
+func androidPermissions(list []string) ([]string, error) {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(list))
+	for _, name := range list {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if !strings.Contains(name, ".") {
+			name = "android.permission." + strings.ToUpper(name)
+		}
+		for _, r := range name {
+			if !(r == '.' || r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+				return nil, fmt.Errorf("android.permissions: %q is not a permission name", name)
+			}
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out, nil
+}
+
+// patchAndroidManifest adds the permissions goi.yaml asks for, points the
+// generated activity at the GoiTheme and gives the app its icon. A manifest that
+// already says something else is left alone, and a permission it already
+// declares is not repeated.
+func patchAndroidManifest(path string, permissions []string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	text := string(b)
+	original := string(b)
+	text := original
+
+	if tag := strings.Index(text, "<manifest"); tag >= 0 {
+		if end := strings.Index(text[tag:], ">"); end >= 0 {
+			at := tag + end + 1
+			var add strings.Builder
+			for _, permission := range permissions {
+				if strings.Contains(text, `android:name="`+permission+`"`) {
+					continue
+				}
+				fmt.Fprintf(&add, "\n    <uses-permission android:name=%q />", permission)
+			}
+			if add.Len() > 0 {
+				text = text[:at] + add.String() + text[at:]
+			}
+		}
+	}
+
 	patched := strings.ReplaceAll(text,
 		`android:theme="@android:style/Theme.NoTitleBar.Fullscreen"`,
 		`android:theme="@style/GoiTheme"`)
@@ -190,7 +242,7 @@ func patchAndroidManifest(path string) error {
 		patched = strings.Replace(patched, "<application",
 			"<application\n        android:icon=\"@mipmap/ic_launcher\"\n        android:roundIcon=\"@mipmap/ic_launcher\"", 1)
 	}
-	if patched == text {
+	if patched == original {
 		return nil
 	}
 	return os.WriteFile(path, []byte(patched), 0o644)

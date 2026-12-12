@@ -3075,6 +3075,15 @@ func (i *interactor) back() {
 	}
 }
 
+// blurField drops a focused field after the platform took the keyboard away. The
+// caret goes with it, so the next tap opens a keyboard again instead of typing
+// into a field that looks focused but has no input.
+func (i *interactor) blurField() {
+	if i.focus != nil {
+		i.setFocus(nil)
+	}
+}
+
 // key handles a key press in framework terms, so tests need no platform types.
 func (i *interactor) key(k tree.Key, mods tree.Mods) {
 	if k == tree.KeyEscape && (i.dragActive || i.dragCandidate != nil) {

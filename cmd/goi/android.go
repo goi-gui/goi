@@ -479,6 +479,10 @@ import java.io.File;
 import java.io.IOException;
 
 public class MainActivity extends org.libsdl.app.SDLActivity {
+    // imeBottom is the keyboard's last inset, so a keyboard that goes away on its
+    // own is told apart from one that was never there.
+    private int imeBottom;
+
     static {
         // The activity calls into the app, so the library has to be loaded even
         // before SDL runs it.
@@ -507,6 +511,12 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 android.graphics.Insets bars = insets.getInsets(
                         WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                if (imeBottom > 0 && ime.bottom == 0) {
+                    // The system took the keyboard away, as it does on back: the
+                    // app has to drop the field, or the keyboard comes back.
+                    goiImeHidden();
+                }
+                imeBottom = ime.bottom;
                 l = Math.max(bars.left, ime.left);
                 t = Math.max(bars.top, ime.top);
                 r = Math.max(bars.right, ime.right);
@@ -541,6 +551,8 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     }
 
     private static native void goiBack();
+
+    private static native void goiImeHidden();
 
     // showSplash covers the surface with the launcher icon on the theme colour,
     // the way Android draws its own splash, and takes it down once the library

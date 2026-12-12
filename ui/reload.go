@@ -339,6 +339,18 @@ func carryScroll(old, fresh *tree.Tree) {
 // backRequested is set by RequestBack and consumed by the next frame.
 var backRequested atomic.Bool
 
+// imeHidden is set by NotifyImeHidden and consumed by the next frame.
+var imeHidden atomic.Bool
+
+// NotifyImeHidden tells the running app the system took the keyboard away. A
+// phone does that on its own when the user presses back, and the field that owns
+// it has to let go: a field that stays focused would look editable while nothing
+// can be typed into it, and the platform would keep the keyboard's state alive.
+func NotifyImeHidden() {
+	imeHidden.Store(true)
+	platform.PostEmptyEvent()
+}
+
 // RequestBack asks the running app to handle Android's back button: the
 // generated activity calls it from onBackPressed, where the platform would
 // otherwise finish the activity. The request is applied on the next frame, on
