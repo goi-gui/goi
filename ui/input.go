@@ -196,6 +196,13 @@ type interactor struct {
 	mapLastX, mapLastY   float64
 	mapClickAt           time.Time
 	mapClickX, mapClickY float64
+
+	// selMenu is the field whose copy/paste bar is open, and the long-press
+	// clock that opens it. fieldPressX/Y is where the press landed, so a drag
+	// before half a second cancels the word selection.
+	selMenu                  *tree.Component
+	fieldTimer               *time.Timer
+	fieldPressX, fieldPressY float64
 }
 
 // Gesture timings, the ones Flutter uses: a press that stays inside the slop for
@@ -273,6 +280,8 @@ func (i *interactor) resetPointerState() {
 	i.termSel, i.termMouse = nil, nil
 	i.termSelOn, i.termSelMoved = false, false
 	i.dragging, i.selecting, i.scrolled = false, false, false
+	i.stopFieldTimer()
+	i.selMenu = nil
 	i.gestureDown, i.gesturePanned, i.gestureLong = false, false, false
 	i.resizeCol = nil
 	i.dragCandidate, i.dragNode, i.dragLast = nil, nil, nil
@@ -749,8 +758,16 @@ func (i *interactor) MouseMove(x, y float64) {
 		return
 	}
 	if i.selecting && i.textField != nil {
-		i.dragX, i.dragY = x, y
-		i.caretFromPoint(i.textField, x, y, true)
+		if i.fieldTimer != nil &&
+			(math.Abs(x-i.fieldPressX) > gestureSlop || math.Abs(y-i.fieldPressY) > gestureSlop) {
+			i.stopFieldTimer()
+		}
+		// A touch emits a motion event at the press point itself; extending the
+		// selection there would collapse the word a long press just selected.
+		if x != i.dragX || y != i.dragY {
+			i.dragX, i.dragY = x, y
+			i.caretFromPoint(i.textField, x, y, true)
+		}
 		return
 	}
 	if i.dragScroll(x, y) {
@@ -998,6 +1015,9 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	i.app.pressWebview = nil
 	i.event("MouseDown", "x", x, "y", y, "button", button, "shift", shift)
 	i.cursorX, i.cursorY = x, y
+	if button == 0 && i.pressSelMenu(x, y) {
+		return
+	}
 	hit := i.hit(x, y)
 	if button == 0 {
 		i.clickOutside(hit, x, y)
@@ -1144,8 +1164,9 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		if button == 0 {
 			i.textField = field
 			i.selecting = true
-			i.dragX = x
+			i.dragX, i.dragY = x, y
 			i.pressText(field, x, y, shift)
+			i.armFieldLongPress(field, x, y)
 		}
 		return
 	}
@@ -1387,6 +1408,7 @@ func (i *interactor) endPress() {
 	i.scrolled = false
 	i.textField = nil
 	i.selecting = false
+	i.stopFieldTimer()
 	i.scrollbar = nil
 	i.mapNode = nil
 }
@@ -3682,6 +3704,9 @@ func (i *interactor) setFocus(c *tree.Component) {
 	if i.focus == c {
 		return
 	}
+	if i.selMenu != nil && i.selMenu != c {
+		i.closeSelMenu()
+	}
 	if i.focus != nil {
 		// Leaving a field ends its composition: the input method will not
 		// commit text for a field the user has left.
@@ -4454,6 +4479,7 @@ func isMultiline(c *tree.Component) bool {
 // pressText handles a press inside a field: single click places the caret,
 // shift-click extends, double click selects a word, triple click selects all.
 func (i *interactor) pressText(f *tree.Component, x, y float64, shift bool) {
+	i.closeSelMenu()
 	idx := i.indexAtXY(f, x, y)
 	now := time.Now()
 	multi := f == i.lastField && now.Sub(i.lastClick) < 400*time.Millisecond &&
@@ -4479,6 +4505,92 @@ func (i *interactor) pressText(f *tree.Component, x, y float64, shift bool) {
 		f.MoveCaret(idx, false)
 	}
 	f.ResetCaretBlink()
+	f.Base().MarkDirty(tree.DirtyPaint)
+	i.markDirty()
+}
+
+// armFieldLongPress starts the clock that turns a still press in a field into a
+// word selection. Moving past the slop cancels it, so a drag selects text
+// instead.
+func (i *interactor) armFieldLongPress(f *tree.Component, x, y float64) {
+	i.stopFieldTimer()
+	i.fieldPressX, i.fieldPressY = x, y
+	i.fieldTimer = time.AfterFunc(gestureLongPress, func() {
+		if i.app != nil {
+			i.app.Post(func() { i.fireFieldLongPress(f) })
+		}
+	})
+}
+
+func (i *interactor) stopFieldTimer() {
+	if i.fieldTimer != nil {
+		i.fieldTimer.Stop()
+		i.fieldTimer = nil
+	}
+}
+
+// fireFieldLongPress selects the word under the finger and opens the copy/paste
+// bar, the way a phone does. The keyboard stays up: the field keeps focus.
+func (i *interactor) fireFieldLongPress(f *tree.Component) {
+	i.fieldTimer = nil
+	if i.textField != f || !i.selecting {
+		return
+	}
+	idx := i.indexAtXY(f, i.fieldPressX, i.fieldPressY)
+	a, b := wordBounds(f.Text.Get(), idx)
+	f.SelAnchor, f.Caret = a, b
+	f.ShowSelMenu = true
+	f.ResetCaretBlink()
+	i.selMenu = f
+	f.Base().MarkDirty(tree.DirtyPaint)
+	i.markDirty()
+	// A tick under the finger is the half of the feedback the eye misses.
+	platform.Haptic(0.3, 15)
+}
+
+// pressSelMenu handles a press while the selection bar is open. It reports
+// whether the bar took the press; a press anywhere else closes it and returns
+// false, so the press still lands where it was aimed.
+func (i *interactor) pressSelMenu(x, y float64) bool {
+	f := i.selMenu
+	if f == nil {
+		return false
+	}
+	bar, buttons := tree.SelectionMenuRects(absoluteRect(f.Node()))
+	if !bar.Contains(x, y) {
+		i.closeSelMenu()
+		return false
+	}
+	for idx, b := range buttons {
+		if !b.Contains(x, y) {
+			continue
+		}
+		switch idx {
+		case 0:
+			i.copySelection(f)
+		case 1:
+			i.insert(f, i.clipboardText())
+		case 2:
+			f.SelectAll()
+			f.ResetCaretBlink()
+			f.Base().MarkDirty(tree.DirtyPaint)
+			i.markDirty()
+			return true
+		}
+		i.closeSelMenu()
+		return true
+	}
+	return true
+}
+
+// closeSelMenu hides the copy/paste bar.
+func (i *interactor) closeSelMenu() {
+	f := i.selMenu
+	i.selMenu = nil
+	if f == nil {
+		return
+	}
+	f.ShowSelMenu = false
 	f.Base().MarkDirty(tree.DirtyPaint)
 	i.markDirty()
 }

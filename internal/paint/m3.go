@@ -412,8 +412,10 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.paintSlider(c, r, clip)
 	case "TextField":
 		l.paintTextField(c, r, clip)
+		l.paintSelectionMenu(c, r, clip)
 	case "SearchBar":
 		l.paintSearchBar(c, r, clip)
+		l.paintSelectionMenu(c, r, clip)
 	case "Tooltip":
 		l.queueTooltip(c, r, clip)
 	case "Card":
@@ -490,6 +492,7 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.paintColorPicker(c, r, clip)
 	case "TextArea":
 		l.paintTextArea(c, r, clip)
+		l.paintSelectionMenu(c, r, clip)
 	case "Code":
 		l.paintCode(c, r, clip)
 	case "Terminal":

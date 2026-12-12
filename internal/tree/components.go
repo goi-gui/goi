@@ -97,6 +97,9 @@ type Component struct {
 	Hover   bool
 	Pressed bool
 	Focused bool
+	// ShowSelMenu is set by the input layer when a long press opened the
+	// copy/paste/select-all bar, so paint draws it over the field.
+	ShowSelMenu bool
 	// autoFocusDone records that this appearance took focus, so a frame does
 	// not steal it back after the user moves on; hiding the field re-arms it.
 	autoFocusDone bool
