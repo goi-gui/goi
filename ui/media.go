@@ -860,6 +860,30 @@ func (a *App) playMedia(n tree.Node) {
 	a.needsFrame = true
 }
 
+// pauseAllMedia pauses every player that is running, for a phone that took the
+// surface away, and returns the nodes so the caller can resume exactly those.
+func (a *App) pauseAllMedia() []tree.Node {
+	if a.win == nil || a.win.tree == nil {
+		return nil
+	}
+	var paused []tree.Node
+	a.win.tree.Walk(func(n tree.Node) {
+		m, ok := tree.MediaNode(n)
+		if ok && m.Playing && !m.Paused {
+			a.pauseMedia(n)
+			paused = append(paused, n)
+		}
+	})
+	return paused
+}
+
+// resumeMedia restarts the players pauseAllMedia stopped.
+func (a *App) resumeMedia(nodes []tree.Node) {
+	for _, n := range nodes {
+		a.playMedia(n)
+	}
+}
+
 // pauseMedia stops the clock and the sound, keeping the position.
 func (a *App) pauseMedia(n tree.Node) {
 	m, ok := tree.MediaNode(n)

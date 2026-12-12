@@ -11,13 +11,16 @@ import (
 // Window wraps a live node tree. Its methods must only be called from the UI
 // goroutine (inside Bind or via App.Post).
 type Window struct {
-	tree      *tree.Tree
-	app       *App
-	title     string
-	width     int
-	height    int
-	binding   func(*Window) error
-	keys      tree.Event[tree.KeyEvent]
+	tree    *tree.Tree
+	app     *App
+	title   string
+	width   int
+	height  int
+	binding func(*Window) error
+	keys    tree.Event[tree.KeyEvent]
+	// lifecycle is the app's callback for foreground changes, registered in
+	// Bind. The driver calls it from the UI goroutine.
+	lifecycle func(paused bool)
 	dropFiles tree.Event[tree.DropFileEvent]
 
 	// customColors holds the names the app defined with SetCustomColor, and
@@ -117,6 +120,13 @@ func (w *Window) noteMissingTheme(name string) bool {
 	w.missingThemes[name] = true
 	return true
 }
+
+// OnLifecycle subscribes to the app leaving and returning to the foreground. A
+// phone backgrounds it when the user goes home: media players pause there and
+// the ones that were playing resume on return, and this callback lets an app
+// save or refresh what it was showing. Register it in Bind; a reload replaces
+// it.
+func (w *Window) OnLifecycle(fn func(paused bool)) { w.lifecycle = fn }
 
 // OnKey subscribes to key presses in this window, whether or not a text field
 // has focus. A drawer or a dialog uses it to close on Escape.

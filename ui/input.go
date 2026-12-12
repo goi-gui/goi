@@ -197,6 +197,10 @@ type interactor struct {
 	mapClickAt           time.Time
 	mapClickX, mapClickY float64
 
+	// pausedMedia is what a background pause stopped, so the app comes back
+	// playing the same things.
+	pausedMedia []tree.Node
+
 	// selMenu is the field whose copy/paste bar is open, and the long-press
 	// clock that opens it. fieldPressX/Y is where the press landed, so a drag
 	// before half a second cancels the word selection.
@@ -3500,6 +3504,28 @@ func (i *interactor) ThemeChanged() {
 		i.tree.SetSystemMode(systemMode())
 	}
 	i.app.needsFrame = true
+}
+
+// Lifecycle follows the app leaving and returning to the foreground. A phone
+// shows the home screen and takes the surface away: players pause there, so the
+// sound stops with the picture, and the ones that were running resume on
+// return. The app hears it through Window.OnLifecycle.
+func (i *interactor) Lifecycle(paused bool) {
+	i.event("Lifecycle", "paused", paused)
+	if i.app == nil {
+		return
+	}
+	i.app.paused = paused
+	if paused {
+		i.pausedMedia = i.app.pauseAllMedia()
+	} else if len(i.pausedMedia) > 0 {
+		i.app.resumeMedia(i.pausedMedia)
+		i.pausedMedia = nil
+	}
+	if i.app.win != nil && i.app.win.lifecycle != nil {
+		i.app.win.lifecycle(paused)
+	}
+	i.markDirty()
 }
 
 // LocaleChanged follows the desktop's language setting: the tree re-reads it and

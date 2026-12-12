@@ -44,6 +44,10 @@ type Input interface {
 	// LocaleChanged reports that the desktop's language setting changed, so a
 	// design reading `app.systemLanguage` can pick it up.
 	LocaleChanged()
+	// Lifecycle reports the app leaving and returning to the foreground. A
+	// phone sends it when the user goes home or comes back; media pauses
+	// there, because the surface is gone and the sound should not keep going.
+	Lifecycle(paused bool)
 	// DropBegin starts an operating-system drag over the window. DropFile is
 	// one path, DropPosition the pointer, and DropComplete releases the set.
 	DropBegin()

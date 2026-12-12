@@ -258,6 +258,15 @@ func (p *Window) listen() {
 	})
 	c.Call("addEventListener", "mouseleave", leave)
 
+	// A hidden tab is a phone app that went home: the framework pauses its
+	// players there, and the app hears the same change.
+	visibility := js.FuncOf(func(js.Value, []js.Value) any {
+		hidden := js.Global().Get("document").Get("hidden").Bool()
+		p.post(func(in Input) { in.Lifecycle(hidden) })
+		return nil
+	})
+	js.Global().Get("document").Call("addEventListener", "visibilitychange", visibility)
+
 	// The input method composes into the hidden textarea; what it produces is
 	// the app's preedit and committed text, on the same path SDL's IME uses.
 	if p.ime.Truthy() {

@@ -18,3 +18,10 @@ func SetWebviewFocus(bool) {}
 
 // WebviewsLoading is false: this platform does not poll its engine.
 func WebviewsLoading() bool { return false }
+
+// TakeWebviewCommand is empty without the webview build tag: no native view
+// exists to command.
+func TakeWebviewCommand() string { return "" }
+
+// QueueWebviewMessage drops a page message without the webview build tag.
+func QueueWebviewMessage(int, string) {}

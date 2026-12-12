@@ -198,8 +198,11 @@ func (p *Window) PollEvents() {
 	for {
 		ev, ok := sdlPollEvent()
 		if !ok {
-			return
+			break
 		}
+		p.dispatch(ev)
+	}
+	if ev, ok := takeLifecycle(); ok {
 		p.dispatch(ev)
 	}
 }
@@ -246,6 +249,10 @@ func (p *Window) dispatch(ev rawEvent) {
 	case evLocale:
 		if p.input != nil {
 			p.input.LocaleChanged()
+		}
+	case evLifecycle:
+		if p.input != nil {
+			p.input.Lifecycle(ev.paused)
 		}
 	case evExpose:
 		// During an interactive resize Wayland holds an implicit grab: SDL

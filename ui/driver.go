@@ -203,6 +203,12 @@ func (d *gpuDriver) run(frame func()) error {
 			return nil
 		}
 		d.win.PollEvents()
+		if d.app.paused {
+			// A phone took the surface away. The loop keeps polling so the
+			// return is seen, but there is nothing to draw into.
+			d.win.WaitEventsTimeout(500 * time.Millisecond)
+			continue
+		}
 		pumpWebviews := platform.PumpWebviews()
 		start := time.Now()
 		frame()

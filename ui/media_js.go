@@ -264,6 +264,13 @@ func (a *App) playMedia(n tree.Node) {
 	a.markDirty(tree.DirtyLayout)
 }
 
+// pauseAllMedia is a no-op in a page: the browser suspends a hidden tab's media
+// itself, and each element keeps its own state.
+func (a *App) pauseAllMedia() []tree.Node { return nil }
+
+// resumeMedia is the other half of pauseAllMedia, a no-op in a page.
+func (a *App) resumeMedia(nodes []tree.Node) {}
+
 // pauseMedia holds the picture where it is.
 func (a *App) pauseMedia(n tree.Node) {
 	m, ok := tree.MediaNode(n)

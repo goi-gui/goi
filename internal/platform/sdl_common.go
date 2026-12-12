@@ -22,6 +22,7 @@ const (
 	evTheme
 	evLocale
 	evPinch
+	evLifecycle
 	evDropBegin
 	evDropPosition
 	evDropFile
@@ -44,6 +45,7 @@ type rawEvent struct {
 	text     string
 	caret    int
 	scale    float64
+	paused   bool
 }
 
 // wantWaylandDriver reports whether a Wayland session should get SDL's native

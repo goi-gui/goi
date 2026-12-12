@@ -9,6 +9,7 @@ package platform
 import (
 	"os"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	sdl "github.com/Zyko0/go-sdl3/sdl"
@@ -32,9 +33,54 @@ func sdlInit() error {
 		_ = sdl.SetHint(sdl.HINT_VIDEO_DRIVER, "wayland")
 	}
 	applyOrientationHint()
+	// A phone blocks the app under the home screen by default, which also stops
+	// the loop from ever seeing the background event. Polling instead lets the
+	// framework pause its players and tell the app, at the price of a few wakes
+	// per second while it is away.
+	_ = sdl.SetHint(sdl.HINT_ANDROID_BLOCK_ON_PAUSE, "0")
 	// Video starts later, after the design is known: a WebView imports GTK's
 	// wl_display before SDL connects, and a design without one starts SDL's own.
-	return sdl.Init(sdl.INIT_EVENTS)
+	if err := sdl.Init(sdl.INIT_EVENTS); err != nil {
+		return err
+	}
+	installLifecycleWatch()
+	return nil
+}
+
+// SDL sends the background and foreground events to event watchers only: they
+// are never queued, because an Android app blocks as soon as the background
+// event is sent. The watcher records the state and the pump turns it into an
+// input event.
+var (
+	lifecycleTarget atomic.Int32
+	lifecycleSeen   atomic.Int32
+	lifecycleFilter sdl.EventFilter
+)
+
+func installLifecycleWatch() {
+	if lifecycleFilter != 0 {
+		return
+	}
+	lifecycleFilter = sdl.NewEventFilter(func(e *sdl.Event) bool {
+		switch e.Type {
+		case sdl.EVENT_WILL_ENTER_BACKGROUND, sdl.EVENT_DID_ENTER_BACKGROUND:
+			lifecycleTarget.Store(1)
+		case sdl.EVENT_WILL_ENTER_FOREGROUND, sdl.EVENT_DID_ENTER_FOREGROUND:
+			lifecycleTarget.Store(0)
+		}
+		return true
+	})
+	_ = sdl.AddEventWatch(lifecycleFilter)
+}
+
+// takeLifecycle reports the background change since the last call, if any.
+func takeLifecycle() (rawEvent, bool) {
+	want := lifecycleTarget.Load()
+	if want == lifecycleSeen.Load() {
+		return rawEvent{}, false
+	}
+	lifecycleSeen.Store(want)
+	return rawEvent{kind: evLifecycle, paused: want == 1}, true
 }
 
 // videoStarted reports whether SDL's video subsystem is up. A WebView has to
@@ -100,6 +146,9 @@ func sdlPollEvent() (rawEvent, bool) {
 
 func sdlWaitEvent() (rawEvent, bool) {
 	for {
+		if ev, ok := takeLifecycle(); ok {
+			return ev, true
+		}
 		var e sdl.Event
 		if err := sdl.WaitEvent(&e); err != nil {
 			return rawEvent{}, false
@@ -112,6 +161,9 @@ func sdlWaitEvent() (rawEvent, bool) {
 
 func sdlWaitEventTimeout(ms int) (rawEvent, bool) {
 	for {
+		if ev, ok := takeLifecycle(); ok {
+			return ev, true
+		}
 		var e sdl.Event
 		if !sdl.WaitEventTimeout(&e, int32(ms)) {
 			return rawEvent{}, false
@@ -165,6 +217,10 @@ func translateSDLEvent(e *sdl.Event) (rawEvent, bool) {
 		return rawEvent{kind: evLocale}, true
 	case sdl.EVENT_PINCH_UPDATE:
 		return rawEvent{kind: evPinch, scale: float64(pinchScale(e))}, true
+	case sdl.EVENT_WILL_ENTER_BACKGROUND, sdl.EVENT_DID_ENTER_BACKGROUND:
+		return rawEvent{kind: evLifecycle, paused: true}, true
+	case sdl.EVENT_WILL_ENTER_FOREGROUND, sdl.EVENT_DID_ENTER_FOREGROUND:
+		return rawEvent{kind: evLifecycle, paused: false}, true
 	case sdl.EVENT_DROP_BEGIN:
 		return rawEvent{kind: evDropBegin}, true
 	case sdl.EVENT_DROP_POSITION:

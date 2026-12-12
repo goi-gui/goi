@@ -38,6 +38,9 @@ type App struct {
 	driver     driver
 	quitOnce   sync.Once
 	needsFrame bool
+	// paused is set while the app is in the background: the surface is gone,
+	// so the loop waits for the return instead of drawing into nothing.
+	paused bool
 	// themeFrom/to/display keep a scheme change: a different target starts the
 	// effect named by `themeTransition`, and the timestamps drive it.
 	themeFrom    *m3.Theme
