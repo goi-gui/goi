@@ -339,6 +339,16 @@ func (a *App) frame() {
 		a.win.width = int(float64(d.pendingW) / float64(scale))
 		a.win.height = int(float64(d.pendingH) / float64(scale))
 		logg().Debug(logCtx, "ui: logical", "width", a.win.width, "height", a.win.height)
+		// A phone resizes the surface for the keyboard behind SDL's back, and a
+		// reconfigured swapchain keeps presenting the image it had. A surface
+		// made after the new size is known is what shows the new one.
+		if d.kind == render.TargetAndroid {
+			if display, handle, kind, err := d.win.SurfaceHandles(); err == nil {
+				if err := d.gpu.RebindSurface(display, handle, render.TargetKind(kind)); err != nil {
+					a.reportError(err)
+				}
+			}
+		}
 	}
 
 	// Advance animations before the frame check so they can ask for a frame.
