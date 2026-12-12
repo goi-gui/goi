@@ -61,7 +61,10 @@ func ensureAndroidResources(dir string, cfg config, project androidProject) erro
 	}
 	// Haptics are a normal permission: every app may buzz, and a design that
 	// never calls ui.Haptic simply never does.
-	permissions = append(permissions, "android.permission.VIBRATE")
+	permissions = append(permissions,
+		"android.permission.VIBRATE",
+		// ui.Notify posts to the shade; Android 13 asks the user the first time.
+		"android.permission.POST_NOTIFICATIONS")
 	orientation := strings.TrimSpace(cfg.Android.Orientation)
 	if orientation != "" && !validAndroidOrientation(orientation) {
 		return fmt.Errorf("android.orientation: %q is not an Android orientation; use one of %s",

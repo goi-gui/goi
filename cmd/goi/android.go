@@ -521,6 +521,7 @@ dependencies {
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:allowBackup="false"
         android:label="%s"
@@ -668,6 +669,21 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // goiShare is the text a design asked to share, or null.
     private static native String goiShare();
 
+    // goiNotification is the note ui.Notify queued, as "title\nbody", or null.
+    private static native String goiNotification();
+
+    // goiPermissionRequest is the runtime permission ui.RequestPermission waits
+    // on, or null.
+    private static native String goiPermissionRequest();
+
+    // goiPermissionResult carries the user's answer back to Go.
+    private static native void goiPermissionResult(int granted);
+
+    private static final int GOI_PERMISSION_REQUEST = 4101;
+    private static final int GOI_NOTIFICATION_REQUEST = 4102;
+    private int nextNotificationId = 1;
+    private String pendingNotification;
+
     private final Handler systemPollHandler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -697,6 +713,14 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 if (share != null) {
                     shareText(share);
                 }
+                String note = goiNotification();
+                if (note != null) {
+                    postNotification(note);
+                }
+                String permission = goiPermissionRequest();
+                if (permission != null) {
+                    requestPermissions(new String[]{permission}, GOI_PERMISSION_REQUEST);
+                }
                 handler.postDelayed(this, 200);
             }
         }, 200);
@@ -709,6 +733,59 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_TEXT, text);
         startActivity(Intent.createChooser(send, null));
+    }
+
+    // postNotification puts a queued note in the shade. Android 13 asks the user
+    // first; the note waits for the answer instead of being dropped.
+    private void postNotification(String note) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingNotification = note;
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},
+                    GOI_NOTIFICATION_REQUEST);
+            return;
+        }
+        showNotification(note);
+    }
+
+    private void showNotification(String note) {
+        int cut = note.indexOf('\n');
+        String title = cut < 0 ? note : note.substring(0, cut);
+        String body = cut < 0 ? "" : note.substring(cut + 1);
+        android.app.NotificationManager manager =
+                (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager == null) {
+            return;
+        }
+        android.app.NotificationChannel channel = new android.app.NotificationChannel(
+                "goi", getApplicationInfo().loadLabel(getPackageManager()),
+                android.app.NotificationManager.IMPORTANCE_DEFAULT);
+        manager.createNotificationChannel(channel);
+        android.app.Notification notification = new android.app.Notification.Builder(this, "goi")
+                .setSmallIcon(R.mipmap.ic_launcher_foreground)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setAutoCancel(true)
+                .build();
+        manager.notify(nextNotificationId++, notification);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (requestCode == GOI_PERMISSION_REQUEST) {
+            goiPermissionResult(granted ? 1 : 0);
+            return;
+        }
+        if (requestCode == GOI_NOTIFICATION_REQUEST) {
+            String note = pendingNotification;
+            pendingNotification = null;
+            if (granted && note != null) {
+                showNotification(note);
+            }
+        }
     }
 
     // applyInputType gives the shown keyboard the shape the focused field asks
