@@ -513,8 +513,9 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
                 if (imeBottom > 0 && ime.bottom == 0) {
                     // The system took the keyboard away, as it does on back: the
-                    // app has to drop the field, or the keyboard comes back.
+                    // app drops the field, and the keyboard stays down.
                     goiImeHidden();
+                    hideKeyboard();
                 }
                 imeBottom = ime.bottom;
                 l = Math.max(bars.left, ime.left);
@@ -528,7 +529,10 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 b = insets.getSystemWindowInsetBottom();
             }
             v.setPadding(l, t, r, b);
-            return WindowInsets.CONSUMED;
+            // The insets are passed on: SDL listens on the surface below and
+            // stops asking for the keyboard once it hears the keyboard is gone.
+            // Consuming them here left it believing the keyboard was still up.
+            return insets;
         });
         root.requestApplyInsets();
         showSplash(content);
@@ -553,6 +557,20 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     private static native void goiBack();
 
     private static native void goiImeHidden();
+
+    // hideKeyboard makes the keyboard stay down after the app let go of its
+    // field. SDL asks for it again on its own while the window resizes around
+    // it, so the hide is repeated once the resize has settled.
+    private void hideKeyboard() {
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm == null) {
+            return;
+        }
+        final View view = getWindow().getDecorView();
+        imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        view.postDelayed(() -> imm.hideSoftInputFromWindow(view.getWindowToken(), 0), 150);
+    }
 
     // showSplash covers the surface with the launcher icon on the theme colour,
     // the way Android draws its own splash, and takes it down once the library
