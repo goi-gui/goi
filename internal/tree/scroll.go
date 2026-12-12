@@ -216,6 +216,23 @@ func (b *NodeBase) computeScrollMax() {
 	}
 }
 
+// SetOverscroll records how far a drag went past the edge, signed: positive at
+// the top or left, negative at the bottom or right.
+func (b *NodeBase) SetOverscroll(axis Axis, v float64) {
+	b.overscroll, b.overscrollAxis = v, axis
+}
+
+// Overscroll returns the current edge pull and the axis it belongs to.
+func (b *NodeBase) Overscroll() (float64, Axis) {
+	return b.overscroll, b.overscrollAxis
+}
+
+// ClearOverscroll drops the edge pull, which is where the decay ends.
+func (b *NodeBase) ClearOverscroll() {
+	b.overscroll = 0
+	b.overscrollAxis = AxisNone
+}
+
 // ScrollOffset returns the clamped offset along the node's scroll axis.
 func (b *NodeBase) ScrollOffset() float64 {
 	axis := b.ScrollAxis()

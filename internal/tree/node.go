@@ -86,6 +86,11 @@ type NodeBase struct {
 	// Scroll offsets are runtime state, clamped against the content extent when
 	// read, so stale values after a relayout cannot scroll past the end.
 	scrollX, scrollY float64
+	// overscroll and overscrollAxis hold a drag that went past a scrollable's
+	// edge: it is what paints the edge glow while the finger pulls, and it
+	// decays to zero when the finger lets go.
+	overscroll     float64
+	overscrollAxis Axis
 	// scrollMax caches the content extent past the box, in AxisX (0) and AxisY
 	// (1) slots, tagged with the paint pass it belongs to. Paint reads the
 	// extent for every child of a scroll container, so recomputing it per read

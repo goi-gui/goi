@@ -197,6 +197,10 @@ type interactor struct {
 	mapClickAt           time.Time
 	mapClickX, mapClickY float64
 
+	// overscrollNode is the scrollable a drag is pulling past its edge; the
+	// glow lives there and the tick below fades it out.
+	overscrollNode tree.Node
+
 	// pausedMedia is what a background pause stopped, so the app comes back
 	// playing the same things.
 	pausedMedia []tree.Node
@@ -286,6 +290,10 @@ func (i *interactor) resetPointerState() {
 	i.dragging, i.selecting, i.scrolled = false, false, false
 	i.stopFieldTimer()
 	i.selMenu = nil
+	if i.overscrollNode != nil {
+		i.overscrollNode.Base().ClearOverscroll()
+		i.overscrollNode = nil
+	}
 	i.gestureDown, i.gesturePanned, i.gestureLong = false, false, false
 	i.resizeCol = nil
 	i.dragCandidate, i.dragNode, i.dragLast = nil, nil, nil
@@ -2834,7 +2842,14 @@ func (i *interactor) dragScroll(x, y float64) bool {
 	}
 	last, _, _ := scrollChain(n, panX, panY)
 	if last == nil {
+		// Nothing moved: the drag is pulling past an edge, and the glow at that
+		// edge is what answers it.
+		i.pullEdge(n, panX, panY)
 		return i.scrolled
+	}
+	if i.overscrollNode != nil {
+		i.overscrollNode.Base().ClearOverscroll()
+		i.overscrollNode = nil
 	}
 	i.flingNode, i.flingV = nil, 0
 	i.markDirty()
@@ -4619,6 +4634,65 @@ func (i *interactor) closeSelMenu() {
 	f.ShowSelMenu = false
 	f.Base().MarkDirty(tree.DirtyPaint)
 	i.markDirty()
+}
+
+// overscrollMax is the deepest the edge glow's pull is allowed to go, in
+// logical pixels.
+const overscrollMax = 56.0
+
+// pullEdge starts the glow at the edge a drag cannot scroll past. panX/panY are
+// what the scroll chain could not use; their sign says which edge.
+func (i *interactor) pullEdge(n tree.Node, panX, panY float64) {
+	if n == nil {
+		return
+	}
+	axis := tree.AxisY
+	if i.dragAxis == tree.AxisX {
+		axis = tree.AxisX
+	}
+	var amount float64
+	if axis == tree.AxisX {
+		amount = -panX * 0.45
+	} else {
+		amount = -panY * 0.45
+	}
+	if amount > overscrollMax {
+		amount = overscrollMax
+	} else if amount < -overscrollMax {
+		amount = -overscrollMax
+	}
+	if i.overscrollNode != nil && i.overscrollNode != n {
+		i.overscrollNode.Base().ClearOverscroll()
+	}
+	n.Base().SetOverscroll(axis, amount)
+	i.overscrollNode = n
+	n.Base().MarkDirty(tree.DirtyPaint)
+	i.markDirty()
+}
+
+// tickOverscroll eases a pulled edge back to rest and reports whether another
+// frame is needed.
+func (i *interactor) tickOverscroll(dt float64) bool {
+	if i.overscrollNode == nil {
+		return false
+	}
+	if i.scrolled && i.scrollNode != nil {
+		// The finger is still down: the pull holds where the last move left it,
+		// and only letting go starts the ease back.
+		return false
+	}
+	b := i.overscrollNode.Base()
+	amount, axis := b.Overscroll()
+	amount *= math.Exp(-dt * 16)
+	if math.Abs(amount) < 0.5 {
+		b.ClearOverscroll()
+		i.overscrollNode = nil
+	} else {
+		b.SetOverscroll(axis, amount)
+	}
+	b.MarkDirty(tree.DirtyPaint)
+	i.markDirty()
+	return true
 }
 
 // insert replaces the selection (or the caret position) with text.

@@ -441,6 +441,7 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	}
 	frame := b.ScrollViewport(r)
 	l.paintScrollShadows(b, frame, clip)
+	l.paintOverscroll(b, frame, clip)
 	l.paintScrollbar(b, frame, clip)
 	if _, ok := b.Node().(componentNode); ok {
 		l.paintComponentBorder(b, r, clip, from)
@@ -597,6 +598,7 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 	}
 	frame := b.ScrollViewport(r)
 	l.paintScrollShadows(b, frame, clip)
+	l.paintOverscroll(b, frame, clip)
 	l.paintScrollbar(b, frame, clip)
 	if _, ok := b.Node().(componentNode); ok {
 		l.paintComponentBorder(b, r, clip, from)
