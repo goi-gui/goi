@@ -70,6 +70,12 @@ type Component struct {
 	// AutoFocus focuses a text input when it is first shown. Only the text
 	// inputs list it; the shared cell keeps tree and schema in step.
 	AutoFocus Prop[bool]
+	// Keyboard is the on-screen keyboard the design asks for when this field
+	// has focus: `text`, `multiline`, `number`, `phone`, `datetime`,
+	// `emailAddress`, `url`, `visiblePassword`, `name` or `streetAddress`.
+	// Only the text inputs list it. It shapes the keyboard; `type` filters what
+	// the field accepts, and the two are independent.
+	Keyboard Prop[string]
 
 	// Numeric value (slider, progress, stepper).
 	Value Prop[float64]
@@ -180,6 +186,7 @@ func newComponent() Component {
 		Selected:   newProp(nil, "selected", DirtyLayout, false),
 		Expanded:   newProp(nil, "expanded", DirtyLayout, false),
 		AutoFocus:  newProp(nil, "autoFocus", DirtyPaint, false),
+		Keyboard:   newProp(nil, "keyboardType", DirtyPaint, "text"),
 		Value:      newProp(nil, "value", DirtyPaint, 0.0),
 		Min:        newProp(nil, "min", DirtyPaint, 0.0),
 		Max:        newProp(nil, "max", DirtyPaint, 1.0),
@@ -291,6 +298,8 @@ func (c *Component) one(kind, name string) NamedProp {
 		return BoolProp(b, "expanded", DirtyLayout, &c.Expanded)
 	case "autoFocus":
 		return BoolProp(b, "autoFocus", DirtyPaint, &c.AutoFocus)
+	case "keyboardType":
+		return EnumProp(b, "keyboardType", DirtyPaint, &c.Keyboard, componentdef.EnumValuesFor(kind, "keyboardType"))
 	case "value":
 		return NumberProp(b, "value", DirtyPaint, &c.Value)
 	case "min":

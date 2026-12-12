@@ -181,8 +181,8 @@ func (a *App) focusWebview(e *webviewEntry) {
 // takes the text input focus from SDL, so committed text would stop arriving.
 func (a *App) reassertTextInput() {
 	if d, ok := a.driver.(*gpuDriver); ok && d.win != nil {
-		d.win.SetTextInput(false, 0, 0, 0, 0)
-		d.win.SetTextInput(true, 0, 0, 1, 1)
+		d.win.SetTextInput(false, 0, 0, 0, 0, "")
+		d.win.SetTextInput(true, 0, 0, 1, 1, "text")
 	}
 }
 
@@ -193,7 +193,7 @@ func (a *App) blurWebview() {
 	}
 	a.focusedWebview = nil
 	if d, ok := a.driver.(*gpuDriver); ok && d.win != nil {
-		d.win.SetTextInput(false, 0, 0, 0, 0)
+		d.win.SetTextInput(false, 0, 0, 0, 0, "")
 	}
 }
 

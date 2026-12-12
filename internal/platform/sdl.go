@@ -346,7 +346,23 @@ func sdlInstallHitTest(p unsafe.Pointer) {
 }
 
 func sdlStartTextInput(p unsafe.Pointer) error { return (*sdl.Window)(p).StartTextInput() }
-func sdlStopTextInput(p unsafe.Pointer)        { _ = (*sdl.Window)(p).StopTextInput() }
+
+// sdlStartTextInputWithProps starts text input with the keyboard shape both SDL
+// and Android read: SDL_StartTextInputWithProperties takes them as properties.
+func sdlStartTextInputWithProps(p unsafe.Pointer, sdlType, android int64, multiline bool) error {
+	props, err := sdl.CreateProperties()
+	if err != nil {
+		return err
+	}
+	defer props.Destroy()
+	_ = props.SetNumberProperty("SDL.textinput.type", sdlType)
+	_ = props.SetNumberProperty("SDL.textinput.android.inputtype", android)
+	if multiline {
+		_ = props.SetBooleanProperty("SDL.textinput.multiline", true)
+	}
+	return (*sdl.Window)(p).StartTextInputWithProperties(props)
+}
+func sdlStopTextInput(p unsafe.Pointer) { _ = (*sdl.Window)(p).StopTextInput() }
 
 func sdlSetTextInputArea(p unsafe.Pointer, x, y, w, h int) {
 	_ = (*sdl.Window)(p).SetTextInputArea(&sdl.Rect{X: int32(x), Y: int32(y), W: int32(w), H: int32(h)}, 0)

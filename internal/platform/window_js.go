@@ -56,7 +56,10 @@ type Window struct {
 	// ime is the invisible textarea the browser's input method composes into.
 	// A canvas cannot host a candidate window, so this element is what gives the
 	// IME something to edit while the app still draws its own caret.
-	ime       js.Value
+	ime js.Value
+	// imeMode is the inputMode last put on the hidden textarea, so a focused
+	// field with a different keyboard sets it once.
+	imeMode   string
 	imeFuncs  []js.Func
 	composing bool
 	// pending is the size the page asked for before the app installed its
@@ -685,7 +688,7 @@ func cursorCSS(c Cursor) string {
 // SetTextInput moves the hidden textarea to the caret and focuses it, which is
 // what lets the browser's input method compose; without a focused editable
 // element there is nothing for a candidate window to attach to.
-func (p *Window) SetTextInput(active bool, x, y, w, h float64) {
+func (p *Window) SetTextInput(active bool, x, y, w, h float64, kind string) {
 	if !p.ime.Truthy() {
 		return
 	}
@@ -696,6 +699,12 @@ func (p *Window) SetTextInput(active bool, x, y, w, h float64) {
 		p.ime.Set("value", "")
 		p.ime.Call("blur")
 		return
+	}
+	// A mobile browser picks its soft keyboard from inputMode: email puts @ and
+	// .com on the first row, numeric a keypad, tel the phone pad.
+	if mode := textInputFor(kind).web; mode != p.imeMode {
+		p.imeMode = mode
+		p.ime.Set("inputMode", mode)
 	}
 	rect := p.canvas.Call("getBoundingClientRect")
 	style := p.ime.Get("style")

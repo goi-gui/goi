@@ -67,24 +67,35 @@ func (p *Window) SetCursor(c Cursor) {
 	p.cursor, p.cursorSet = c, true
 }
 
-// SetTextInput tells the input method whether a text field is focused and where
-// its caret is, so composed text and the candidate window land in the right
-// place. SDL only delivers text events while text input is on.
-func (p *Window) SetTextInput(active bool, x, y, w, h float64) {
+// SetTextInput tells the input method whether a text field is focused, where its
+// caret is, and which keyboard shape it asks for, so composed text and the
+// candidate window land in the right place. SDL only delivers text events while
+// text input is on.
+//
+// kind is the design's keyboardType. SDL reads it once, when the on-screen
+// keyboard appears, which is why the activity also polls InputType and hands it
+// to the shown keyboard: a phone that moves focus between two fields never
+// restarts text input, so SDL would keep the first field's keyboard.
+func (p *Window) SetTextInput(active bool, x, y, w, h float64, kind string) {
 	if p.win == nil {
 		return
 	}
 	if !active {
+		setInputType(0)
 		if p.imeActive {
 			sdlStopTextInput(p.win)
 			p.imeActive = false
 		}
 		return
 	}
+	t := textInputFor(kind)
+	setInputType(t.android)
 	if !p.imeActive {
 		// A compositor without text-input support ignores this; plain typing
 		// still works because it arrives through the same text path.
-		_ = sdlStartTextInput(p.win)
+		if err := sdlStartTextInputWithProps(p.win, t.sdl, int64(t.android), t.multiline); err != nil {
+			_ = sdlStartTextInput(p.win)
+		}
 		p.imeActive = true
 	}
 	sdlSetTextInputArea(p.win, int(x), int(y), int(w), int(h))

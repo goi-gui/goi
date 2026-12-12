@@ -4523,6 +4523,14 @@ func propDoc(el string, p schema.Prop) string {
 			"`mask: \"(###) ###-####\"` turns `5551234567` into `(555) 123-4567`; " +
 			"the value keeps the literals. A backslash makes the next character " +
 			"literal, so `\\#` is a hash to show; a `.goi` string spells it `\"\\\\#\"`.")
+	case "keyboardType":
+		b.WriteString("\n\nThe on-screen keyboard the field asks for: `text` (the default), " +
+			"`multiline`, `number`, `phone`, `datetime`, `emailAddress`, `url`, " +
+			"`visiblePassword`, `name` or `streetAddress`. `emailAddress` puts @ and " +
+			".com on a phone's keyboard, `number` a keypad, `phone` the dial pad. It " +
+			"shapes the keyboard only; `type` filters what the field accepts. A hidden " +
+			"value takes the password keyboard and a TextArea the multiline one unless " +
+			"the design names another.")
 	case "numeric":
 		b.WriteString("\n\nRight-aligns the column by default and sorts by the number inside " +
 			"each cell's `value`, so `1,200` orders as 1200.")

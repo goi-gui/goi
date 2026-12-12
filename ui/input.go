@@ -3358,7 +3358,7 @@ func (i *interactor) imeSync() {
 	// without it only the special keys would reach the shell.
 	if t, ok := i.kbd.(*tree.Terminal); ok {
 		r := absoluteRect(t)
-		d.win.SetTextInput(true, r.X+r.W/2, r.Y+r.H/2, 2, 20)
+		d.win.SetTextInput(true, r.X+r.W/2, r.Y+r.H/2, 2, 20, "text")
 		return
 	}
 	// A time picker's input variant takes digits from the keyboard too, so the
@@ -3369,7 +3369,7 @@ func (i *interactor) imeSync() {
 		// to that field is what lets the browser deliver the character.
 		if _, ok := i.kbd.(*tree.ColorPicker); ok {
 			cl := paint.ColorLayoutOf(absoluteRect(i.kbd))
-			d.win.SetTextInput(true, cl.Hex.X+cl.Hex.W/2, cl.Hex.Y+cl.Hex.H/2, 2, 20)
+			d.win.SetTextInput(true, cl.Hex.X+cl.Hex.W/2, cl.Hex.Y+cl.Hex.H/2, 2, 20, "text")
 			return
 		}
 		if tp, ok := i.kbd.(*tree.TimePicker); ok && tp.Variant.Get() == "input" {
@@ -3382,15 +3382,16 @@ func (i *interactor) imeSync() {
 			if tp.PickerField == 1 {
 				box = t.MinBox
 			}
-			d.win.SetTextInput(true, box.X+box.W/2, box.Y+box.H/2, 2, 20)
+			d.win.SetTextInput(true, box.X+box.W/2, box.Y+box.H/2, 2, 20, "number")
 			return
 		}
 	}
 	f := i.focus
 	if f == nil || !isTextField(f) {
-		d.win.SetTextInput(false, 0, 0, 0, 0)
+		d.win.SetTextInput(false, 0, 0, 0, 0, "")
 		return
 	}
+	kind := i.keyboardType(f)
 	n := i.focusNode(f)
 	if n == nil {
 		return
@@ -3409,7 +3410,7 @@ func (i *interactor) imeSync() {
 				break
 			}
 		}
-		d.win.SetTextInput(true, box.X+x, box.Y+float64(line)*lh-f.TextScroll, 2, lh)
+		d.win.SetTextInput(true, box.X+x, box.Y+float64(line)*lh-f.TextScroll, 2, lh, kind)
 		return
 	}
 	box := fieldTextBox(n)
@@ -3425,7 +3426,12 @@ func (i *interactor) imeSync() {
 		x += i.textWidth(tree.FieldText(p, obscure)[:nPre])
 	}
 	y := box.Y + box.H/2 - 10
-	d.win.SetTextInput(true, x, y, 2, 20)
+	d.win.SetTextInput(true, x, y, 2, 20, kind)
+}
+
+// keyboardType is the on-screen keyboard a focused field asks for.
+func (i *interactor) keyboardType(f *tree.Component) string {
+	return keyboardTypeFor(f.Keyboard.Get(), f.Obscured(), isMultiline(f))
 }
 
 func (i *interactor) Focus(focused bool) {

@@ -543,7 +543,7 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         });
         root.requestApplyInsets();
         showSplash(content);
-        startBarIconsPoll();
+        startSystemPoll();
 
         // Android 13 and newer route the back gesture through a dispatcher
         // instead of onBackPressed; registering here makes the gesture and the
@@ -574,19 +574,24 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // icons.
     private static native int goiBarIcons();
 
-    private final Handler barIconsHandler = new Handler(Looper.getMainLooper());
+    // goiInputType is the Android keyboard the focused field asks for, 0 when no
+    // field has focus.
+    private static native int goiInputType();
+
+    private final Handler systemPollHandler = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onDestroy() {
-        barIconsHandler.removeCallbacksAndMessages(null);
+        systemPollHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
-    // startBarIconsPoll asks the app for the bar icon colour a few times a
-    // second. The app decides from what it draws behind each bar, so the poll is
-    // the return path and needs no native callback into Java.
-    private void startBarIconsPoll() {
-        final Handler handler = barIconsHandler;
+    // startSystemPoll asks the app for the two things only it knows: the bar
+    // icon colour, which it reads from what it draws behind each bar, and the
+    // keyboard the focused field asks for. Polling is the return path, so
+    // neither needs a native callback into Java.
+    private void startSystemPoll() {
+        final Handler handler = systemPollHandler;
         handler.postDelayed(new Runnable() {
             private int last = -2;
 
@@ -597,9 +602,37 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                     last = bits;
                     applyBarIcons(bits);
                 }
+                applyInputType(goiInputType());
                 handler.postDelayed(this, 200);
             }
         }, 200);
+    }
+
+    // applyInputType gives the shown keyboard the shape the focused field asks
+    // for. SDL sets the type when it shows the keyboard and not again, so
+    // without this, moving from an e-mail field to a password one would keep the
+    // e-mail keyboard. Its hidden text view keeps the type in a package-private
+    // field, which reflection is the only way to reach; restartInput makes the
+    // keyboard read the EditorInfo again, which is what switches its layout.
+    private void applyInputType(int type) {
+        if (type == 0 || mTextEdit == null || !mTextEdit.isShown()) {
+            return;
+        }
+        try {
+            java.lang.reflect.Field field = mTextEdit.getClass().getDeclaredField("input_type");
+            field.setAccessible(true);
+            if (field.getInt(mTextEdit) == type) {
+                return;
+            }
+            field.setInt(mTextEdit, type);
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.restartInput(mTextEdit);
+            }
+        } catch (ReflectiveOperationException ignored) {
+            // A future SDL that renamed the field leaves the keyboard as it was.
+        }
     }
 
     // applyBarIcons asks the system for light or dark bar icons, following what

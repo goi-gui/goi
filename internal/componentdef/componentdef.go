@@ -124,8 +124,8 @@ var props = map[string][]string{
 	"RadioButton":      {"label", "disabled", "readOnly", "checked"},
 	"Switch":           {"label", "labelColor", "role", "fontSize", "weight", "fontWeight", "fontStyle", "align", "wrap", "truncate", "maxLines", "decoration", "decorationStyle", "decorationThickness", "decorationColor", "disabled", "readOnly", "checked", "icon", "iconOn", "iconOff", "filledIcon"},
 	"Slider":           {"variant", "orientation", "disabled", "readOnly", "value", "end", "center", "min", "max", "step", "showTooltip", "leadingIcon", "trailingIcon", "filledLeadingIcon", "filledTrailingIcon"},
-	"TextField":        {"label", "text", "placeholder", "supporting", "leadingIcon", "leadingIconColor", "leadingIconSize", "leadingIconWidth", "leadingIconHeight", "trailingIcon", "trailingIconColor", "trailingIconSize", "trailingIconWidth", "trailingIconHeight", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "autoFocus"},
-	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "autoFocus"},
+	"TextField":        {"label", "text", "placeholder", "supporting", "leadingIcon", "leadingIconColor", "leadingIconSize", "leadingIconWidth", "leadingIconHeight", "trailingIcon", "trailingIconColor", "trailingIconSize", "trailingIconWidth", "trailingIconHeight", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "keyboardType", "autoFocus"},
+	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Tooltip":          {"text"},
 	"Card":             {"label", "supporting", "variant", "disabled"},
 	"Dialog":           {"label", "supporting", "leadingIcon", "filledIcon", "filledLeadingIcon"},
@@ -160,7 +160,7 @@ var props = map[string][]string{
 	"Carousel":         {"shrink"},
 	"CarouselItem":     {"label", "supporting", "labelColor", "supportingColor"},
 	"Toolbar":          {},
-	"TextArea":         {"label", "text", "placeholder", "supporting", "variant", "disabled", "readOnly", "autoFocus"},
+	"TextArea":         {"label", "text", "placeholder", "supporting", "variant", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Code":             {"text", "language", "variant", "showCopy"},
 	"Terminal":         {"fontSize", "scrollback", "foreground"},
 	"WebView":          {"src", "html", "baseURL", "userAgent", "zoom", "devtools"},
@@ -371,7 +371,7 @@ func TypeOf(name string) PropType {
 		"weight", "fontWeight", "decorationThickness", "maxLines":
 		return Number
 	case "variant", "orientation", "animation", "crossAxisAlign", "mainAxisAlign", "align", "selectable",
-		"role", "fontStyle", "decorationStyle":
+		"role", "fontStyle", "decorationStyle", "keyboardType":
 		return Enum
 	case "textColor", "gridColor", "color", "lineColor", "fillColor", "highlight", "barBorderColor",
 		"leadingIconColor", "trailingIconColor", "labelColor", "supportingColor",
@@ -457,7 +457,13 @@ var (
 		"bodyLarge", "bodyMedium", "bodySmall",
 		"labelLarge", "labelMedium", "labelSmall",
 	}
-	fontStyleValues       = []string{"normal", "italic"}
+	fontStyleValues = []string{"normal", "italic"}
+	// keyboardTypeValues is Flutter's TextInputType vocabulary: the shape of the
+	// on-screen keyboard, not the characters the field accepts (that is `type`).
+	keyboardTypeValues = []string{
+		"text", "multiline", "number", "phone", "datetime",
+		"emailAddress", "url", "visiblePassword", "name", "streetAddress",
+	}
 	decorationStyleValues = []string{"solid", "wavy", "dotted", "double", "dashed"}
 	navAnimationValues    = []string{"slide", "fade", "none"}
 	variantUnion          = []string{
@@ -484,6 +490,8 @@ func EnumValues(name string) []string {
 		return fontStyleValues
 	case "decorationStyle":
 		return decorationStyleValues
+	case "keyboardType":
+		return keyboardTypeValues
 	}
 	return variantUnion
 }
