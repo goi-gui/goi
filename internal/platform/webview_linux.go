@@ -1,4 +1,4 @@
-//go:build linux && !js && (webview || all)
+//go:build linux && !android && !js && (webview || all)
 
 package platform
 

@@ -552,6 +552,7 @@ package ` + id + `;
 
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -560,6 +561,11 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
@@ -701,6 +707,39 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // app.textScale.
     private static native void goiFontScale(float scale);
 
+    // goiWebviewCommand is the next command for a native web view, or null.
+    private static native String goiWebviewCommand();
+
+    // goiWebviewMessage is a message a page posted through its bridge.
+    private static native void goiWebviewMessage(int id, String message);
+
+    // goiWebviews holds the native views the design asked for, by the id Go gave
+    // them. They sit above the SDL surface, so a page takes its own touches and
+    // shows its own keyboard.
+    private final java.util.HashMap<Integer, WebView> goiWebviews = new java.util.HashMap<>();
+
+    // goiWebviewBridge lets a page written for the desktop engines post here:
+    // WebKit exposes window.webkit.messageHandlers.goi, and the Android view
+    // exposes window.goiHost instead.
+    private static final String GOI_WEBVIEW_BRIDGE =
+            "window.webkit=window.webkit||{};" +
+            "window.webkit.messageHandlers=window.webkit.messageHandlers||{};" +
+            "window.webkit.messageHandlers.goi={postMessage:function(m){" +
+            "window.goiHost.postMessage(String(m));}};";
+
+    private class GoiWebviewBridge {
+        private final int id;
+
+        GoiWebviewBridge(int id) {
+            this.id = id;
+        }
+
+        @JavascriptInterface
+        public void postMessage(String message) {
+            goiWebviewMessage(id, message);
+        }
+    }
+
     private static final int GOI_PERMISSION_REQUEST = 4101;
     private static final int GOI_FILE_REQUEST = 4103;
     private static final int GOI_NOTIFICATION_REQUEST = 4102;
@@ -747,6 +786,10 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 String pick = goiFileRequest();
                 if (pick != null) {
                     openFilePicker(pick);
+                }
+                String command;
+                while ((command = goiWebviewCommand()) != null) {
+                    applyWebviewCommand(command);
                 }
                 handler.postDelayed(this, 200);
             }
@@ -898,6 +941,132 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
             return null;
         }
         return dst.getAbsolutePath();
+    }
+
+    // createWebview puts one native page above the surface. File access lets a
+    // goi:// design load its own CSS, scripts and images from the app's cache,
+    // where Go extracted it.
+    private void createWebview(int id) {
+        FrameLayout content = findViewById(android.R.id.content);
+        if (content == null) {
+            return;
+        }
+        WebView view = new WebView(this);
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(true);
+        settings.setAllowFileAccessFromFileURLs(true);
+        settings.setAllowUniversalAccessFromFileURLs(true);
+        view.setBackgroundColor(0x00000000);
+        view.addJavascriptInterface(new GoiWebviewBridge(id), "goiHost");
+        view.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView v, String url, Bitmap favicon) {
+                v.evaluateJavascript(GOI_WEBVIEW_BRIDGE, null);
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                v.evaluateJavascript(GOI_WEBVIEW_BRIDGE, null);
+            }
+        });
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(0, 0);
+        content.addView(view, params);
+        goiWebviews.put(id, view);
+    }
+
+    // applyWebviewCommand applies one kind\nid\nbase64 command from Go.
+    private void applyWebviewCommand(String command) {
+        int first = command.indexOf('\n');
+        int second = command.indexOf('\n', first + 1);
+        if (first < 0 || second < 0) {
+            return;
+        }
+        String kind = command.substring(0, first);
+        int id;
+        try {
+            id = Integer.parseInt(command.substring(first + 1, second));
+        } catch (NumberFormatException e) {
+            return;
+        }
+        String payload = new String(Base64.decode(command.substring(second + 1), Base64.DEFAULT),
+                java.nio.charset.StandardCharsets.UTF_8);
+        if (kind.equals("create")) {
+            createWebview(id);
+            return;
+        }
+        WebView view = goiWebviews.get(id);
+        if (view == null) {
+            return;
+        }
+        switch (kind) {
+            case "rect": {
+                String[] parts = payload.split("\n", -1);
+                if (parts.length < 4) {
+                    return;
+                }
+                float density = getResources().getDisplayMetrics().density;
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
+                params.leftMargin = Math.round(Float.parseFloat(parts[0]) * density);
+                params.topMargin = Math.round(Float.parseFloat(parts[1]) * density);
+                params.width = Math.round(Float.parseFloat(parts[2]) * density);
+                params.height = Math.round(Float.parseFloat(parts[3]) * density);
+                view.setLayoutParams(params);
+                break;
+            }
+            case "visible":
+                view.setVisibility(payload.equals("1") ? View.VISIBLE : View.GONE);
+                break;
+            case "load":
+                view.loadUrl(payload);
+                break;
+            case "html": {
+                int cut = payload.indexOf('\n');
+                String base = cut < 0 ? "" : payload.substring(0, cut);
+                String html = cut < 0 ? payload : payload.substring(cut + 1);
+                view.loadDataWithBaseURL(base.isEmpty() ? "about:blank" : base, html,
+                        "text/html", "utf-8", null);
+                break;
+            }
+            case "reload":
+                view.reload();
+                break;
+            case "back":
+                if (view.canGoBack()) {
+                    view.goBack();
+                }
+                break;
+            case "forward":
+                if (view.canGoForward()) {
+                    view.goForward();
+                }
+                break;
+            case "eval":
+                view.evaluateJavascript(payload, null);
+                break;
+            case "zoom":
+                try {
+                    view.setInitialScale(Math.round(Float.parseFloat(payload) * 100));
+                } catch (NumberFormatException ignored) {
+                }
+                break;
+            case "useragent":
+                view.getSettings().setUserAgentString(payload);
+                break;
+            case "focus":
+                view.requestFocus();
+                break;
+            case "destroy": {
+                FrameLayout content = findViewById(android.R.id.content);
+                if (content != null) {
+                    content.removeView(view);
+                }
+                goiWebviews.remove(id);
+                view.destroy();
+                break;
+            }
+        }
     }
 
     // applyInputType gives the shown keyboard the shape the focused field asks

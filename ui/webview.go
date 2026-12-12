@@ -173,7 +173,9 @@ func (a *App) syncWebviewProps(e *webviewEntry) {
 // area the platform ignores for a native page.
 func (a *App) focusWebview(e *webviewEntry) {
 	a.focusedWebview = e
-	a.reassertTextInput()
+	if !webviewOwnsTextInput {
+		a.reassertTextInput()
+	}
 }
 
 // reassertTextInput asks SDL for text input again. GTK enables its own input
@@ -192,6 +194,9 @@ func (a *App) blurWebview() {
 		return
 	}
 	a.focusedWebview = nil
+	if webviewOwnsTextInput {
+		return
+	}
 	if d, ok := a.driver.(*gpuDriver); ok && d.win != nil {
 		d.win.SetTextInput(false, 0, 0, 0, 0, "")
 	}

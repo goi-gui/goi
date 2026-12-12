@@ -1,4 +1,4 @@
-//go:build !js && (webview || all) && !linux && !windows && !darwin
+//go:build !js && (webview || all) && !linux && !windows && !darwin && !android
 
 package platform
 

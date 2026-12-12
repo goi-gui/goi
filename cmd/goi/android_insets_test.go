@@ -40,6 +40,11 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"private static native void goiFileResult(String paths);",
 		"private static native void goiFontScale(float scale);",
 		"onConfigurationChanged(Configuration newConfig)",
+		"private static native String goiWebviewCommand();",
+		"private static native void goiWebviewMessage(int id, String message);",
+		"createWebview(id);",
+		"applyWebviewCommand(command);",
+		"\"goiHost\"",
 		"openFilePicker(pick);",
 		"copyPicked(android.net.Uri uri)",
 	} {
@@ -59,6 +64,8 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"Java_com_example_counter_MainActivity_goiFileRequest",
 		"Java_com_example_counter_MainActivity_goiFileResult",
 		"Java_com_example_counter_MainActivity_goiFontScale",
+		"Java_com_example_counter_MainActivity_goiWebviewCommand",
+		"Java_com_example_counter_MainActivity_goiWebviewMessage",
 		"ui.SetSystemInsets(",
 		"ui.BarIconBits()",
 	} {
