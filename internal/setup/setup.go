@@ -141,8 +141,12 @@ type Scope struct {
 	// propGet resolves this scope's props; setProps writes the generated props
 	// value before an interpreted call.
 	writesStore bool
-	propGet     func() map[string]any
-	setProps    reflect.Value
+	// effects are this instance's effect registrations; onUnmount drops them,
+	// and mounting says whether effect() may register right now.
+	effects  *effects
+	mounting bool
+	propGet  func() map[string]any
+	setProps reflect.Value
 	// set writes a bridge assignment from setup back to the tree.
 	set   func(string, any)
 	flush reflect.Value
@@ -294,6 +298,7 @@ func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataSh
 			"AsInt":       reflect.ValueOf(asInt),
 			"AsFloat":     reflect.ValueOf(asFloat),
 			"AsUint32":    reflect.ValueOf(asUint32),
+			"Effect":      reflect.ValueOf(scopeEffect(s)),
 			"Field":       reflect.ValueOf(rowField),
 			"IsHandler":   reflect.ValueOf(isHandler),
 			"CallHandler": reflect.ValueOf(callPropHandler),
@@ -313,9 +318,14 @@ func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataSh
 	// function that names a shape declared after it, even though Go allows it.
 	src := gosetup.ImportBlock(imports) + gosetup.StorePrelude(vis, st.Props) + "\n//line _.go:1\n" +
 		gosetup.StoreDecls(vis, shapes, st.Props) + "\n//line " + st.Src + ":" + strconv.Itoa(st.Line) + "\n" + body
-	if len(inlines) > 0 && !strings.Contains(src, "\"goisetup\"") {
-		// The inline factory calls the generated NodeCall and conversion helpers.
+	// The generated effect helper and the inline factory both call into the
+	// bridge, so the package is imported when either is used.
+	needsBridge := len(inlines) > 0 || strings.Contains(body, "effect(")
+	if needsBridge && !strings.Contains(src, "\"goisetup\"") {
 		src = "import goisetup \"goisetup\"\n" + src
+	}
+	if strings.Contains(body, "effect(") {
+		src += "\nfunc effect(fn func(), deps ...any) { goisetup.Effect(fn, deps...) }\n"
 	}
 	if len(inlines) > 0 {
 		inlineSrc, index, err := inlineSource(st, body, stores, shapes, inlines, ids)
@@ -437,6 +447,75 @@ func (s *Scope) syncProps() {
 		m = map[string]any{}
 	}
 	s.setProps.Call([]reflect.Value{reflect.ValueOf(m)})
+}
+
+// scopeEffect is the bridge the generated effect helper calls. A scope without
+// an interpreter of its own (the shared read-only base) refuses instead of
+// watching a value nobody keeps.
+func scopeEffect(s *Scope) func(fn func(), deps ...any) {
+	return func(fn func(), deps ...any) {
+		if s == nil {
+			panic("goi: effect needs a setup scope")
+		}
+		if !s.mounting {
+			panic("goi: effect must be called from onMount")
+		}
+		if s.effects == nil {
+			s.effects = &effects{}
+		}
+		if err := s.effects.register(fn, deps...); err != nil {
+			panic("goi: " + err.Error())
+		}
+	}
+}
+
+// tickEffects runs this scope's effects for the frame. Props and store are
+// refreshed first, or a &store dependency would be the copy the last call left.
+func (s *Scope) tickEffects() error {
+	if s == nil {
+		return nil
+	}
+	s.syncProps()
+	if err := s.syncStore(); err != nil {
+		return err
+	}
+	return s.effects.tick()
+}
+
+// clearEffects drops them when the scope unmounts.
+func (s *Scope) clearEffects() {
+	if s == nil {
+		return
+	}
+	s.effects.clear()
+}
+
+// tickEffects forwards to the scope that actually runs this instance.
+func (l *lazyScope) tickEffects() error {
+	if l == nil {
+		return nil
+	}
+	if l.private != nil {
+		return l.private.tickEffects()
+	}
+	if l.base != nil {
+		return l.base.tickEffects()
+	}
+	return nil
+}
+
+// clearEffects drops the registrations of the scope that runs this instance.
+func (l *lazyScope) clearEffects() {
+	if l == nil {
+		return
+	}
+	if l.private != nil {
+		l.private.clearEffects()
+		return
+	}
+	if l.base != nil {
+		l.base.clearEffects()
+	}
 }
 
 func (s *Scope) storeData(name string) (any, bool) {

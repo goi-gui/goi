@@ -27,5 +27,6 @@ func loadSetups(f *syntax.File) (setupBuild, error) {
 		visible:  r.SetVisible,
 		start:    r.Start,
 		stop:     r.Unmount,
+		pump:     r.Pump,
 	}, nil
 }

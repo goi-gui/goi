@@ -67,6 +67,9 @@ func AnalyzeWithStores(code string, stores []syntax.DataStore, shapes []syntax.D
 	body, imports := PrepareImports(code)
 	pre, decl := storeParts(stores, shapes, props, "goisetup")
 	block := ImportBlock(imports)
+	// The generated setup program declares effect; the analyzer needs it too, or
+	// every call reads as an undefined name.
+	pre = "func effect(fn func(), deps ...any) {}\n" + pre
 	return analyze(code, prefix+block+pre+body+"\n"+decl, len(prefix)+len(block)+len(pre))
 }
 

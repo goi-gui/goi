@@ -326,6 +326,21 @@ func (a *App) frame() {
 		}
 	}
 
+	// Store watchers run here, before layout: a value one of them writes lands
+	// in this frame, and a frame that wrote three fields calls each watcher once.
+	if a.win.tree != nil {
+		if err := a.win.tree.DrainWatch(); err != nil {
+			a.reportError(err)
+		}
+	}
+	// Setup effects run next, on the same frame and before layout, so a value
+	// one of them writes is in this frame's paint.
+	if a.setupPump != nil {
+		if err := a.setupPump(); err != nil {
+			a.reportError(err)
+		}
+	}
+
 	if d.resized {
 		d.resized = false
 		logg().Debug(logCtx, "ui: framebuffer", "width", d.pendingW, "height", d.pendingH, "scale", d.pendingScale)

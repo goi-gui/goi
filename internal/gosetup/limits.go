@@ -26,6 +26,7 @@ var setupReserved = map[string]bool{
 	"goiUnmount": true, "goiBeforeMount": true, "goiFlush": true, "goiSetProps": true, "goiStore": true, "goiSync": true,
 	"goiVarargs": true, "goiVar": true, "goiResult": true,
 	"goiInline": true, "goiIndex": true, "goiCap": true, "goiPropsArg": true,
+	"effect": true,
 }
 
 // CheckSetup reports declarations the design cannot express: a lifecycle hook
@@ -91,6 +92,51 @@ func CheckSetup(code string, shapes []syntax.DataShape) []Diagnostic {
 				}
 			}
 		}
+	}
+	out = append(out, checkEffects(f, add)...)
+	return out
+}
+
+// checkEffects reports the ways an effect call can be wrong: no dependency, a
+// dependency that is not an address, and a call outside onMount. The generated
+// program defines effect, so a design function of that name is already a
+// collision; these are the calls.
+func checkEffects(f *ast.File, add func(token.Pos, string, ...any)) []Diagnostic {
+	var out []Diagnostic
+	report := func(p token.Pos, format string, args ...any) {
+		add(p, format, args...)
+	}
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		inMount := fn.Recv == nil && fn.Name.Name == "onMount"
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			id, ok := call.Fun.(*ast.Ident)
+			if !ok || id.Name != "effect" {
+				return true
+			}
+			if !inMount {
+				report(call.Pos(), "effect must be called from onMount")
+			}
+			if len(call.Args) < 2 {
+				report(call.Pos(), "effect needs a callback and at least one dependency, written as &name")
+				return true
+			}
+			for _, arg := range call.Args[1:] {
+				un, ok := arg.(*ast.UnaryExpr)
+				if ok && un.Op == token.AND {
+					continue
+				}
+				report(arg.Pos(), "effect dependencies are addresses: write &name")
+			}
+			return true
+		})
 	}
 	return out
 }

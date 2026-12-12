@@ -110,6 +110,9 @@ type Tree struct {
 	// writes, so a setup scope only refreshes its store fields when one changed.
 	vars        map[string]any
 	dataVersion uint64
+	// watchSet holds the Go-side watchers on store fields, allocated only when
+	// an app registers one.
+	watchSet *watchState
 	// roleCharts lists the charts whose series colours name a role, so the
 	// colour pass can resolve them; a list has no cell of its own.
 	roleCharts []*Chart

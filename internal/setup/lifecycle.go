@@ -27,6 +27,41 @@ func setupHooks(code string) bool {
 	return false
 }
 
+// effector is a setup scope whose effect registrations the frame runs.
+type effector interface {
+	tickEffects() error
+	clearEffects()
+}
+
+// Pump runs the effects of every mounted instance for this frame and reports the
+// first callback that failed. An instance that is not mounted has none: its
+// registrations went with onUnmount.
+func (r *Registry) Pump() error {
+	if r == nil || r.stopped {
+		return nil
+	}
+	for _, sc := range r.order {
+		if !r.mounted[sc] {
+			continue
+		}
+		e, ok := sc.(effector)
+		if !ok {
+			continue
+		}
+		if err := e.tickEffects(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// clearEffects drops the registrations of an instance that leaves the screen.
+func (r *Registry) clearEffects(sc tree.SetupScope) {
+	if e, ok := sc.(effector); ok {
+		e.clearEffects()
+	}
+}
+
 // lifecycle is implemented by every scope that can carry a mount or unmount
 // hook. errScope does not: a file that failed to compile has nothing to run.
 type lifecycle interface {
@@ -77,6 +112,7 @@ func (r *Registry) Unmount() {
 		}
 		delete(r.mounted, sc)
 		r.hook(sc, "onUnmount")
+		r.clearEffects(sc)
 	}
 	r.post = nil
 }
@@ -169,6 +205,7 @@ func (r *Registry) SetVisible(src, scope string, visible bool) {
 	if r.mounted[sc] {
 		delete(r.mounted, sc)
 		r.hook(sc, "onUnmount")
+		r.clearEffects(sc)
 	}
 	// A hidden instance runs onBeforeMount again before it is shown again, the
 	// way onMount does.
@@ -214,6 +251,10 @@ func (p *programInstance) callHook(name string) error {
 	restore := p.enter()
 	defer restore()
 	p.sync()
+	if name == "onMount" {
+		p.p.mounting = true
+		defer func() { p.p.mounting = false }()
+	}
 	var callErr error
 	func() {
 		defer func() {

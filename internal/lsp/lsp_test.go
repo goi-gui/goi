@@ -4036,6 +4036,39 @@ func TestDiagnosticsUnderlineSetupLimits(t *testing.T) {
 	}
 }
 
+// TestDiagnosticsUnderlineEffectCalls: an effect without a dependency and one
+// with a dependency that is not an address are both reported, and the valid
+// call is not.
+func TestDiagnosticsUnderlineEffectCalls(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "setup {\n\tvar name string\n\tfunc onMount() {\n\t\teffect(func() {})\n\t\teffect(func() {}, name)\n\t\teffect(func() {}, &name)\n\t}\n}\nWindow { }\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+	diags := c.diagnostics(uri)
+	if len(diags) != 2 {
+		t.Fatalf("diagnostics = %+v, want two", diags)
+	}
+	var messages []string
+	for _, d := range diags {
+		messages = append(messages, d.Message)
+	}
+	for _, want := range []string{"at least one dependency", "&name"} {
+		found := false
+		for _, msg := range messages {
+			if strings.Contains(msg, want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no diagnostic mentions %q: %v", want, messages)
+		}
+	}
+	if diags[0].Range.Start.Line != 3 || diags[1].Range.Start.Line != 4 {
+		t.Errorf("lines = %d and %d, want 3 and 4", diags[0].Range.Start.Line, diags[1].Range.Start.Line)
+	}
+}
+
 // TestStateRefHover: `parent.state.hover` explains its two words, and the
 // state part has no declaration to jump to.
 func TestStateRefHover(t *testing.T) {

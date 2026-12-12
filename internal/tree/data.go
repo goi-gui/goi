@@ -166,6 +166,7 @@ func (t *Tree) SetStoreData(store, field string, v any) {
 	}
 	t.vars[name] = v
 	t.dataVersion++
+	t.noteWatch(name)
 	// A fill can register inner blocks and drop others, so walk a snapshot.
 	for _, eb := range append([]*eachBlock(nil), t.eachs...) {
 		if t.live(eb.parent) && eb.refers(name) {

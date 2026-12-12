@@ -45,9 +45,13 @@ type program struct {
 	inline map[string]int
 	// curProps/curStore hold the state of the instance whose interpreted call
 	// is running, so a package-level setup method can read props/store without
-	// a package global.
-	curProps any
-	curStore any
+	// a package global. curEffects is that instance's watch registrations.
+	curProps   any
+	curStore   any
+	curEffects *effects
+	// mounting is set while onMount runs: effect is only meaningful there,
+	// because a handler that registers one would add a registration per call.
+	mounting bool
 }
 
 type programInstance struct {
@@ -62,6 +66,8 @@ type programInstance struct {
 	propsFn     reflect.Value
 	storeFn     reflect.Value
 	inline      reflect.Value
+	// effects are this instance's effect registrations; onUnmount drops them.
+	effects *effects
 }
 
 // inlineImports adds the stdlib packages an inline body names, so a handler
@@ -137,6 +143,7 @@ func (p *program) compile() error {
 			"Set":         reflect.ValueOf(p.setStore),
 			"Version":     reflect.ValueOf(p.dataVersion),
 			"Equal":       reflect.ValueOf(func(a, b any) bool { return reflect.DeepEqual(a, b) }),
+			"Effect":      reflect.ValueOf(p.effect),
 			"Props":       reflect.ValueOf(func() any { return p.curProps }),
 			"Store":       reflect.ValueOf(func() any { return p.curStore }),
 			"Enter":       reflect.ValueOf(func(props, store any) { p.curProps, p.curStore = props, store }),
@@ -204,6 +211,7 @@ func (p *program) newInstance(get func() map[string]any) *programInstance {
 		syncStore:   state.FieldByName("SyncStore"),
 		propsFn:     state.FieldByName("Props"),
 		storeFn:     state.FieldByName("Store"),
+		effects:     &effects{},
 		inline:      state.FieldByName("Inline"),
 	}
 }
@@ -229,6 +237,41 @@ func (p *program) handlerCall(name string, args ...any) (any, error) {
 	return storeDataValue(v), err
 }
 
+// effect registers a watch for the instance whose hook is running. It is only
+// meaningful inside onMount, and its dependencies are the addresses setup code
+// passed; a panic here is reported by the hook that called it, with the hook's
+// name on it.
+func (p *program) effect(fn func(), deps ...any) {
+	if p == nil || p.curEffects == nil {
+		panic("goi: effect needs a setup instance")
+	}
+	if !p.mounting {
+		panic("goi: effect must be called from onMount")
+	}
+	if err := p.curEffects.register(fn, deps...); err != nil {
+		panic("goi: " + err.Error())
+	}
+}
+
+// tickEffects runs this instance's effects for the frame. The bridge is
+// refreshed first, or a dependency that is a &store field would be read from
+// the copy the last interpreted call left behind.
+func (p *programInstance) tickEffects() error {
+	if p == nil {
+		return nil
+	}
+	p.sync()
+	return p.effects.tick()
+}
+
+// clearEffects drops them when the instance unmounts.
+func (p *programInstance) clearEffects() {
+	if p == nil {
+		return
+	}
+	p.effects.clear()
+}
+
 // setStore publishes a value the setup store assigned back to the tree.
 func (p *program) setStore(name string, v any) {
 	if p != nil && p.m.set != nil {
@@ -252,7 +295,8 @@ func (p *programInstance) enter() func() {
 	if p == nil || p.p == nil {
 		return func() {}
 	}
-	oldProps, oldStore := p.p.curProps, p.p.curStore
+	oldProps, oldStore, oldEffects := p.p.curProps, p.p.curStore, p.p.curEffects
+	p.p.curEffects = p.effects
 	if p.propsFn.IsValid() && !p.propsFn.IsNil() {
 		if out := p.propsFn.Call(nil); len(out) == 1 && out[0].CanInterface() {
 			p.p.curProps = out[0].Interface()
@@ -263,7 +307,7 @@ func (p *programInstance) enter() func() {
 			p.p.curStore = out[0].Interface()
 		}
 	}
-	return func() { p.p.curProps, p.p.curStore = oldProps, oldStore }
+	return func() { p.p.curProps, p.p.curStore, p.p.curEffects = oldProps, oldStore, oldEffects }
 }
 
 // sync refreshes props and the bridge before one interpreted call.
@@ -538,7 +582,9 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		}
 	}
 
-	needsGoisetup := len(stores) > 0 || len(inlines) > 0
+	// The generated effect helper calls the bridge, so every setup package
+	// imports it.
+	needsGoisetup := true
 	for _, fn := range funcs {
 		if fn.Type.Params != nil && len(fn.Type.Params.List) > 0 {
 			needsGoisetup = true
@@ -562,7 +608,8 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	b.WriteString(gosetup.ImportBlock(imports))
 	if parts.Pre != "" {
 		b.WriteString(parts.Pre)
-	} else if needsGoisetup {
+	}
+	if needsGoisetup && !strings.Contains(parts.Pre, "`"+storePkg+"`") && !strings.Contains(parts.Pre, "\""+storePkg+"\"") {
 		b.WriteString("import " + storePkg + " \"" + storePkg + "\"\n\n")
 	}
 	for _, decl := range consts {
@@ -585,6 +632,10 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString("\n")
 	}
 	b.WriteString(parts.Decl)
+	b.WriteString("\n// effect watches the values setup code passed with & and runs fn when one of\n" +
+		"// them changes. It belongs in onMount, where the instance it registers on\n" +
+		"// exists.\n" +
+		"func effect(fn func(), deps ...any) { " + storePkg + ".Effect(fn, deps...) }\n")
 	b.WriteString(convDecl)
 	b.WriteString("\n")
 	if stateProps {

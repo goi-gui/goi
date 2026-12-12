@@ -25,6 +25,8 @@ type App struct {
 	// cancels a mount queued by a design that has since been replaced.
 	setupStop func()
 	setupGen  int
+	// setupPump runs the mounted setup instances' effects for a frame.
+	setupPump func() error
 
 	win    *Window
 	assets fs.FS

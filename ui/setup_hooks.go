@@ -15,6 +15,8 @@ type setupBuild struct {
 	visible  func(string, string, bool)
 	start    func(func(func()), func(error))
 	stop     func()
+	// pump runs the effect registrations of the mounted instances for a frame.
+	pump func() error
 }
 
 // noteSetups creates the setup instance of every scope the tree holds, so a
@@ -70,6 +72,7 @@ func (a *App) startSetups(b setupBuild) {
 	a.setupGen++
 	gen := a.setupGen
 	a.setupStop = b.stop
+	a.setupPump = b.pump
 	a.markDirty(tree.DirtyLayout)
 	a.Post(func() {
 		a.Post(func() {

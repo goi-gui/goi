@@ -119,6 +119,26 @@ func (s *Store) SetHandler(handler string, fn any) error {
 	return s.w.tree.SetStoreHandler(s.name+"."+handler, fn)
 }
 
+// Watch calls fn when the field is written with a value that differs from the
+// one it last had. It returns a function that removes the watcher.
+//
+// A watcher runs on the UI goroutine when the next frame starts, not inside the
+// write, so a frame that writes three fields calls each watcher once. A value
+// written twice with the same contents does not fire. Hot reload drops every
+// watcher with the tree it belonged to; Bind registers them again.
+//
+//	w.Store("Board").Watch("cards", func() { save() })
+func (s *Store) Watch(field string, fn func()) func() {
+	if s == nil || s.w == nil || s.w.tree == nil || fn == nil {
+		return func() {}
+	}
+	if !s.w.tree.HasStoreField(s.name, field) {
+		s.w.app.reportError(fmt.Errorf("goi: store %q has no field %q; declare it in a store block", s.name, field))
+		return func() {}
+	}
+	return s.w.tree.WatchField(s.name+"."+field, fn)
+}
+
 // OnEachStore runs fn for every row a loop builds from a store list field, with
 // the row's first element and the item itself. It is how a row gets a click
 // handler:
