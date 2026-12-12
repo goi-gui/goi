@@ -36,6 +36,10 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"private static native void goiPermissionResult(int granted);",
 		"postNotification(note);",
 		"onRequestPermissionsResult(int requestCode",
+		"private static native String goiFileRequest();",
+		"private static native void goiFileResult(String paths);",
+		"openFilePicker(pick);",
+		"copyPicked(android.net.Uri uri)",
 	} {
 		if !strings.Contains(string(activity), want) {
 			t.Errorf("the activity does not carry %q", want)
@@ -50,6 +54,8 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"Java_com_example_counter_MainActivity_goiNotification",
 		"Java_com_example_counter_MainActivity_goiPermissionRequest",
 		"Java_com_example_counter_MainActivity_goiPermissionResult",
+		"Java_com_example_counter_MainActivity_goiFileRequest",
+		"Java_com_example_counter_MainActivity_goiFileResult",
 		"ui.SetSystemInsets(",
 		"ui.BarIconBits()",
 	} {

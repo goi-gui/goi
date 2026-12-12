@@ -679,7 +679,16 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // goiPermissionResult carries the user's answer back to Go.
     private static native void goiPermissionResult(int granted);
 
+    // goiFileRequest is the picker request, "mime\n1" for several files and
+    // "mime\n0" for one, or null.
+    private static native String goiFileRequest();
+
+    // goiFileResult is the picked paths, newline separated, or null when the
+    // user canceled.
+    private static native void goiFileResult(String paths);
+
     private static final int GOI_PERMISSION_REQUEST = 4101;
+    private static final int GOI_FILE_REQUEST = 4103;
     private static final int GOI_NOTIFICATION_REQUEST = 4102;
     private int nextNotificationId = 1;
     private String pendingNotification;
@@ -720,6 +729,10 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 String permission = goiPermissionRequest();
                 if (permission != null) {
                     requestPermissions(new String[]{permission}, GOI_PERMISSION_REQUEST);
+                }
+                String pick = goiFileRequest();
+                if (pick != null) {
+                    openFilePicker(pick);
                 }
                 handler.postDelayed(this, 200);
             }
@@ -786,6 +799,91 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 showNotification(note);
             }
         }
+    }
+
+    // openFilePicker shows the system's document picker. request is "mime\n1" for
+    // several files and "mime\n0" for one, which the poll took from Go.
+    private void openFilePicker(String request) {
+        int cut = request.indexOf('\n');
+        String mime = cut < 0 ? "*/*" : request.substring(0, cut);
+        boolean multiple = cut >= 0 && request.charAt(cut + 1) == '1';
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mime == null || mime.isEmpty() ? "*/*" : mime);
+        if (multiple) {
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+        startActivityForResult(intent, GOI_FILE_REQUEST);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != GOI_FILE_REQUEST) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null) {
+            goiFileResult("");
+            return;
+        }
+        StringBuilder paths = new StringBuilder();
+        android.content.ClipData clip = data.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                appendPicked(paths, clip.getItemAt(i).getUri());
+            }
+        } else if (data.getData() != null) {
+            appendPicked(paths, data.getData());
+        }
+        goiFileResult(paths.toString());
+    }
+
+    private void appendPicked(StringBuilder paths, android.net.Uri uri) {
+        String path = copyPicked(uri);
+        if (path == null) {
+            return;
+        }
+        if (paths.length() > 0) {
+            paths.append('\n');
+        }
+        paths.append(path);
+    }
+
+    // copyPicked copies a content URI into the app's cache. A design reads a
+    // path, and a document URI is not one; the copy is what it gets.
+    private String copyPicked(android.net.Uri uri) {
+        String name = null;
+        android.database.Cursor cursor = getContentResolver().query(uri, null, null, null, null);
+        if (cursor != null) {
+            int nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+            if (cursor.moveToFirst() && nameIndex >= 0) {
+                name = cursor.getString(nameIndex);
+            }
+            cursor.close();
+        }
+        if (name == null || name.isEmpty()) {
+            name = "picked";
+        }
+        name = name.replace('\n', ' ').replace('/', '_');
+        java.io.File dir = new java.io.File(getCacheDir(), "goi-picked");
+        if (!dir.exists() && !dir.mkdirs()) {
+            return null;
+        }
+        java.io.File dst = new java.io.File(dir, System.currentTimeMillis() + "-" + name);
+        try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+             java.io.OutputStream out = new java.io.FileOutputStream(dst)) {
+            if (in == null) {
+                return null;
+            }
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) > 0) {
+                out.write(buffer, 0, n);
+            }
+        } catch (java.io.IOException e) {
+            return null;
+        }
+        return dst.getAbsolutePath();
     }
 
     // applyInputType gives the shown keyboard the shape the focused field asks
