@@ -159,6 +159,12 @@ type Window struct {
 	// `app.navigationBarHeight` read them; a design pads with them when it does
 	// not want to draw under the bars.
 	insetTop, insetBottom float64
+	// keyboard is what the on-screen keyboard takes at the bottom, in logical
+	// pixels. Layout ends the client area above it, so a design keeps clear of
+	// the keyboard, while the window's own background still reaches the screen
+	// edge. The driver eases it, which is what makes the design move with the
+	// keyboard instead of jumping a frame ahead of it.
+	keyboard float64
 }
 
 // Kind implements Node.
@@ -184,6 +190,24 @@ func (w *Window) Insets() (top, bottom float64) {
 		return 0, 0
 	}
 	return w.insetTop, w.insetBottom
+}
+
+// SetKeyboard records what the on-screen keyboard takes at the bottom, in
+// logical pixels.
+func (w *Window) SetKeyboard(v float64) {
+	if w == nil {
+		return
+	}
+	w.keyboard = v
+}
+
+// Keyboard returns what the on-screen keyboard takes at the bottom of the
+// window, in logical pixels. Layout ends the client area above it.
+func (w *Window) Keyboard() float64 {
+	if w == nil {
+		return 0
+	}
+	return w.keyboard
 }
 
 // SetPlatformState records the state the platform actually reported, so a design

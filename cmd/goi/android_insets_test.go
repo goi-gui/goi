@@ -22,10 +22,10 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"goiInsets(top, bottom);",
+		"goiInsets(bars.top, bars.bottom, ime.bottom);",
 		"startBarIconsPoll();",
 		"setDecorFitsSystemWindows(false);",
-		"private static native void goiInsets(int top, int bottom);",
+		"private static native void goiInsets(int top, int bottom, int ime);",
 		"private static native int goiBarIcons();",
 	} {
 		if !strings.Contains(string(activity), want) {

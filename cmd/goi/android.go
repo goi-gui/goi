@@ -512,27 +512,12 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         // a design pads with app.statusBarHeight and app.navigationBarHeight
         // when it does not want to draw under them.
         //
-        // The keyboard is the one inset that still shrinks the surface, so the
-        // field the user is typing into stays on screen.
+        // The keyboard does not shrink the surface either. Its height goes to
+        // the app, which makes room for it in the layout and eases the design up
+        // over the same quarter second the keyboard slides, so the design moves
+        // with the keyboard instead of jumping a frame before it.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int l = 0, r = 0, b = 0, top = 0, bottom = 0;
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
-                if (imeBottom > 0 && ime.bottom == 0) {
-                    // The system took the keyboard away, as it does on back: the
-                    // app drops the field, and the keyboard stays down.
-                    goiImeHidden();
-                    hideKeyboard();
-                }
-                imeBottom = ime.bottom;
-                l = ime.left;
-                r = ime.right;
-                b = ime.bottom;
-                top = bars.top;
-                bottom = bars.bottom;
-            } else {
+            if (Build.VERSION.SDK_INT < 30) {
                 // The old insets lump the navigation bar and the keyboard
                 // together, so the surface keeps clear of both and the design
                 // hears nothing.
@@ -540,8 +525,17 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                         insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
                 return insets;
             }
-            v.setPadding(l, 0, r, b);
-            goiInsets(top, bottom);
+            android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            if (imeBottom > 0 && ime.bottom == 0) {
+                // The system took the keyboard away, as it does on back: the
+                // app drops the field, and the keyboard stays down.
+                goiImeHidden();
+                hideKeyboard();
+            }
+            imeBottom = ime.bottom;
+            goiInsets(bars.top, bars.bottom, ime.bottom);
             // The insets are passed on: SDL listens on the surface below and
             // stops asking for the keyboard once it hears the keyboard is gone.
             // Consuming them here left it believing the keyboard was still up.
@@ -572,8 +566,8 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
 
     private static native void goiImeHidden();
 
-    // goiInsets reports the system bars the window sits under, in pixels.
-    private static native void goiInsets(int top, int bottom);
+    // goiInsets reports the system bars and the keyboard, in pixels.
+    private static native void goiInsets(int top, int bottom, int ime);
 
     // goiBarIcons reports the icon colour the app chose for the bars: -1 leaves
     // it to the system, bit 0 is light status icons, bit 1 light navigation

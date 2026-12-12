@@ -112,7 +112,11 @@ func New(m Measurer) *Engine {
 // Layout arranges root inside a client area of width w and height h.
 func (e *Engine) Layout(root *tree.Window, w, h float64) tree.Rect {
 	tr := root.Base().TreeRef()
-	root.Base().SetViewport(w, h)
+	// The keyboard takes the bottom of the client area without moving the
+	// window itself, so the design's own background still reaches the screen
+	// edge: the children end above the keyboard, the window box stays whole.
+	kb := root.Keyboard()
+	root.Base().SetViewport(w, maxf(h-kb, 0))
 	r := tree.Rect{W: w, H: h}
 	// A virtual loop needs the sizes layout gives its first window before it can
 	// choose the next one. Settle that in the same pass, so the frame paints the
@@ -129,7 +133,7 @@ func (e *Engine) Layout(root *tree.Window, w, h float64) tree.Rect {
 		root.Base().ApplyExpressions()
 		root.Base().SetBounds(r)
 		// A window overlays its children, so a dialog can sit on top of content.
-		e.stackChildren(root.Base(), w, h, 0, 0, 0, 0)
+		e.stackChildren(root.Base(), w, h-kb, 0, 0, 0, 0)
 		if tr == nil {
 			break
 		}

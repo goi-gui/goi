@@ -30,6 +30,9 @@ type gpuDriver struct {
 	barStatusLight int
 	barNavLight    int
 	barIconsAt     time.Time
+	// imeNow is how much of the window the keyboard takes, in logical pixels, as
+	// the design eases towards the reported height.
+	imeNow float64
 
 	stopped atomic.Bool
 	closing bool
@@ -317,9 +320,8 @@ func (a *App) frame() {
 		a.needsFrame = true
 	}
 
-	// A phone shrinks the surface for the keyboard through the activity's insets,
-	// and SDL reports the window rather than the surface, so a size change can
-	// arrive with no event at all. Reading the framebuffer every frame keeps the
+	// SDL reports the window rather than the surface, so a size change can arrive
+	// with no event at all. Reading the framebuffer every frame keeps the
 	// swapchain the size of the surface; without it the presented image is
 	// stretched to a size the renderer never adopted.
 	if fw, fh := d.win.FramebufferSize(); fw > 0 && fh > 0 && (fw != d.pendingW || fh != d.pendingH) {
@@ -431,11 +433,26 @@ func (a *App) frame() {
 	// nothing.
 	a.clock += time.Duration(dt * float64(time.Second))
 
-	// Responsive properties follow the window width. Applying them marks the
-	// tree dirty when a value changes, so this runs before the frame check.
+	// The keyboard keeps the surface whole and the design makes room for it, so
+	// the client area eases towards the reported height instead of landing on it
+	// in the frame the phone reports it. Layout reads the eased height from the
+	// window; the viewport here gives expressions the same value.
 	logicalW := float64(d.pendingW) / float64(maxScale(d.pendingScale))
 	logicalH := float64(d.pendingH) / float64(maxScale(d.pendingScale))
-	a.win.tree.SetViewport(logicalW, logicalH)
+	ime, imeMoving := d.advanceIme(platform.ImeInset()/float64(maxScale(d.pendingScale)), dt)
+	if a.win.tree.Root != nil {
+		a.win.tree.Root.SetKeyboard(ime)
+	}
+	if ime != 0 || imeMoving {
+		a.win.height = int(logicalH - ime)
+	}
+	if imeMoving {
+		if a.win.tree.Root != nil {
+			a.win.tree.Root.Base().MarkDirty(tree.DirtyLayout)
+		}
+		a.needsFrame = true
+	}
+	a.win.tree.SetViewport(logicalW, logicalH-ime)
 	a.win.tree.ApplyBreakpoints(logicalW)
 	// The desktop preference is read before anything resolves, so a design that
 	// follows it with `theme: app.systemMode` switches on this frame.
@@ -504,7 +521,7 @@ func (a *App) frame() {
 	root := a.win.tree.Root
 	kind, dirty := root.Base().Dirty()
 	if dirty && kind == tree.DirtyLayout {
-		d.engine.Layout(root, float64(d.pendingW)/float64(maxScale(d.pendingScale)), float64(d.pendingH)/float64(maxScale(d.pendingScale)))
+		d.engine.Layout(root, logicalW, logicalH)
 		// A chat's auto-scroll follows after layout, when the new content has
 		// its height; it moves children, so it lands before the repaint mark.
 		a.win.tree.ApplyAutoScroll()

@@ -5,13 +5,15 @@ import (
 	"sync/atomic"
 )
 
-// What the system bars take at the top and the bottom of the window, in device
-// pixels, as the activity last measured them. A design reads them through
-// `app.statusBarHeight` and `app.navigationBarHeight` in logical pixels. A
-// backend without system bars leaves them at zero.
+// What the system bars take at the top and the bottom of the window and what
+// the keyboard takes at the bottom, in device pixels, as the activity last
+// measured them. A design reads the bars through `app.statusBarHeight` and
+// `app.navigationBarHeight` in logical pixels; the keyboard height is what the
+// frame loop makes room for. A backend without system bars leaves them at zero.
 var (
 	systemInsetTop    atomic.Uint64
 	systemInsetBottom atomic.Uint64
+	imeInset          atomic.Uint64
 	barIconBits       atomic.Int32
 )
 
@@ -19,11 +21,13 @@ const barIconsUnknown = int32(-1)
 
 func init() { barIconBits.Store(barIconsUnknown) }
 
-// SetSystemInsets records the system bar heights the window sits under. The app
-// entry hands them over from Java; the frame wakes so the layout hears it.
-func SetSystemInsets(top, bottom float64) {
+// SetSystemInsets records the system bars and the keyboard the window sits
+// under. The app entry hands them over from Java; the frame wakes so the design
+// hears it.
+func SetSystemInsets(top, bottom, ime float64) {
 	systemInsetTop.Store(math.Float64bits(top))
 	systemInsetBottom.Store(math.Float64bits(bottom))
+	imeInset.Store(math.Float64bits(ime))
 	PostEmptyEvent()
 }
 
@@ -33,6 +37,11 @@ func SystemInsets() (top, bottom float64) {
 	bottom = math.Float64frombits(systemInsetBottom.Load())
 	return top, bottom
 }
+
+// ImeInset returns what the keyboard takes at the bottom of the window, in
+// device pixels. The surface keeps the whole window; the design is what makes
+// room for the keyboard.
+func ImeInset() float64 { return math.Float64frombits(imeInset.Load()) }
 
 // SetBarIconStyle records whether the status and navigation bar icons should be
 // light, for a window whose design draws a dark colour behind them.

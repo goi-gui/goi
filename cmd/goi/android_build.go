@@ -176,14 +176,15 @@ func %[2]s(env *C.JNIEnv, thiz C.jobject) {
 	ui.NotifyImeHidden()
 }
 
-// %[3]s reports the system bars the window sits under, in device pixels. A
-// design reads them in logical pixels as app.statusBarHeight and
+// %[3]s reports the system bars and the keyboard, in device pixels. A design
+// reads the bars in logical pixels as app.statusBarHeight and
 // app.navigationBarHeight, and pads with them when it does not want to draw
-// under the bars.
+// under the bars. The keyboard height is what the frame loop eases the design's
+// layout up by.
 //
 //export %[3]s
-func %[3]s(env *C.JNIEnv, thiz C.jobject, top C.jint, bottom C.jint) {
-	ui.SetSystemInsets(float64(top), float64(bottom))
+func %[3]s(env *C.JNIEnv, thiz C.jobject, top C.jint, bottom C.jint, ime C.jint) {
+	ui.SetSystemInsets(float64(top), float64(bottom), float64(ime))
 }
 
 // %[4]s is what Java asks for the bar icon colour: -1 leaves it to the system,
