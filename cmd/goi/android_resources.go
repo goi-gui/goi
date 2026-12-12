@@ -52,6 +52,9 @@ func ensureAndroidResources(dir string, cfg config, project androidProject) erro
 	if err := refreshGeneratedActivity(project, cfg.ID); err != nil {
 		return err
 	}
+	if err := ensureGeneratedGradle(project, cfg); err != nil {
+		return err
+	}
 	permissions, err := androidPermissions(cfg.Android.Permissions)
 	if err != nil {
 		return err
@@ -118,6 +121,73 @@ func writeAndroidIcons(dir string, cfg config, res string) error {
 		}
 		dst := image.NewRGBA(image.Rect(0, 0, size, size))
 		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Over, nil)
+		out, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		if err := png.Encode(out, dst); err != nil {
+			out.Close()
+			return err
+		}
+		if err := out.Close(); err != nil {
+			return err
+		}
+	}
+	return writeAdaptiveIcon(res, img)
+}
+
+// writeAdaptiveIcon writes the Android 8+ launcher icon: a 108dp canvas whose
+// inner 66dp is the art, a background colour behind it, and the same art as the
+// Android 13 themed-icon silhouette. Without it Android masks the square legacy
+// PNG into a white circle, which is what makes a goi app look unfinished on a
+// launcher.
+func writeAdaptiveIcon(res string, img image.Image) error {
+	anydpi := filepath.Join(res, "mipmap-anydpi-v26")
+	if !isFile(filepath.Join(anydpi, "ic_launcher.xml")) {
+		if err := os.MkdirAll(anydpi, 0o755); err != nil {
+			return err
+		}
+		xml := `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/goi_icon_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>
+`
+		if err := os.WriteFile(filepath.Join(anydpi, "ic_launcher.xml"), []byte(xml), 0o644); err != nil {
+			return err
+		}
+	}
+	colors := filepath.Join(res, "values", "goi_icon.xml")
+	if !isFile(colors) {
+		if err := os.MkdirAll(filepath.Dir(colors), 0o755); err != nil {
+			return err
+		}
+		xml := `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The adaptive launcher icon's background: the art sits on it inset, so
+         the colour is the page the mark is drawn on. -->
+    <color name="goi_icon_background">#FFFFFF</color>
+</resources>
+`
+		if err := os.WriteFile(colors, []byte(xml), 0o644); err != nil {
+			return err
+		}
+	}
+	// The safe zone is 66 of 108dp; scaling the art into it keeps a launcher's
+	// circle or squircle from cutting the mark.
+	const canvasRatio = 108.0 / 48.0
+	const artRatio = 66.0 / 108.0
+	for density, size := range androidDensitySizes {
+		path := filepath.Join(res, "mipmap-"+density, "ic_launcher_foreground.png")
+		if isFile(path) {
+			continue
+		}
+		canvas := int(float64(size) * canvasRatio)
+		art := int(float64(canvas) * artRatio)
+		dst := image.NewRGBA(image.Rect(0, 0, canvas, canvas))
+		off := (canvas - art) / 2
+		xdraw.CatmullRom.Scale(dst, image.Rect(off, off, off+art, off+art), img, img.Bounds(), xdraw.Over, nil)
 		out, err := os.Create(path)
 		if err != nil {
 			return err
@@ -238,6 +308,11 @@ func patchAndroidManifest(path string, permissions []string) error {
 	patched := strings.ReplaceAll(text,
 		`android:theme="@android:style/Theme.NoTitleBar.Fullscreen"`,
 		`android:theme="@style/GoiTheme"`)
+	// An older generated manifest restarted the activity on a dark-mode or
+	// language change. SDL reports both, so the activity just keeps running.
+	patched = strings.ReplaceAll(patched,
+		`android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"`,
+		`android:configChanges="`+androidConfigChanges+`"`)
 	if !strings.Contains(patched, "android:icon=") {
 		patched = strings.Replace(patched, "<application",
 			"<application\n        android:icon=\"@mipmap/ic_launcher\"\n        android:roundIcon=\"@mipmap/ic_launcher\"", 1)

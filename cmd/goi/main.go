@@ -172,7 +172,10 @@ type config struct {
 	Assets     string   `yaml:"assets"`
 	RunFlags   []string `yaml:"runFlags"`
 	BuildFlags []string `yaml:"buildFlags"`
-	Android    android  `yaml:"android"`
+	// Version is the release version a phone package carries: the Android
+	// versionName and the file name goi pack writes.
+	Version string  `yaml:"version"`
+	Android android `yaml:"android"`
 }
 
 // android is the phone side of a project: what the generated Android project
@@ -182,6 +185,14 @@ type android struct {
 	// uses in prose ("internet", "camera") or as the full
 	// "android.permission.CAMERA".
 	Permissions []string `yaml:"permissions"`
+	// VersionCode is the integer Android and the Play Store compare: it has to
+	// grow with every uploaded release. Zero falls back to 1 with a warning.
+	VersionCode int `yaml:"versionCode"`
+	// Keystore and KeyAlias are the release signing identity. The passwords are
+	// read from GOI_ANDROID_KEYSTORE_PASSWORD and GOI_ANDROID_KEY_PASSWORD, so
+	// they never land in goi.yaml.
+	Keystore string `yaml:"keystore"`
+	KeyAlias string `yaml:"keyAlias"`
 }
 
 // commandRunner runs one go command in dir. It is a value so tests can record
@@ -516,6 +527,9 @@ func runEnv() []string {
 func buildProject(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer) (string, error) {
 	if targetOS == "" {
 		targetOS = runtime.GOOS
+	}
+	if targetOS == "android" {
+		return "", errors.New("an Android app is an APK; use goi pack --os android for a release build, or goi run -d android to run it on a phone")
 	}
 	if targetArch == "" {
 		targetArch = runtime.GOARCH

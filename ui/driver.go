@@ -341,7 +341,8 @@ func (a *App) frame() {
 	// reports zero, so the layout only hears about a real change.
 	if a.win.tree.Root != nil {
 		scale := float64(maxScale(d.pendingScale))
-		if top, bottom := platform.SystemInsets(); a.win.tree.Root.SetInsets(top/scale, bottom/scale) {
+		left, top, right, bottom := platform.SystemInsets()
+		if a.win.tree.Root.SetInsets(left/scale, top/scale, right/scale, bottom/scale) {
 			a.win.tree.Root.Base().MarkDirty(tree.DirtyLayout)
 			a.needsFrame = true
 		}

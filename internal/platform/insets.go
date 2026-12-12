@@ -5,13 +5,16 @@ import (
 	"sync/atomic"
 )
 
-// What the system bars take at the top and the bottom of the window and what
-// the keyboard takes at the bottom, in device pixels, as the activity last
-// measured them. A design reads the bars through `app.statusBarHeight` and
-// `app.navigationBarHeight` in logical pixels; the keyboard height is what the
-// frame loop makes room for. A backend without system bars leaves them at zero.
+// What the system bars take at the edges of the window and what the keyboard
+// takes at the bottom, in device pixels, as the activity last measured them. A
+// design reads the bars through `app.statusBarHeight`, `app.navigationBarHeight`
+// and `app.safeAreaLeft`/`app.safeAreaRight` in logical pixels; the keyboard
+// height is what the frame loop makes room for. A backend without system bars
+// leaves them at zero.
 var (
+	systemInsetLeft   atomic.Uint64
 	systemInsetTop    atomic.Uint64
+	systemInsetRight  atomic.Uint64
 	systemInsetBottom atomic.Uint64
 	imeInset          atomic.Uint64
 	barIconBits       atomic.Int32
@@ -24,18 +27,22 @@ func init() { barIconBits.Store(barIconsUnknown) }
 // SetSystemInsets records the system bars and the keyboard the window sits
 // under. The app entry hands them over from Java; the frame wakes so the design
 // hears it.
-func SetSystemInsets(top, bottom, ime float64) {
+func SetSystemInsets(left, top, right, bottom, ime float64) {
+	systemInsetLeft.Store(math.Float64bits(left))
 	systemInsetTop.Store(math.Float64bits(top))
+	systemInsetRight.Store(math.Float64bits(right))
 	systemInsetBottom.Store(math.Float64bits(bottom))
 	imeInset.Store(math.Float64bits(ime))
 	PostEmptyEvent()
 }
 
 // SystemInsets returns the system bar heights in device pixels.
-func SystemInsets() (top, bottom float64) {
+func SystemInsets() (left, top, right, bottom float64) {
+	left = math.Float64frombits(systemInsetLeft.Load())
 	top = math.Float64frombits(systemInsetTop.Load())
+	right = math.Float64frombits(systemInsetRight.Load())
 	bottom = math.Float64frombits(systemInsetBottom.Load())
-	return top, bottom
+	return left, top, right, bottom
 }
 
 // ImeInset returns what the keyboard takes at the bottom of the window, in

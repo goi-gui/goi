@@ -154,11 +154,12 @@ type Window struct {
 	// forces dark ones. Only a phone has bars over the window.
 	BarIcons Prop[string]
 
-	// insetTop/insetBottom are the system bars the window sits under, in logical
-	// pixels, as the platform last reported them. `app.statusBarHeight` and
-	// `app.navigationBarHeight` read them; a design pads with them when it does
-	// not want to draw under the bars.
-	insetTop, insetBottom float64
+	// insetLeft, insetTop, insetRight and insetBottom are the system bars the
+	// window sits under, in logical pixels, as the platform last reported them.
+	// `app.statusBarHeight`, `app.navigationBarHeight` and
+	// `app.safeAreaLeft`/`app.safeAreaRight` read them; a design pads with them
+	// when it does not want to draw under the bars.
+	insetLeft, insetTop, insetRight, insetBottom float64
 	// keyboard is what the on-screen keyboard takes at the bottom, in logical
 	// pixels. Layout ends the client area above it, so a design keeps clear of
 	// the keyboard, while the window's own background still reaches the screen
@@ -171,25 +172,26 @@ type Window struct {
 func (w *Window) Kind() string { return "Window" }
 
 // SetInsets records the system bars the window sits under and reports whether
-// either changed. A design padding with `app.statusBarHeight` needs the layout
-// redone when it does.
-func (w *Window) SetInsets(top, bottom float64) bool {
+// any changed. A design padding with `app.statusBarHeight` needs the layout
+// redone when one does.
+func (w *Window) SetInsets(left, top, right, bottom float64) bool {
 	if w == nil {
 		return false
 	}
-	if w.insetTop == top && w.insetBottom == bottom {
+	if w.insetLeft == left && w.insetTop == top && w.insetRight == right && w.insetBottom == bottom {
 		return false
 	}
-	w.insetTop, w.insetBottom = top, bottom
+	w.insetLeft, w.insetTop, w.insetRight, w.insetBottom = left, top, right, bottom
 	return true
 }
 
-// Insets returns the system bar heights in logical pixels.
-func (w *Window) Insets() (top, bottom float64) {
+// Insets returns the system bar heights in logical pixels. Left and right are
+// the display cutout on a phone held sideways.
+func (w *Window) Insets() (left, top, right, bottom float64) {
 	if w == nil {
-		return 0, 0
+		return 0, 0, 0, 0
 	}
-	return w.insetTop, w.insetBottom
+	return w.insetLeft, w.insetTop, w.insetRight, w.insetBottom
 }
 
 // SetKeyboard records what the on-screen keyboard takes at the bottom, in

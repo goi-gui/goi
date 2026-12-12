@@ -1769,7 +1769,7 @@ func globalProp(id, prop string) (bool, string) {
 	switch id {
 	case "app":
 		names = []string{"theme", "mode", "systemMode", "systemLanguage", "language", "dark", "os",
-			"statusBarHeight", "navigationBarHeight"}
+			"statusBarHeight", "navigationBarHeight", "safeAreaLeft", "safeAreaRight", "keyboardHeight"}
 	case "window":
 		names = []string{"width", "height", "minimized", "minimizable", "maximized", "maximizable", "resizable", "fullscreen"}
 	default:

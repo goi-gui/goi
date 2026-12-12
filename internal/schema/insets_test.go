@@ -22,8 +22,11 @@ func validateSource(t *testing.T, src string) syntax.Diagnostics {
 func TestAppInsetNamesValidate(t *testing.T) {
 	good := `Window {
 		Column {
-			paddingTop: app.statusBarHeight
+			paddingTop:    app.statusBarHeight
 			paddingBottom: app.navigationBarHeight
+			paddingLeft:   app.safeAreaLeft
+			paddingRight:  app.safeAreaRight
+			marginBottom:  app.keyboardHeight
 		}
 	}`
 	if diag := validateSource(t, good); !diag.Empty() {

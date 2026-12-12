@@ -1338,11 +1338,19 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 		case "os":
 			return c.tree.OS(), true
 		case "statusBarHeight":
-			top, _ := c.tree.Root.Insets()
+			_, top, _, _ := c.tree.Root.Insets()
 			return top, true
 		case "navigationBarHeight":
-			_, bottom := c.tree.Root.Insets()
+			_, _, _, bottom := c.tree.Root.Insets()
 			return bottom, true
+		case "safeAreaLeft":
+			left, _, _, _ := c.tree.Root.Insets()
+			return left, true
+		case "safeAreaRight":
+			_, _, right, _ := c.tree.Root.Insets()
+			return right, true
+		case "keyboardHeight":
+			return c.tree.Root.Keyboard(), true
 		}
 		return nil, false
 	case "window":

@@ -31,7 +31,7 @@ func (d *gpuDriver) updateBarIcons(w, h float64) {
 	if root == nil {
 		return
 	}
-	top, bottom := root.Insets()
+	_, top, _, bottom := root.Insets()
 	if top <= 0 && bottom <= 0 {
 		// No system bars over this window, so there is nothing to choose.
 		return

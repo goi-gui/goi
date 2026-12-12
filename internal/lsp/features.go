@@ -820,6 +820,9 @@ func globalItems(ref string) []completionResult {
 			{"os", "string", "runtime.GOOS: linux, darwin, windows, freebsd"},
 			{"statusBarHeight", "number", "the status bar's height in logical pixels, 0 without one"},
 			{"navigationBarHeight", "number", "the navigation bar's height in logical pixels, 0 without one"},
+			{"safeAreaLeft", "number", "the cutout on the left edge in logical pixels, 0 without one"},
+			{"safeAreaRight", "number", "the cutout on the right edge in logical pixels, 0 without one"},
+			{"keyboardHeight", "number", "how much of the window the on-screen keyboard takes, 0 without one"},
 		}
 	case "window":
 		names = []member{

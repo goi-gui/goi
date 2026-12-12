@@ -32,6 +32,9 @@ type packOptions struct {
 	Tool     string // appimagetool
 	Makensis string
 	Keep     bool
+	// DebugSign signs an Android release with the debug keystore, which the
+	// phone installs but the Play Store will not take.
+	DebugSign bool
 }
 
 // packExecFunc runs an external packager: appimagetool, codesign or makensis.
@@ -46,7 +49,8 @@ func newPackCmd(goRun runFunc) *cobra.Command {
 		Long: "Build the app and write a package for --os (the host by default):\n\n" +
 			"  linux    dist/linux-<arch>/<name>-<x86_64|aarch64>.AppImage\n" +
 			"  darwin   dist/darwin-<arch>/<name>.app\n" +
-			"  windows  dist/windows-<arch>/<name>-<arch>-setup.exe\n\n" +
+			"  windows  dist/windows-<arch>/<name>-<arch>-setup.exe\n" +
+			"  android  dist/android-arm64/<name>-<version>.apk and .aab\n\n" +
 			"The package holds the binary, the SDL3 runtime, and the icon and identity from\n" +
 			"goi.yaml. SDL3 is a pinned release for the target, downloaded once, so the\n" +
 			"app never needs it installed. Other packagers come from this machine: the\n" +
@@ -77,6 +81,7 @@ func newPackCmd(goRun runFunc) *cobra.Command {
 	f.StringVar(&opts.Tool, "appimagetool", "", "appimagetool binary (default: GOI_APPIMAGETOOL, then PATH)")
 	f.StringVar(&opts.Makensis, "makensis", "", "makensis binary for the Windows installer (default: GOI_MAKENSIS, then PATH)")
 	f.BoolVar(&opts.Keep, "keep-appdir", false, "keep the assembled package directory for inspection")
+	f.BoolVar(&opts.DebugSign, "debug-sign", false, "sign an Android release with the debug keystore: installable, not publishable")
 	return cmd
 }
 
@@ -90,10 +95,12 @@ func packProject(dir string, opts packOptions, goRun runFunc, runTool packExecFu
 	}
 	switch opts.OS {
 	case "linux", "darwin", "windows":
+	case "android":
+		return packAndroidProject(dir, opts, stdout, stderr)
 	case "js", "wasip1":
 		return "", errors.New("a browser build is not a desktop package; use goi build --os js --arch wasm")
 	default:
-		return "", fmt.Errorf("packaging for %s is not supported; use linux, darwin or windows", opts.OS)
+		return "", fmt.Errorf("packaging for %s is not supported; use linux, darwin, windows or android", opts.OS)
 	}
 	cfg, err := loadConfig(dir)
 	if err != nil {

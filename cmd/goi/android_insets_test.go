@@ -22,10 +22,10 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"goiInsets(bars.top, bars.bottom, ime.bottom);",
+		"goiInsets(bars.left, bars.top, bars.right, bars.bottom, ime.bottom);",
 		"startSystemPoll();",
 		"setDecorFitsSystemWindows(false);",
-		"private static native void goiInsets(int top, int bottom, int ime);",
+		"private static native void goiInsets(int left, int top, int right, int bottom, int ime);",
 		"private static native int goiBarIcons();",
 		"private static native int goiInputType();",
 		"applyInputType(goiInputType());",
@@ -34,7 +34,7 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 			t.Errorf("the activity does not carry %q", want)
 		}
 	}
-	entry := androidEntrySource(cfg.ID)
+	entry := androidEntrySource(cfg.ID, true)
 	for _, want := range []string{
 		"Java_com_example_counter_MainActivity_goiInsets",
 		"Java_com_example_counter_MainActivity_goiBarIcons",
