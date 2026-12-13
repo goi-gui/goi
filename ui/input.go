@@ -205,6 +205,15 @@ type interactor struct {
 	// playing the same things.
 	pausedMedia []tree.Node
 
+	// selDrag is the select whose open list the pointer is dragging, with the
+	// press point, the row the list started at, and whether the pointer moved
+	// far enough to scroll rather than to tap a row.
+	selDrag      *tree.Select
+	selDragNode  tree.Node
+	selDragY     float64
+	selDragBase  int
+	selDragMoved bool
+
 	// selMenu is the field whose copy/paste bar is open, and the long-press
 	// clock that opens it. fieldPressX/Y is where the press landed, so a drag
 	// before half a second cancels the word selection.
@@ -398,7 +407,7 @@ func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField",
-		"SearchBar", "ListItem", "MenuItem", "Tab", "Card", "NavigationItem",
+		"SearchBar", "Select", "ListItem", "MenuItem", "Tab", "Card", "NavigationItem",
 		"DatePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
@@ -680,6 +689,31 @@ func (i *interactor) event(name string, fields ...any) {
 func (i *interactor) MouseMove(x, y float64) {
 	// The wheel has no position of its own, so it uses the last one seen.
 	i.cursorX, i.cursorY = x, y
+	if i.selDrag != nil {
+		sel := i.selDrag
+		if dy := y - i.selDragY; dy > 4 || dy < -4 {
+			i.selDragMoved = true
+		}
+		if i.selDragMoved {
+			rows := int(math.Round((i.selDragY - y) / tree.SelectRowHeight))
+			scroll := i.selDragBase + rows
+			if scroll < 0 {
+				scroll = 0
+			}
+			visible := sel.VisibleRows
+			if visible <= 0 {
+				visible = tree.SelectMaxRows
+			}
+			if last := len(sel.Options.Get()) - visible; scroll > last {
+				scroll = max(last, 0)
+			}
+			if scroll != sel.Scroll {
+				sel.Scroll = scroll
+				i.markDirty()
+			}
+		}
+		return
+	}
 	if e := i.app.webviewAt(x, y); e != nil {
 		if r, ok := i.app.webviewFrame(e.node); ok {
 			e.view.ForwardPointer(platform.PointerMove, x-r.X, y-r.Y, 0, 0, 0, false)
@@ -1036,6 +1070,19 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	}
 	hit := i.hit(x, y)
 	if button == 0 {
+		// A press on an open list starts a drag of that list; a release without
+		// movement is a tap on the row under it.
+		if sel, ok := hit.(*tree.Select); ok && sel.Shown.Get() {
+			panel, rows := sel.Panel(absoluteRect(hit),
+				tree.Rect{X: 0, Y: 0, W: i.windowW(), H: i.windowH()})
+			if rows > 0 && panel.Contains(x, y) {
+				i.selDrag, i.selDragNode = sel, hit
+				i.selDragY, i.selDragBase, i.selDragMoved = y, sel.Scroll, false
+				i.setKbd(hit)
+				return
+			}
+		}
+		i.closeSelectsOutside(hit)
 		i.clickOutside(hit, x, y)
 	}
 	// A press on a resizable table column's border starts a width drag before
@@ -1306,6 +1353,14 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 		i.app.pressWebview = nil
 		return
 	}
+	if i.selDrag != nil {
+		sel, node, moved := i.selDrag, i.selDragNode, i.selDragMoved
+		i.selDrag, i.selDragNode, i.selDragMoved = nil, nil, false
+		if !moved {
+			i.selectActivate(node, sel, x, y)
+		}
+		return
+	}
 	i.event("MouseUp", "x", x, "y", y, "button", button)
 	if i.dragActive {
 		i.finishDrag(true)
@@ -1518,8 +1573,15 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		if !readOnly(c) {
 			i.pickColorAction(n, x, y)
 		}
+	case "Select":
+		if sel, ok := n.(*tree.Select); ok && !readOnly(c) {
+			i.selectActivate(n, sel, x, y)
+		}
 	case "Snackbar":
-		if sn, ok := n.(*tree.Snackbar); ok {
+		// Only the action label does anything; a press on the message itself
+		// is not an action.
+		if sn, ok := n.(*tree.Snackbar); ok && sn.Action.Get() != "" &&
+			sn.ActionRect.Contains(x, y) {
 			sn.ActionClick.Emit(sn.Action.Get())
 		}
 	}
@@ -2535,6 +2597,31 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 	if panX == 0 && panY == 0 {
 		return
 	}
+	// A wheel over an open select's list scrolls that list, not the page under
+	// it: the panel is painted over the page, so the wheel belongs to it.
+	if _, sel := i.openSelectAt(i.cursorX, i.cursorY); sel != nil {
+		rows := sel.VisibleRows
+		if rows <= 0 {
+			rows = tree.SelectMaxRows
+		}
+		step := int(math.Round(panY / tree.SelectRowHeight))
+		if step == 0 {
+			if panY > 0 {
+				step = 1
+			} else {
+				step = -1
+			}
+		}
+		sel.Scroll += step
+		if sel.Scroll < 0 {
+			sel.Scroll = 0
+		}
+		if last := len(sel.Options.Get()) - rows; sel.Scroll > last {
+			sel.Scroll = max(last, 0)
+		}
+		i.markDirty()
+		return
+	}
 	// The wheel zooms the map under the pointer, around the point under it,
 	// instead of scrolling the page behind it. A notch away from the user zooms
 	// in, which is the reverse of the usual scroll direction.
@@ -3180,6 +3267,7 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		return
 	}
 	if k == tree.KeyTab {
+		i.closeOpenSelects()
 		i.tabFocus(mods.Shift)
 		return
 	}
@@ -3193,6 +3281,9 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 			return
 		}
 		if i.kbd.Kind() == "ColorPicker" && i.colorKey(i.kbd, k, mods) {
+			return
+		}
+		if sel, ok := i.kbd.(*tree.Select); ok && i.selectKey(sel, k, mods) {
 			return
 		}
 		if k == tree.KeyEnter || k == tree.KeySpace {
@@ -3479,6 +3570,135 @@ func (i *interactor) imeSync() {
 }
 
 // keyboardType is the on-screen keyboard a focused field asks for.
+// openSelectAt finds the open select whose list covers the point, with its
+// node. A select closes the others when it opens, so there is at most one.
+func (i *interactor) openSelectAt(x, y float64) (tree.Node, *tree.Select) {
+	var node tree.Node
+	var found *tree.Select
+	viewport := tree.Rect{X: 0, Y: 0, W: i.windowW(), H: i.windowH()}
+	i.tree.WalkVisible(func(n tree.Node) {
+		s, ok := n.(*tree.Select)
+		if !ok || !s.Shown.Get() {
+			return
+		}
+		panel, rows := s.Panel(absoluteRect(n), viewport)
+		if rows > 0 && panel.Contains(x, y) {
+			node, found = n, s
+		}
+	})
+	return node, found
+}
+
+// closeSelectsOutside closes an open list a press landed outside of. The press
+// still reaches what it hit, the way a click that dismisses a menu also acts.
+func (i *interactor) closeSelectsOutside(hit tree.Node) {
+	i.tree.WalkVisible(func(n tree.Node) {
+		s, ok := n.(*tree.Select)
+		if !ok || !s.Shown.Get() || isDescendantOf(hit, n) {
+			return
+		}
+		s.Shown.Set(false)
+		n.Base().MarkDirty(tree.DirtyPaint)
+	})
+}
+
+// closeOtherSelects keeps one list open: a second select closes the first.
+func (i *interactor) closeOtherSelects(keep tree.Node) {
+	i.tree.WalkVisible(func(n tree.Node) {
+		s, ok := n.(*tree.Select)
+		if !ok || n == keep || !s.Shown.Get() {
+			return
+		}
+		s.Shown.Set(false)
+		n.Base().MarkDirty(tree.DirtyPaint)
+	})
+}
+
+// closeOpenSelects closes every open list, which Tab does before it moves on.
+func (i *interactor) closeOpenSelects() {
+	i.closeOtherSelects(nil)
+}
+
+// selectActivate opens the list, closes it, or picks the row under the pointer.
+func (i *interactor) selectActivate(n tree.Node, sel *tree.Select, x, y float64) {
+	if sel.Shown.Get() {
+		panel, rows := sel.Panel(absoluteRect(n), tree.Rect{X: 0, Y: 0, W: i.windowW(), H: i.windowH()})
+		if rows > 0 && panel.Contains(x, y) {
+			if idx := sel.RowAt(panel, y); idx >= 0 {
+				sel.SelectIndex(idx)
+				i.markDirty()
+			}
+			return
+		}
+		sel.SetOpen(false)
+		i.markDirty()
+		return
+	}
+	i.closeOtherSelects(n)
+	i.setKbd(n)
+	if v := int(sel.SelectedIndex.Get()); v >= 0 {
+		sel.Active = v
+	}
+	sel.SetOpen(true)
+	i.markDirty()
+}
+
+// selectKey drives an open (or closed) select from the keyboard: arrows move,
+// Enter picks, Escape closes.
+func (i *interactor) selectKey(sel *tree.Select, k tree.Key, mods tree.Mods) bool {
+	options := len(sel.Options.Get())
+	if options == 0 || sel.ReadOnly.Get() {
+		return false
+	}
+	if !sel.Shown.Get() {
+		switch k {
+		case tree.KeyEnter, tree.KeySpace, tree.KeyDown:
+			i.closeOtherSelects(nil)
+			sel.SetOpen(true)
+			i.markDirty()
+			return true
+		case tree.KeyUp:
+			i.closeOtherSelects(nil)
+			sel.SetOpen(true)
+			sel.Active = options - 1
+			sel.EnsureVisible(sel.VisibleRows)
+			i.markDirty()
+			return true
+		}
+		return false
+	}
+	rows := sel.VisibleRows
+	if rows <= 0 {
+		rows = tree.SelectMaxRows
+	}
+	switch k {
+	case tree.KeyDown:
+		if sel.Active < options-1 {
+			sel.Active++
+		}
+		sel.EnsureVisible(rows)
+	case tree.KeyUp:
+		if sel.Active > 0 {
+			sel.Active--
+		}
+		sel.EnsureVisible(rows)
+	case tree.KeyHome:
+		sel.Active = 0
+		sel.EnsureVisible(rows)
+	case tree.KeyEnd:
+		sel.Active = options - 1
+		sel.EnsureVisible(rows)
+	case tree.KeyEnter, tree.KeySpace:
+		sel.SelectIndex(sel.Active)
+	case tree.KeyEscape:
+		sel.SetOpen(false)
+	default:
+		return false
+	}
+	i.markDirty()
+	return true
+}
+
 func (i *interactor) keyboardType(f *tree.Component) string {
 	return keyboardTypeFor(f.Keyboard.Get(), f.Obscured(), isMultiline(f))
 }
@@ -3585,6 +3805,11 @@ func (i *interactor) hit(x, y float64) tree.Node {
 	// control bar still decides what the press does.
 	if v := tree.FullscreenVideo(i.tree); v != nil {
 		return v
+	}
+	// An open select paints its list outside its own box, so a press there has
+	// to find it before the walk of the tree does.
+	if n, _ := i.openSelectAt(x, y); n != nil {
+		return n
 	}
 	var found tree.Node
 	window := tree.Rect{X: 0, Y: 0, W: i.windowW(), H: i.windowH()}

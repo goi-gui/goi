@@ -70,6 +70,11 @@ func (t *Tree) recomputeFloats() {
 				a.floats = true
 			}
 		}
+		if _, ok := n.(*Select); ok {
+			for a := n.Base(); a != nil && !a.floats; a = a.parent {
+				a.floats = true
+			}
+		}
 	}
 }
 

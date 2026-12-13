@@ -451,6 +451,13 @@ func (t *Tree) build(el *syntax.Element, parent *NodeBase, hooks *Hooks) (Node, 
 	if parent != nil {
 		parent.kids = append(parent.kids, b)
 	}
+	// A select draws its list outside its own box, so the branch that holds it
+	// paints above the siblings written after it, the way a popover panel does.
+	if _, ok := n.(*Select); ok {
+		for a := b; a != nil && !a.floats; a = a.parent {
+			a.floats = true
+		}
+	}
 
 	for _, p := range el.Props() {
 		if p.Name == "id" {
@@ -963,6 +970,8 @@ func newM3Component(name string) Node {
 		return &SplitButton{Component: newComponent()}
 	case "SegmentedButton":
 		return &SegmentedButton{Component: newComponent()}
+	case "Select":
+		return newSelect()
 	case "Chip":
 		return &Chip{Component: newComponent()}
 	case "Badge":

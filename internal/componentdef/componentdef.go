@@ -45,6 +45,7 @@ var Kinds = []Kind{
 	{"TextField", false},
 	{"SearchBar", false},
 	{"TextArea", false},
+	{"Select", false},
 	// Containment.
 	{"Card", true},
 	{"Dialog", true},
@@ -161,6 +162,7 @@ var props = map[string][]string{
 	"CarouselItem":     {"label", "supporting", "labelColor", "supportingColor"},
 	"Toolbar":          {},
 	"TextArea":         {"label", "text", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "keyboardType", "autoFocus"},
+	"Select":           {"label", "placeholder", "options", "selectedIndex", "open", "supporting", "error", "variant", "disabled", "readOnly", "leadingIcon", "filledIcon", "filledLeadingIcon"},
 	"Code":             {"text", "language", "variant", "showCopy"},
 	"Terminal":         {"fontSize", "scrollback", "foreground"},
 	"WebView":          {"src", "html", "baseURL", "userAgent", "zoom", "devtools"},
@@ -249,6 +251,8 @@ var defaults = map[string]any{
 	"sortColumn":    -1.0,
 	"sortAscending": true,
 	"selectable":    "none",
+	// A select starts with no choice; -1 shows its placeholder.
+	"selectedIndex": -1.0,
 	// A code block offers its copy button until the design says otherwise.
 	"showCopy":    true,
 	"selectedRow": -1.0,
@@ -355,7 +359,7 @@ func TypeOfFor(kind, name string) PropType {
 // TypeOf returns the literal type of a component property.
 func TypeOf(name string) PropType {
 	switch name {
-	case "disabled", "readOnly", "checked", "selected", "expanded", "show", "showCopy", "showTooltip", "animated", "obscureText", "autoFocus", "resizable", "wrap", "truncate", "devtools", "error",
+	case "disabled", "readOnly", "checked", "selected", "expanded", "show", "showCopy", "showTooltip", "animated", "obscureText", "autoFocus", "resizable", "wrap", "truncate", "devtools", "error", "open",
 		"filledIcon", "filledLeadingIcon", "filledTrailingIcon",
 		"sortable", "numeric", "striped", "showHeader", "stickyHeader", "sortAscending",
 		"grid", "axis", "legend", "values", "stacked", "horizontal", "smooth", "points",
@@ -368,7 +372,7 @@ func TypeOf(name string) PropType {
 		"leadingIconSize", "leadingIconWidth", "leadingIconHeight",
 		"trailingIconSize", "trailingIconWidth", "trailingIconHeight",
 		"iconSize", "iconWidth", "iconHeight",
-		"weight", "fontWeight", "decorationThickness", "maxLines":
+		"weight", "fontWeight", "decorationThickness", "maxLines", "selectedIndex":
 		return Number
 	case "variant", "orientation", "animation", "crossAxisAlign", "mainAxisAlign", "align", "selectable",
 		"role", "fontStyle", "decorationStyle", "keyboardType":
@@ -378,7 +382,7 @@ func TypeOf(name string) PropType {
 		"selectedLabelColor", "selectedIconColor", "selectedContainerColor", "selectionColor",
 		"separatorColor", "iconColor", "foreground", "decorationColor":
 		return Color
-	case "categories", "bbox", "data", "coordinate", "coordinates":
+	case "categories", "bbox", "data", "coordinate", "coordinates", "options":
 		return List
 	}
 	return String
@@ -414,6 +418,7 @@ var variantValues = map[string][]string{
 	"Skeleton":         {"shimmer", "pulse"},
 	"SplitButton":      {"filled", "tonal", "elevated", "outlined", "text"},
 	"TextArea":         {"filled", "outlined"},
+	"Select":           {"filled", "outlined"},
 	"TextField":        {"filled", "outlined"},
 	"Tabs":             {"primary", "secondary"},
 	"Table":            {"outlined", "filled", "plain"},

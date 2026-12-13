@@ -739,6 +739,31 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 		t.storeErr(fmt.Errorf("goi: no element with id %q", id))
 		return
 	}
+	if sel, ok := n.(*Select); ok {
+		switch method {
+		case "open":
+			sel.SetOpen(true)
+			return
+		case "close":
+			sel.SetOpen(false)
+			return
+		case "toggle":
+			sel.Toggle()
+			return
+		case "select":
+			if len(args) != 1 {
+				t.storeErr(fmt.Errorf("goi: %s.select takes one index", n.Kind()))
+				return
+			}
+			i, ok := numberArg(args[0])
+			if !ok {
+				t.storeErr(fmt.Errorf("goi: %s.select takes an index", n.Kind()))
+				return
+			}
+			sel.SelectIndex(i)
+			return
+		}
+	}
 	if p, ok := n.(*Popover); ok {
 		switch method {
 		case "show":
@@ -858,6 +883,16 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 	if !ok || !tr.Transport(method) {
 		t.storeErr(fmt.Errorf("goi: %s has no method %s", n.Kind(), method))
 	}
+}
+
+// numberArg reads a numeric method argument, which the interpreter hands over
+// as a float64.
+func numberArg(v any) (int, bool) {
+	f, ok := v.(float64)
+	if !ok {
+		return 0, false
+	}
+	return int(f), true
 }
 
 // scrollAlignArg reads the start, center or end word a scroll shortcut may name.

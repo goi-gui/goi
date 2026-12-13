@@ -1,0 +1,183 @@
+package paint
+
+import (
+	"github.com/goi-gui/goi/internal/m3"
+	"github.com/goi-gui/goi/internal/tree"
+)
+
+// paintSelect draws the field and, while it is open, the option list. The list
+// is not a node: the select owns it, the way a popover owns its panel, so paint
+// and input share the geometry in tree.Select.Panel.
+func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
+	s, ok := c.Node().(*tree.Select)
+	if !ok {
+		return
+	}
+	col := l.Theme.Colors
+	field := TextFieldBox(r, c.Supporting.Get() != "")
+	filled := variant(c, "filled") == "filled"
+	fg := disabledAlpha(c, col.OnSurface)
+	hint := disabledAlpha(c, col.OnSurfaceVariant)
+	container := col.SurfaceContainerHighest
+	border := col.Outline
+	bw := 1.0
+	errState := c.Error.Get() && !c.Disabled.Get()
+	if c.Disabled.Get() {
+		container = withAlpha(container, m3.DisabledContainerOpacity)
+		border = withAlpha(border, m3.DisabledContainerOpacity)
+	}
+
+	radii := componentRadii(c.Base(), m3.ShapeExtraSmall)
+	lead, _ := c.FieldGutters()
+	lx := field.X + 16
+	textW := field.W - 32 - 40 // the arrow keeps its end
+	if lead {
+		lx += 40
+		textW -= 40
+	}
+
+	// The label floats when there is a choice or the list is open, and rests
+	// inside an empty field otherwise, the way a placeholder does.
+	label := c.Label.Get()
+	placeholder := c.Placeholder.Get()
+	selected := s.Selected()
+	float := 0.0
+	if selected != "" || s.Shown.Get() || placeholder != "" {
+		float = 1
+	}
+	labelStyle := l.style("bodyLarge")
+	smallStyle := l.style("bodySmall")
+	floatStyle := labelStyle
+	floatStyle.Size += (smallStyle.Size - labelStyle.Size) * float
+	labelCenter := field.Y + field.H/2
+	floatCenter := field.Y + 16
+	if !filled {
+		floatCenter = field.Y
+	}
+	labelCenter += (floatCenter - labelCenter) * float
+
+	gapStart, gapEnd := 0.0, 0.0
+	band := maxf(maxf(radii[0], radii[1]), maxf(radii[2], radii[3]))
+	band = maxf(band, bw)
+	if !filled && label != "" && labelCenter-10 <= field.Y+bw {
+		gapStart = lx - 4
+		gapEnd = gapStart + textWidth(l, label, floatStyle) + 8
+		gapStart = maxf(gapStart, field.X+band)
+		gapEnd = minf(gapEnd, field.Right()-band)
+	}
+
+	if filled {
+		fill, gradient := componentFill(c.Base(), container)
+		l.fillShape(field, fill, gradient, radii, 0, 0, clip)
+		if !c.Base().BorderSet() {
+			ind := col.OnSurfaceVariant
+			th := 1.0
+			if c.Focused || s.Shown.Get() {
+				ind, th = col.Primary, 2.0
+			}
+			if errState {
+				ind = col.Error
+				if c.Focused {
+					th = 2.0
+				}
+			}
+			l.Ops = append(l.Ops, Op{
+				Kind: Fill, Shape: RoundedRect,
+				Rect:  [4]float32{float32(field.X), float32(field.Bottom() - th), float32(field.W), float32(th)},
+				Color: ind, Clip: clipArr(clip),
+			})
+		}
+	} else {
+		if c.Focused || s.Shown.Get() {
+			border, bw = col.Primary, 2
+		}
+		if errState && !c.Base().BorderSet() {
+			border = col.Error
+		}
+		if gapEnd > gapStart {
+			l.notchedOutline(field, 0, nil, radii, border, bw, gapStart, gapEnd, clip)
+		} else {
+			l.fillShape(field, 0, nil, radii, border, bw, clip)
+		}
+	}
+
+	l.stateLayer(c, field, radii[0], col.OnSurface, clip)
+
+	value := selected
+	valueColor := fg
+	if value == "" {
+		value = placeholder
+		valueColor = hint
+	}
+	valueTop, valueH := field.Y+22.0, 26.0
+	if !filled || label == "" {
+		valueTop = field.Y + maxf((field.H-valueH)/2, 0)
+	}
+	if value != "" {
+		l.textIn(value, labelStyle, valueColor,
+			tree.Rect{X: lx, Y: valueTop, W: textW, H: valueH}, AlignStart, clip)
+	}
+	if label != "" {
+		labelTint := hint
+		if errState {
+			labelTint = col.Error
+		}
+		l.textIn(label, floatStyle, labelTint,
+			tree.Rect{X: lx, Y: labelCenter - 10, W: textW, H: 20}, AlignStart, clip)
+	}
+
+	iconColor := hint
+	if errState {
+		iconColor = col.Error
+	}
+	if c.Icon.Get() != "" {
+		l.leadingIconIn(c.Icon.Get(), 24, iconColor, field.X+28, field.Y+field.H/2, clip)
+	}
+	arrow := "arrow_drop_down"
+	if s.Shown.Get() {
+		arrow = "arrow_drop_up"
+	}
+	l.trailingIconIn(arrow, 24, iconColor, field.Right()-28, field.Y+field.H/2, clip)
+
+	if c.Supporting.Get() != "" {
+		supportTint := hint
+		if errState {
+			supportTint = col.Error
+		}
+		l.textIn(c.Supporting.Get(), l.style("bodySmall"), supportTint,
+			tree.Rect{X: field.X + 16, Y: field.Bottom() + 4, W: field.W, H: 16}, AlignStart, clip)
+	}
+
+	// The open list.
+	panel, rows := s.Panel(field, l.window)
+	if !s.Shown.Get() || rows == 0 {
+		s.PanelRect = tree.Rect{}
+		s.VisibleRows = 0
+		return
+	}
+	s.PanelRect = panel
+	s.VisibleRows = rows
+	l.shadow(panel, m3.ShapeExtraSmall, m3.Elevation3)
+	l.fillRect(panel, col.SurfaceContainer, m3.ShapeExtraSmall, 0, 0, clip)
+	selectedIndex := int(s.SelectedIndex.Get())
+	for i := 0; i < rows; i++ {
+		idx := s.Scroll + i
+		if idx < 0 || idx >= len(s.Options.Get()) {
+			continue
+		}
+		row := tree.Rect{
+			X: panel.X,
+			Y: panel.Y + tree.SelectPanelPad + float64(i)*tree.SelectRowHeight,
+			W: panel.W,
+			H: tree.SelectRowHeight,
+		}
+		if idx == selectedIndex || (idx == s.Active && c.Focused) {
+			l.fillRect(row, col.SurfaceContainerHighest, 0, 0, 0, clip)
+		}
+		l.textIn(s.Options.Get()[idx], l.style("labelLarge"), disabledAlpha(c, col.OnSurface),
+			tree.Rect{X: row.X + 16, Y: row.Y, W: row.W - 56, H: row.H}, AlignStart, clip)
+		if idx == selectedIndex {
+			l.trailingIconIn("check", 20, col.Primary, row.Right()-24, row.Y+row.H/2, clip)
+		}
+	}
+}

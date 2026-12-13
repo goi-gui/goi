@@ -416,6 +416,8 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	case "SearchBar":
 		l.paintSearchBar(c, r, clip)
 		l.paintSelectionMenu(c, r, clip)
+	case "Select":
+		l.paintSelect(c, r, clip)
 	case "Tooltip":
 		l.queueTooltip(c, r, clip)
 	case "Card":

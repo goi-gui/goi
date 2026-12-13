@@ -191,7 +191,7 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 			return Metrics{W: 44, H: 200}
 		}
 		return Metrics{W: 200, H: 44}
-	case "TextField":
+	case "TextField", "Select":
 		_ = text
 		// Supporting text is drawn under the box, so the field asks for its
 		// line: a column would otherwise start the next field over it.

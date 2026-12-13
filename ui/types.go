@@ -150,6 +150,7 @@ type (
 	ButtonGroup      = tree.ButtonGroup
 	SplitButton      = tree.SplitButton
 	SegmentedButton  = tree.SegmentedButton
+	Select           = tree.Select
 	Chip             = tree.Chip
 	Badge            = tree.Badge
 	Checkbox         = tree.Checkbox
