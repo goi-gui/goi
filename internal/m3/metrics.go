@@ -1,5 +1,7 @@
 package m3
 
+import "github.com/goi-gui/goi/internal/pager"
+
 // Measurer reports the advance size of a string.
 type Measurer func(s string, size float64, weight int) (w, h float64)
 
@@ -261,6 +263,12 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 			w += labelWidth(m, kind, c.Action) + 24
 		}
 		return Metrics{W: w, H: 48}
+	case "Pagination":
+		n := pager.Count(int(c.Pages), int(c.Page))
+		return Metrics{
+			W: float64(n)*40 + float64(n-1)*4,
+			H: 40,
+		}
 	case "Banner":
 		if c.Supporting != "" {
 			return Metrics{W: 0, H: 76, FillW: true}
@@ -355,6 +363,7 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 type ComponentView struct {
 	Label, Supporting, Text, Placeholder  string
 	Action                                string
+	Page, Pages                           float64
 	Icon, Trailing, Variant               string
 	Thickness                             float64
 	Disabled, Checked, Selected, Expanded bool

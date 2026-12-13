@@ -407,7 +407,7 @@ func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField",
-		"SearchBar", "Select", "ListItem", "MenuItem", "Tab", "Card", "NavigationItem",
+		"SearchBar", "Select", "Pagination", "ListItem", "MenuItem", "Tab", "Card", "NavigationItem",
 		"DatePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
@@ -1591,6 +1591,20 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		if bn, ok := n.(*tree.Banner); ok && bn.Action.Get() != "" &&
 			bn.ActionRect.Contains(x, y) {
 			bn.ActionClick.Emit(bn.Action.Get())
+		}
+	case "Pagination":
+		if pg, ok := n.(*tree.Pagination); ok {
+			if btn := pg.ButtonAt(absoluteRect(n), x, y); btn != nil {
+				switch btn.Index {
+				case tree.PrevButton:
+					pg.SetPage(pg.CurrentPage() - 1)
+				case tree.NextButton:
+					pg.SetPage(pg.CurrentPage() + 1)
+				case tree.GapButton:
+				default:
+					pg.SetPage(btn.Index)
+				}
+			}
 		}
 	}
 	c.Click.Emit(tree.ClickEvent{X: x, Y: y})
@@ -3294,6 +3308,9 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		if sel, ok := i.kbd.(*tree.Select); ok && i.selectKey(sel, k, mods) {
 			return
 		}
+		if pg, ok := i.kbd.(*tree.Pagination); ok && i.paginationKey(pg, k) {
+			return
+		}
 		if k == tree.KeyEnter || k == tree.KeySpace {
 			i.activateKey(i.kbd)
 			return
@@ -3700,6 +3717,24 @@ func (i *interactor) selectKey(sel *tree.Select, k tree.Key, mods tree.Mods) boo
 		sel.SelectIndex(sel.Active)
 	case tree.KeyEscape:
 		sel.SetOpen(false)
+	default:
+		return false
+	}
+	i.markDirty()
+	return true
+}
+
+// paginationKey moves a focused pagination one page at a time.
+func (i *interactor) paginationKey(pg *tree.Pagination, k tree.Key) bool {
+	switch k {
+	case tree.KeyLeft:
+		pg.SetPage(pg.CurrentPage() - 1)
+	case tree.KeyRight:
+		pg.SetPage(pg.CurrentPage() + 1)
+	case tree.KeyHome:
+		pg.SetPage(0)
+	case tree.KeyEnd:
+		pg.SetPage(pg.PageCount() - 1)
 	default:
 		return false
 	}

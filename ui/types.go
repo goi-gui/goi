@@ -177,6 +177,7 @@ type (
 	Popover          = tree.Popover
 	Snackbar         = tree.Snackbar
 	Banner           = tree.Banner
+	Pagination       = tree.Pagination
 	TopAppBar        = tree.TopAppBar
 	NavigationBar    = tree.NavigationBar
 	NavigationRail   = tree.NavigationRail

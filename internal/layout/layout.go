@@ -1783,6 +1783,10 @@ func (e *Engine) componentOf(b *tree.NodeBase) (*m3.ComponentView, bool) {
 	if s, ok := b.Node().(*tree.Slider); ok {
 		cv.Orientation = s.Orientation.Get()
 	}
+	if pg, ok := b.Node().(*tree.Pagination); ok {
+		cv.Page = pg.Page.Get()
+		cv.Pages = pg.Pages.Get()
+	}
 	if btn, ok := b.Node().(*tree.Button); ok && btn.LabelText != nil {
 		lt := btn.LabelText
 		cv.LabelRole = lt.Role.Get()

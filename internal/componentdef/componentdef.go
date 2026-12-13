@@ -72,6 +72,7 @@ var Kinds = []Kind{
 	{"NavigationDrawer", true},
 	{"NavigationItem", false},
 	{"Breadcrumb", true},
+	{"Pagination", false},
 	{"Tabs", true},
 	{"Tab", false},
 	// Status and progress.
@@ -151,6 +152,7 @@ var props = map[string][]string{
 	"NavigationDrawer": {"label", "animation"},
 	"NavigationItem":   {"label", "leadingIcon", "filledIcon", "filledLeadingIcon", "disabled", "selected", "labelColor", "selectedLabelColor", "iconColor", "selectedIconColor", "selectedContainerColor"},
 	"Breadcrumb":       {"separator", "separatorColor", "separatorSize"},
+	"Pagination":       {"page", "pages"},
 	"Tabs":             {"variant"},
 	"Tab":              {"label", "leadingIcon", "filledIcon", "filledLeadingIcon", "disabled", "selected"},
 	"LinearProgress":   {"variant", "value", "min", "max", "thickness"},
@@ -255,6 +257,9 @@ var defaults = map[string]any{
 	"selectable":    "none",
 	// A select starts with no choice; -1 shows its placeholder.
 	"selectedIndex": -1.0,
+	// A pagination starts on its first page out of one.
+	"page":  0.0,
+	"pages": 1.0,
 	// A code block offers its copy button until the design says otherwise.
 	"showCopy":    true,
 	"selectedRow": -1.0,
@@ -374,7 +379,8 @@ func TypeOf(name string) PropType {
 		"leadingIconSize", "leadingIconWidth", "leadingIconHeight",
 		"trailingIconSize", "trailingIconWidth", "trailingIconHeight",
 		"iconSize", "iconWidth", "iconHeight",
-		"weight", "fontWeight", "decorationThickness", "maxLines", "selectedIndex":
+		"weight", "fontWeight", "decorationThickness", "maxLines", "selectedIndex",
+		"page", "pages":
 		return Number
 	case "variant", "orientation", "animation", "crossAxisAlign", "mainAxisAlign", "align", "selectable",
 		"role", "fontStyle", "decorationStyle", "keyboardType":
