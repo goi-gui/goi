@@ -64,13 +64,20 @@ func ensureAndroidResources(dir string, cfg config, project androidProject) erro
 	permissions = append(permissions,
 		"android.permission.VIBRATE",
 		// ui.Notify posts to the shade; Android 13 asks the user the first time.
-		"android.permission.POST_NOTIFICATIONS")
+		"android.permission.POST_NOTIFICATIONS",
+		// ui.Online reads the active network, which is a normal permission.
+		"android.permission.ACCESS_NETWORK_STATE")
 	orientation := strings.TrimSpace(cfg.Android.Orientation)
 	if orientation != "" && !validAndroidOrientation(orientation) {
 		return fmt.Errorf("android.orientation: %q is not an Android orientation; use one of %s",
 			orientation, strings.Join(androidOrientations, ", "))
 	}
-	return patchAndroidManifest(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"), permissions, orientation)
+	scheme := androidScheme(cfg)
+	if !validAndroidScheme(scheme) {
+		return fmt.Errorf("android.scheme: %q is not a URL scheme; use lowercase letters, digits, +, - or .",
+			scheme)
+	}
+	return patchAndroidManifest(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"), permissions, orientation, scheme)
 }
 
 // refreshGeneratedActivity replaces an activity goi wrote, so a project that
@@ -144,7 +151,43 @@ func writeAndroidIcons(dir string, cfg config, res string) error {
 			return err
 		}
 	}
-	return writeAdaptiveIcon(res, img)
+	if err := writeAdaptiveIcon(res, img); err != nil {
+		return err
+	}
+	return writeNotificationIcon(res, img)
+}
+
+// writeNotificationIcon writes the white silhouette the notification shade
+// shows. Android draws a small icon from its alpha channel alone, so a colour
+// icon comes out as a solid square; this is the app's mark, white on nothing.
+func writeNotificationIcon(res string, img image.Image) error {
+	sizes := map[string]int{"mdpi": 24, "hdpi": 36, "xhdpi": 48, "xxhdpi": 72, "xxxhdpi": 96}
+	for density, size := range sizes {
+		path := filepath.Join(res, "drawable-"+density, "ic_stat_goi.png")
+		if isFile(path) {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		dst := image.NewRGBA(image.Rect(0, 0, size, size))
+		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+		for i := 0; i < len(dst.Pix); i += 4 {
+			dst.Pix[i], dst.Pix[i+1], dst.Pix[i+2] = 253, 253, 253
+		}
+		out, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		if err := png.Encode(out, dst); err != nil {
+			out.Close()
+			return err
+		}
+		if err := out.Close(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeAdaptiveIcon writes the Android 8+ launcher icon: a 108dp canvas whose
@@ -303,11 +346,40 @@ func androidPermissions(list []string) ([]string, error) {
 	return out, nil
 }
 
+// androidScheme is the URL scheme the app answers links on: goi.yaml's
+// android.scheme, or the app id's last part, which is the app's own name.
+func androidScheme(cfg config) string {
+	if v := strings.TrimSpace(cfg.Android.Scheme); v != "" {
+		return v
+	}
+	if i := strings.LastIndex(cfg.ID, "."); i >= 0 && i+1 < len(cfg.ID) {
+		return cfg.ID[i+1:]
+	}
+	return cfg.ID
+}
+
+// validAndroidScheme checks the characters Android accepts in a scheme. The
+// first one is normally a letter, but Android itself is happy without it.
+func validAndroidScheme(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '+', r == '-', r == '.':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // patchAndroidManifest adds the permissions goi.yaml asks for, points the
-// generated activity at the GoiTheme and gives the app its icon. A manifest that
-// already says something else is left alone, and a permission it already
-// declares is not repeated.
-func patchAndroidManifest(path string, permissions []string, orientation string) error {
+// generated activity at the GoiTheme and gives the app its icon. It also makes
+// the activity the target of links on the app's scheme and of text shared from
+// another app. A manifest that already says something else is left alone, and a
+// permission it already declares is not repeated.
+func patchAndroidManifest(path string, permissions []string, orientation, scheme string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -345,6 +417,28 @@ func patchAndroidManifest(path string, permissions []string, orientation string)
 	if !strings.Contains(patched, "android:icon=") {
 		patched = strings.Replace(patched, "<application",
 			"<application\n        android:icon=\"@mipmap/ic_launcher\"\n        android:roundIcon=\"@mipmap/ic_launcher\"", 1)
+	}
+	if scheme != "" {
+		// singleTask is what makes a link reuse the open app instead of
+		// stacking a second copy, so onNewIntent carries it.
+		patched = setManifestAttribute(patched, "android:launchMode", "singleTask")
+		if !strings.Contains(patched, `android:scheme="`+scheme+`"`) {
+			filters := `            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="` + scheme + `" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+`
+			if at := strings.Index(patched, "</activity>"); at >= 0 {
+				patched = patched[:at] + filters + patched[at:]
+			}
+		}
 	}
 	if patched == original {
 		return nil

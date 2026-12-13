@@ -196,6 +196,9 @@ type android struct {
 	// Orientation pins the activity to one orientation, such as portrait or
 	// landscape. Empty follows the phone's own setting.
 	Orientation string `yaml:"orientation"`
+	// Scheme is the URL scheme the app answers links on, without ://. Empty
+	// uses the last part of the app id, so com.example.auth answers auth://.
+	Scheme string `yaml:"scheme"`
 }
 
 // commandRunner runs one go command in dir. It is a value so tests can record

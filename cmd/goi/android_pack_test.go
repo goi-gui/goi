@@ -112,7 +112,7 @@ func TestAndroidManifestSurvivesConfigChanges(t *testing.T) {
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := patchAndroidManifest(path, nil, ""); err != nil {
+	if err := patchAndroidManifest(path, nil, "", "counter"); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)
@@ -127,13 +127,13 @@ func TestAndroidManifestSurvivesConfigChanges(t *testing.T) {
 
 	// An orientation the design names is added to the activity, and a later
 	// value replaces it.
-	if err := patchAndroidManifest(path, nil, "portrait"); err != nil {
+	if err := patchAndroidManifest(path, nil, "portrait", "counter"); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(path); !strings.Contains(string(b), `android:screenOrientation="portrait"`) {
 		t.Fatalf("the orientation was not added:\n%s", b)
 	}
-	if err := patchAndroidManifest(path, nil, "landscape"); err != nil {
+	if err := patchAndroidManifest(path, nil, "landscape", "counter"); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(path)

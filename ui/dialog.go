@@ -4,6 +4,8 @@ package ui
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/ncruces/zenity"
@@ -86,6 +88,28 @@ func SaveFile(opts ...DialogOption) (string, error) {
 	}
 	o := newDialogOptions(opts).options()
 	return zenity.SelectFileSave(append(o, zenity.ConfirmOverwrite())...)
+}
+
+// SaveBytes writes data to the file the user chooses in the save dialog, named
+// name, and asks before overwriting. It is the save that also works on a phone,
+// where the system gives a document rather than a path; a dismissed dialog
+// returns ErrDialogCanceled.
+func SaveBytes(name string, data []byte) error {
+	if err := dialogsReady(); err != nil {
+		return err
+	}
+	opts := []zenity.Option{zenity.ConfirmOverwrite()}
+	if name != "" {
+		opts = append(opts, zenity.Filename(name))
+	}
+	path, err := zenity.SelectFileSave(opts...)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return fmt.Errorf("ui: save %s: %w", path, err)
+	}
+	return nil
 }
 
 // OpenFolder shows the platform's folder dialog and returns the chosen directory.

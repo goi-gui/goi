@@ -58,6 +58,7 @@ func printDoctorWith(w io.Writer, latest func(context.Context) (string, error)) 
 		installedCheck("goifmt", goPath),
 		sdlCheck(),
 		vulkanCheck(),
+		androidCheck(),
 		appImagePackCheck(),
 		nsisCheck(),
 		sevenZipCheck(),
@@ -127,6 +128,35 @@ func doctorStatusStyle(r *lipgloss.Renderer, status string) lipgloss.Style {
 	default:
 		return r.NewStyle().Foreground(doctorMuted)
 	}
+}
+
+// androidCheck reports the phone toolchain: the SDK, adb, an NDK, Gradle and
+// the SDL3 package, plus how many devices are ready. Detecting it here means a
+// missing piece shows up in goi doctor instead of halfway through a build.
+func androidCheck() doctorCheck {
+	tools, err := detectAndroidTools()
+	if err != nil {
+		return doctorCheck{
+			Name:   "android",
+			Status: "missing",
+			Detail: strings.TrimPrefix(err.Error(), "goi run -d android needs "),
+		}
+	}
+	ready := 0
+	if out, err := exec.Command(tools.adb, "devices").Output(); err == nil {
+		for _, d := range parseAndroidDevices(string(out)) {
+			if d.State == "device" {
+				ready++
+			}
+		}
+	}
+	detail := "toolchain ready, no device"
+	if ready == 1 {
+		detail = "toolchain ready, 1 device"
+	} else if ready > 1 {
+		detail = fmt.Sprintf("toolchain ready, %d devices", ready)
+	}
+	return doctorCheck{Name: "android", Status: "ok", Detail: detail}
 }
 
 // appImagePackCheck reports the AppImage packer goi pack runs from this machine.

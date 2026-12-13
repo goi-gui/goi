@@ -128,6 +128,22 @@ func TestEnsureAndroidResourcesUsesTheDesignIcon(t *testing.T) {
 		t.Errorf("icon pixel is not the design's red: %d", r>>8)
 	}
 
+	stat, err := os.Open(filepath.Join(project.dir, "app", "src", "main", "res", "drawable-xxxhdpi", "ic_stat_goi.png"))
+	if err != nil {
+		t.Fatalf("notification icon: %v", err)
+	}
+	defer stat.Close()
+	statImg, err := png.Decode(stat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := statImg.Bounds(); b.Dx() != 96 || b.Dy() != 96 {
+		t.Errorf("notification icon is %dx%d, want 96x96", b.Dx(), b.Dy())
+	}
+	if r, g, b, _ := statImg.At(48, 48).RGBA(); r != g || g != b {
+		t.Errorf("notification icon is not white: %d %d %d", r>>8, g>>8, b>>8)
+	}
+
 	manifest, err := os.ReadFile(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"))
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +194,7 @@ func TestPatchAndroidManifestAddsPermissionsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := patchAndroidManifest(path, permissions, ""); err != nil {
+		if err := patchAndroidManifest(path, permissions, "", "counter"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -209,7 +225,7 @@ func TestPatchAndroidManifestAddsPermissionsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := patchAndroidManifest(path, more, ""); err != nil {
+	if err := patchAndroidManifest(path, more, "", "counter"); err != nil {
 		t.Fatal(err)
 	}
 	late, err := os.ReadFile(path)
@@ -218,5 +234,62 @@ func TestPatchAndroidManifestAddsPermissionsOnce(t *testing.T) {
 	}
 	if !strings.Contains(string(late), "android.permission.MICROPHONE") {
 		t.Errorf("a later permission was not added:\n%s", late)
+	}
+}
+
+func TestAndroidScheme(t *testing.T) {
+	if got := androidScheme(config{ID: "com.example.auth"}); got != "auth" {
+		t.Errorf("default scheme = %q, want auth", got)
+	}
+	if got := androidScheme(config{ID: "com.example.auth", Android: android{Scheme: "myapp"}}); got != "myapp" {
+		t.Errorf("configured scheme = %q, want myapp", got)
+	}
+	for _, ok := range []string{"auth", "my-app+1.0"} {
+		if !validAndroidScheme(ok) {
+			t.Errorf("%q was rejected", ok)
+		}
+	}
+	for _, bad := range []string{"", "Auth", "my app", "my_app"} {
+		if validAndroidScheme(bad) {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
+
+// TestAndroidLinksAndShareTarget: the manifest makes the app openable by a link
+// on its own scheme and a target for shared text, without stacking a second
+// activity and without duplicating the filters on the next run.
+func TestAndroidLinksAndShareTarget(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config{Name: "Auth", ID: "com.example.auth", Assets: "assets", Entrypoint: "."}
+	project, err := ensureAndroidProject(dir, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := ensureAndroidResources(dir, cfg, project); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, want := range []string{
+		`android:scheme="auth"`,
+		`android:launchMode="singleTask"`,
+		`android:mimeType="text/plain"`,
+		`android:name="android.permission.ACCESS_NETWORK_STATE"`,
+		`android.intent.action.SEND`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("manifest is missing %s:\n%s", want, text)
+		}
+	}
+	for _, once := range []string{`android:scheme="auth"`, `android:launchMode="singleTask"`} {
+		if n := strings.Count(text, once); n != 1 {
+			t.Errorf("%s appears %d times:\n%s", once, n, text)
+		}
 	}
 }

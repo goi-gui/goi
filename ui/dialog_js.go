@@ -23,5 +23,8 @@ func OpenFiles(opts ...DialogOption) ([]string, error) { return nil, errNoBrowse
 // SaveFile needs a download, which a design can start itself.
 func SaveFile(opts ...DialogOption) (string, error) { return "", errNoBrowserDialog }
 
+// SaveBytes needs a download, which a design can start itself.
+func SaveBytes(name string, data []byte) error { return errNoBrowserDialog }
+
 // OpenFolder has no browser equivalent.
 func OpenFolder(opts ...DialogOption) (string, error) { return "", errNoBrowserDialog }
