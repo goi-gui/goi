@@ -261,6 +261,11 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 			w += labelWidth(m, kind, c.Action) + 24
 		}
 		return Metrics{W: w, H: 48}
+	case "Banner":
+		if c.Supporting != "" {
+			return Metrics{W: 0, H: 76, FillW: true}
+		}
+		return Metrics{W: 0, H: 56, FillW: true}
 	case "TopAppBar":
 		return Metrics{W: 0, H: 64, FillW: true}
 	case "NavigationBar":

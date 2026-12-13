@@ -176,6 +176,7 @@ type (
 	MenuItem         = tree.MenuItem
 	Popover          = tree.Popover
 	Snackbar         = tree.Snackbar
+	Banner           = tree.Banner
 	TopAppBar        = tree.TopAppBar
 	NavigationBar    = tree.NavigationBar
 	NavigationRail   = tree.NavigationRail

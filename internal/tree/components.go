@@ -1007,6 +1007,22 @@ func (c *Snackbar) namedProps() []NamedProp { return c.props("Snackbar") }
 // OnAction subscribes to the action label's press, with the label itself.
 func (s *Snackbar) OnAction(fn func(string)) (off func()) { return s.ActionClick.On(fn) }
 
+// Banner is a full-width message with a severity and one action.
+type Banner struct {
+	Component
+	// ActionClick fires when the action label is pressed, with that label.
+	ActionClick Event[string]
+	// ActionRect is where the action painted, so the input layer can hit it.
+	ActionRect Rect
+}
+
+// Kind implements Node.
+func (*Banner) Kind() string              { return "Banner" }
+func (c *Banner) namedProps() []NamedProp { return c.props("Banner") }
+
+// OnAction subscribes to the action label's press, with the label itself.
+func (b *Banner) OnAction(fn func(string)) (off func()) { return b.ActionClick.On(fn) }
+
 // TopAppBar is the header of a screen.
 type TopAppBar struct{ Component }
 

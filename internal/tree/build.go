@@ -972,6 +972,8 @@ func newM3Component(name string) Node {
 		return &SegmentedButton{Component: newComponent()}
 	case "Select":
 		return newSelect()
+	case "Banner":
+		return &Banner{Component: newComponent()}
 	case "Chip":
 		return &Chip{Component: newComponent()}
 	case "Badge":

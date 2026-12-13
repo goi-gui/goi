@@ -802,7 +802,7 @@ var elements = func() []Element {
 		if out[i].Name == "TimePicker" || out[i].Name == "ColorPicker" {
 			out[i].Events = append(out[i].Events, "onCancel", "onOK")
 		}
-		if out[i].Name == "Snackbar" {
+		if out[i].Name == "Snackbar" || out[i].Name == "Banner" {
 			out[i].Events = append(out[i].Events, "onAction")
 		}
 		if _, ok := componentdef.Lookup(out[i].Name); ok {

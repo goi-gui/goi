@@ -425,6 +425,9 @@ func (i *interactor) activatable(n tree.Node, x, y float64) bool {
 		// Only the action is pressable; the message around it is not a button.
 		return sn.Action.Get() != "" && sn.ActionRect.Contains(x, y)
 	}
+	if bn, ok := n.(*tree.Banner); ok {
+		return bn.Action.Get() != "" && bn.ActionRect.Contains(x, y)
+	}
 	if c := comp(n); c != nil {
 		if c.Disabled.Get() {
 			return false
@@ -1583,6 +1586,11 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		if sn, ok := n.(*tree.Snackbar); ok && sn.Action.Get() != "" &&
 			sn.ActionRect.Contains(x, y) {
 			sn.ActionClick.Emit(sn.Action.Get())
+		}
+	case "Banner":
+		if bn, ok := n.(*tree.Banner); ok && bn.Action.Get() != "" &&
+			bn.ActionRect.Contains(x, y) {
+			bn.ActionClick.Emit(bn.Action.Get())
 		}
 	}
 	c.Click.Emit(tree.ClickEvent{X: x, Y: y})
