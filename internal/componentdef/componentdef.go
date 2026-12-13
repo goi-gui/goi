@@ -58,6 +58,8 @@ var Kinds = []Kind{
 	{"TreeItem", true},
 	{"Menu", true},
 	{"MenuItem", false},
+	{"Menubar", true},
+	{"MenuButton", true},
 	{"Popover", true},
 	{"Snackbar", false},
 	{"Banner", false},
@@ -149,6 +151,8 @@ var props = map[string][]string{
 	"TableCell":        {"value", "icon", "filledIcon", "align"},
 	"Menu":             {},
 	"MenuItem":         {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "disabled", "selected"},
+	"Menubar":          {},
+	"MenuButton":       {"label", "open"},
 	"Popover":          {"align", "show"},
 	"Snackbar":         {"label", "action"},
 	"Banner":           {"label", "supporting", "action", "icon", "variant"},
@@ -205,7 +209,7 @@ func Chart(kind string) bool {
 func Flow(kind string) bool {
 	switch kind {
 	case "ButtonGroup", "Toolbar", "Carousel", "FABMenu", "Tabs",
-		"NavigationBar", "NavigationRail", "NavigationDrawer", "Breadcrumb", "List", "Menu",
+		"NavigationBar", "NavigationRail", "NavigationDrawer", "Breadcrumb", "List", "Menu", "Menubar",
 		"Card", "Dialog", "BottomSheet", "SideSheet", "DatePicker", "TimePicker",
 		"Tooltip", "Popover":
 		return true
@@ -310,12 +314,14 @@ var kindDefaults = map[string]map[string]any{
 // slot is written `$popover { … }`, the way a fragment writes a named slot, but
 // it belongs to the component and needs no caller above it.
 var slots = map[string][]string{
-	"Button":    {"leading", "trailing"},
-	"Popover":   {"popover"},
-	"ListItem":  {"leading", "trailing"},
-	"TextField": {"leading", "trailing"},
-	"SearchBar": {"leading", "trailing"},
-	"TreeItem":  {"leading", "trailing"},
+	"Button":      {"leading", "trailing"},
+	"Popover":     {"popover"},
+	"ListItem":    {"leading", "trailing"},
+	"TextField":   {"leading", "trailing"},
+	"SearchBar":   {"leading", "trailing"},
+	"TreeItem":    {"leading", "trailing"},
+	"MenuButton":  {"menu"},
+	"ContextMenu": {"menu"},
 }
 
 // Slots returns the child slots a kind declares, without the `$`.
@@ -323,14 +329,15 @@ func Slots(kind string) []string { return slots[kind] }
 
 // SlotOwner names the kind that declares `$name`, "" when no built-in does.
 func SlotOwner(name string) string {
+	owner := ""
 	for kind, names := range slots {
 		for _, s := range names {
-			if "$"+s == name {
-				return kind
+			if "$"+s == name && (owner == "" || kind < owner) {
+				owner = kind
 			}
 		}
 	}
-	return ""
+	return owner
 }
 
 // Slot reports whether a kind declares the child slot `$name`.

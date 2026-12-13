@@ -65,17 +65,56 @@ func (t *Tree) recomputeFloats() {
 		n.Base().floats = false
 	}
 	for _, n := range all {
-		if p, ok := n.(*Popover); ok && p.Panel != nil {
-			for a := p.Panel.Base(); a != nil && !a.floats; a = a.parent {
-				a.floats = true
+		var panel *NodeBase
+		switch p := n.(type) {
+		case *Popover:
+			if p.Panel != nil {
+				panel = p.Panel.Base()
 			}
+		case *MenuButton:
+			if p.Panel != nil {
+				panel = p.Panel.Base()
+			}
+		case *ContextMenu:
+			if p.Panel != nil {
+				panel = p.Panel.Base()
+			}
+		case *Select:
+			panel = n.Base()
 		}
-		if _, ok := n.(*Select); ok {
-			for a := n.Base(); a != nil && !a.floats; a = a.parent {
-				a.floats = true
-			}
+		for a := panel; a != nil && !a.floats; a = a.parent {
+			a.floats = true
 		}
 	}
+	t.syncPinned()
+}
+
+// SyncPinned rebuilds the "branch holds an open menu" flags. It runs when a
+// menu opens or closes, not every frame: the answer only changes then.
+func (t *Tree) SyncPinned() {
+	t.syncPinned()
+}
+
+func (t *Tree) syncPinned() {
+	if t == nil {
+		return
+	}
+	t.Walk(func(n Node) { n.Base().pinned = false })
+	t.Walk(func(n Node) {
+		var open bool
+		switch p := n.(type) {
+		case *MenuButton:
+			open = p.Open.Get()
+		case *ContextMenu:
+			open = p.Open.Get()
+		}
+		if !open {
+			return
+		}
+		for a := n.Base(); a != nil; a = a.parent {
+			a.pinned = true
+		}
+	})
 }
 
 // Find returns the descendant of root whose .goi id is id, root included. A

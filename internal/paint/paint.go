@@ -342,14 +342,22 @@ func (l *List) paintTooltips() {
 	l.tooltips = l.tooltips[:0]
 }
 
-// panelPlace returns the bounds and clip a popover panel draws with: the box
+// floatingPanel is a node whose $menu or $popover panel draws outside its own
+// box. Popover, MenuButton and ContextMenu answer it, so one placement path
+// serves them all.
+type floatingPanel interface {
+	PanelNode() tree.Node
+	ShiftPanel(anchor, panel tree.Rect, winW, winH float64) (dx, dy float64)
+}
+
+// panelPlace returns the bounds and clip a floating panel draws with: the box
 // moved inside the window, and the scrolling ancestors' viewport as its clip. A
 // panel floats above the page instead of living inside the element that holds
 // it, but it still belongs to the scroll it was written in: an anchor scrolled
 // out of view takes its panel with it.
 func (l *List) panelPlace(b *tree.NodeBase, r tree.Rect, k *tree.NodeBase, kb tree.Rect, clip, shadowClip tree.Rect) (tree.Rect, tree.Rect, tree.Rect) {
-	p, ok := b.Node().(*tree.Popover)
-	if !ok || p.Panel == nil || k != p.Panel.Base() {
+	fp, ok := b.Node().(floatingPanel)
+	if !ok || fp.PanelNode() == nil || k != fp.PanelNode().Base() {
 		return kb, clip, shadowClip
 	}
 	abs := tree.Rect{X: r.X + kb.X, Y: r.Y + kb.Y, W: kb.W, H: kb.H}
@@ -359,7 +367,7 @@ func (l *List) panelPlace(b *tree.NodeBase, r tree.Rect, k *tree.NodeBase, kb tr
 	if vis := intersect(r, l.scrollClip); vis.W <= 0 || vis.H <= 0 {
 		return kb, l.scrollClip, l.scrollClip
 	}
-	dx, dy := p.PanelShift(r, abs, l.window.W, l.window.H)
+	dx, dy := fp.ShiftPanel(r, abs, l.window.W, l.window.H)
 	kb.X += dx
 	kb.Y += dy
 	return kb, l.scrollClip, l.scrollClip

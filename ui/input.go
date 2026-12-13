@@ -172,6 +172,15 @@ type interactor struct {
 	gestureLastX  float64
 	gestureLastY  float64
 	gestureTimer  *time.Timer
+	// menuTimer is the long press that opens a ContextMenu under the pointer,
+	// and menuNode is the wrapper it was armed on.
+	menuTimer *time.Timer
+	menuNode  *tree.ContextMenu
+	menuDownX float64
+	menuDownY float64
+	// menuLong marks a long press that opened a context menu, so the release
+	// does not also click the content under it.
+	menuLong      bool
 	lastGesture   tree.Node
 	lastGestureAt time.Time
 
@@ -280,6 +289,8 @@ func (i *interactor) stopGestureTimer() {
 // must not keep writing to the nodes it started on.
 func (i *interactor) resetPointerState() {
 	i.stopGestureTimer()
+	i.stopMenuTimer()
+	i.menuLong = false
 	if i.hideTimer != nil {
 		i.hideTimer.Stop()
 		i.hideTimer = nil
@@ -412,7 +423,7 @@ func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField",
-		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "Tab", "Card", "NavigationItem",
+		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "MenuButton", "Tab", "Card", "NavigationItem",
 		"DatePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
@@ -1103,7 +1114,18 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		return
 	}
 	hit := i.hit(x, y)
+	if button == 2 {
+		if cm := contextMenuAt(hit); cm != nil {
+			i.openContextMenu(cm, x, y)
+			i.pressed = nil
+			i.dragging = false
+			i.markDirty()
+			return
+		}
+	}
 	if button == 0 {
+		i.closeMenusOutside(hit)
+		i.armContextMenu(hit, x, y)
 		// A press on a split view's divider drags it, and nothing else.
 		if sv, ok := hit.(*tree.SplitView); ok {
 			if _, div, _ := sv.Panes(absoluteRect(hit)); div.Contains(x, y) {
@@ -1406,7 +1428,14 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 		}
 		return
 	}
+	i.stopMenuTimer()
 	i.event("MouseUp", "x", x, "y", y, "button", button)
+	if i.menuLong {
+		i.menuLong = false
+		i.endPress()
+		i.markDirty()
+		return
+	}
 	if i.dragActive {
 		i.finishDrag(true)
 		i.endPress()
@@ -1595,6 +1624,14 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 					}
 				}
 			}
+		}
+		if n.Kind() == "MenuItem" {
+			// A menu item is the end of the menu it was picked from.
+			i.closeAllMenus()
+		}
+	case "MenuButton":
+		if mb, ok := n.(*tree.MenuButton); ok && !c.Disabled.Get() {
+			i.toggleMenuButton(mb)
 		}
 	case "SegmentedButton":
 		i.activateSegment(n, c)
@@ -3357,6 +3394,10 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 			i.app.setFullscreen(v, false)
 			return
 		}
+		// An open menu is the nearest thing to dismiss.
+		if i.closeAllMenus() {
+			return
+		}
 	}
 	if k == tree.KeyEscape && i.textSel != nil {
 		i.clearTextSelection()
@@ -3711,6 +3752,124 @@ func (i *interactor) closeSelectsOutside(hit tree.Node) {
 	})
 }
 
+// contextMenuAt finds the ContextMenu a press belongs to. A press inside an
+// open menu's own panel is not a request for a new one: it belongs to the item
+// under the pointer.
+func contextMenuAt(hit tree.Node) *tree.ContextMenu {
+	for n := hit; n != nil; n = n.Base().Parent() {
+		cm, ok := n.(*tree.ContextMenu)
+		if !ok {
+			continue
+		}
+		if cm.Panel != nil && isDescendantOf(hit, cm.Panel) {
+			return nil
+		}
+		return cm
+	}
+	return nil
+}
+
+// openContextMenu puts a wrapper's menu at a window point, closing every other
+// menu first. The point is stored relative to the wrapper so it follows the
+// content when the page scrolls.
+func (i *interactor) openContextMenu(cm *tree.ContextMenu, x, y float64) {
+	i.closeAllMenus()
+	r := unshiftedAbsoluteRect(cm)
+	cm.OpenAt(x-r.X, y-r.Y)
+	i.markDirty()
+}
+
+// armContextMenu starts the long press that opens a context menu on a touch
+// screen; a right click opens it at once and never arms the timer.
+func (i *interactor) armContextMenu(hit tree.Node, x, y float64) {
+	i.stopMenuTimer()
+	cm := contextMenuAt(hit)
+	if cm == nil {
+		return
+	}
+	i.menuNode = cm
+	i.menuDownX, i.menuDownY = x, y
+	i.menuTimer = time.AfterFunc(gestureLongPress, func() {
+		if i.app != nil {
+			i.app.Post(func() { i.fireContextMenu() })
+		}
+	})
+}
+
+func (i *interactor) stopMenuTimer() {
+	if i.menuTimer != nil {
+		i.menuTimer.Stop()
+		i.menuTimer = nil
+	}
+	i.menuNode = nil
+}
+
+// fireContextMenu opens the menu under the finger once it has rested long
+// enough without becoming a scroll or a drag.
+func (i *interactor) fireContextMenu() {
+	cm := i.menuNode
+	i.menuTimer = nil
+	i.menuNode = nil
+	if cm == nil {
+		return
+	}
+	if math.Hypot(i.cursorX-i.menuDownX, i.cursorY-i.menuDownY) > gestureSlop || i.scrolled {
+		return
+	}
+	i.menuLong = true
+	i.openContextMenu(cm, i.menuDownX, i.menuDownY)
+}
+
+// toggleMenuButton opens a title's menu and closes the others, or closes it
+// when it is already open.
+func (i *interactor) toggleMenuButton(mb *tree.MenuButton) {
+	if mb.Open.Get() {
+		mb.Open.Set(false)
+		return
+	}
+	i.closeAllMenus()
+	mb.Open.Set(true)
+}
+
+// closeAllMenus closes every open menu button and context menu, and reports
+// whether one was open.
+func (i *interactor) closeAllMenus() bool {
+	closed := false
+	i.tree.WalkVisible(func(n tree.Node) {
+		switch p := n.(type) {
+		case *tree.MenuButton:
+			if p.Open.Get() {
+				p.Open.Set(false)
+				closed = true
+			}
+		case *tree.ContextMenu:
+			if p.Open.Get() {
+				p.Open.Set(false)
+				closed = true
+			}
+		}
+	})
+	return closed
+}
+
+// closeMenusOutside closes a menu a press did not land in. A menu button owns
+// its whole box; a context menu only owns its floating panel, so a press on the
+// content itself closes it and still does what the content says.
+func (i *interactor) closeMenusOutside(hit tree.Node) {
+	i.tree.WalkVisible(func(n tree.Node) {
+		switch p := n.(type) {
+		case *tree.MenuButton:
+			if p.Open.Get() && !isDescendantOf(hit, n) {
+				p.Open.Set(false)
+			}
+		case *tree.ContextMenu:
+			if p.Open.Get() && (p.Panel == nil || !isDescendantOf(hit, p.Panel)) {
+				p.Open.Set(false)
+			}
+		}
+	})
+}
+
 // closeOtherSelects keeps one list open: a second select closes the first.
 func (i *interactor) closeOtherSelects(keep tree.Node) {
 	i.tree.WalkVisible(func(n tree.Node) {
@@ -3971,8 +4130,11 @@ func (i *interactor) hit(x, y float64) tree.Node {
 // so a press on the floating surface lands where it is drawn. ox, oy is the
 // parent's absolute origin, and anchor its absolute box.
 func panelHitPlace(b *tree.NodeBase, anchor tree.Rect, k *tree.NodeBase, kb tree.Rect, clip, scroll tree.Rect, ox, oy float64) (tree.Rect, tree.Rect) {
-	p, ok := b.Node().(*tree.Popover)
-	if !ok || p.Panel == nil || k != p.Panel.Base() {
+	fp, ok := b.Node().(interface {
+		PanelNode() tree.Node
+		ShiftPanel(anchor, panel tree.Rect, winW, winH float64) (dx, dy float64)
+	})
+	if !ok || fp.PanelNode() == nil || k != fp.PanelNode().Base() {
 		return kb, clip
 	}
 	winW, winH := b.TreeRef().Viewport()
@@ -3985,7 +4147,7 @@ func panelHitPlace(b *tree.NodeBase, anchor tree.Rect, k *tree.NodeBase, kb tree
 	if vis := intersectRect(anchor, scroll); vis.W <= 0 || vis.H <= 0 {
 		return kb, scroll
 	}
-	dx, dy := p.PanelShift(anchor, abs, winW, winH)
+	dx, dy := fp.ShiftPanel(anchor, abs, winW, winH)
 	kb.X += dx
 	kb.Y += dy
 	return kb, scroll
@@ -5329,11 +5491,14 @@ func absoluteRect(n tree.Node) tree.Rect {
 		if parent == nil {
 			break
 		}
-		if pop, ok := parent.(*tree.Popover); ok && pop.Panel != nil && pop.Panel.Base() == child.Base() {
+		if fp, ok := parent.(interface {
+			PanelNode() tree.Node
+			ShiftPanel(anchor, panel tree.Rect, winW, winH float64) (dx, dy float64)
+		}); ok && fp.PanelNode() != nil && fp.PanelNode().Base() == child.Base() {
 			anchor := unshiftedAbsoluteRect(parent)
 			panel := unshiftedAbsoluteRect(child)
 			w, h := child.Base().TreeRef().Viewport()
-			dx, dy := pop.PanelShift(anchor, panel, w, h)
+			dx, dy := fp.ShiftPanel(anchor, panel, w, h)
 			r.X += dx
 			r.Y += dy
 		}

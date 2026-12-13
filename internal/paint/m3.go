@@ -468,6 +468,10 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.paintMenu(c, r, clip)
 	case "MenuItem":
 		l.paintMenuItem(c, r, clip)
+	case "Menubar":
+		l.paintMenuBar(c, r, clip)
+	case "MenuButton":
+		l.paintMenuButton(c, r, clip)
 	case "Snackbar":
 		l.paintSnackbar(c, r, clip)
 	case "TopAppBar":

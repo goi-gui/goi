@@ -109,7 +109,11 @@ type NodeBase struct {
 	// floats marks a surface that draws outside its own box, and every ancestor
 	// above it: paint and hit-testing order such a branch last, so a popover
 	// panel stays above the siblings that follow it in the design.
-	floats  bool
+	floats bool
+	// pinned marks a branch that holds an open menu. Such a branch paints above
+	// every floating branch, so a dropdown covers a page that itself holds a
+	// select or another floating panel.
+	pinned  bool
 	margin  Prop[float64]
 	padding Prop[float64]
 	// Per-side overrides. A negative value follows margin/padding, so a
@@ -1095,9 +1099,10 @@ func (b *NodeBase) PaintOrder() []*NodeBase {
 		return b.kids
 	}
 	z, floats := b.kids[0].zIndex.Get(), b.kids[0].floats
+	pinned := b.kids[0].pinned
 	ordered := false
 	for _, k := range b.kids[1:] {
-		if k.zIndex.Get() != z || k.floats != floats {
+		if k.zIndex.Get() != z || k.floats != floats || k.pinned != pinned {
 			ordered = true
 			break
 		}
@@ -1110,6 +1115,12 @@ func (b *NodeBase) PaintOrder() []*NodeBase {
 	slices.SortStableFunc(out, func(a, b *NodeBase) int {
 		if za, zb := a.zIndex.Get(), b.zIndex.Get(); za != zb {
 			if za < zb {
+				return -1
+			}
+			return 1
+		}
+		if a.pinned != b.pinned {
+			if !a.pinned {
 				return -1
 			}
 			return 1

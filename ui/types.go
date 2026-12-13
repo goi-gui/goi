@@ -177,6 +177,9 @@ type (
 	TableCell        = tree.TableCell
 	Menu             = tree.Menu
 	MenuItem         = tree.MenuItem
+	Menubar          = tree.Menubar
+	MenuButton       = tree.MenuButton
+	ContextMenu      = tree.ContextMenu
 	Popover          = tree.Popover
 	Snackbar         = tree.Snackbar
 	Banner           = tree.Banner

@@ -29,6 +29,8 @@ func labelStyle(kind string) TextStyle {
 		return t.LabelLarge
 	case "ListItem", "TextField", "SearchBar", "Checkbox", "RadioButton", "Switch":
 		return t.BodyLarge
+	case "MenuButton":
+		return t.LabelLarge
 	case "Snackbar", "Tooltip":
 		if kind == "Tooltip" {
 			return t.BodySmall
@@ -255,6 +257,10 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 	case "Menu":
 		lw := 0.0
 		return Metrics{W: maxf(lw, 112) + 24, FillW: false}
+	case "Menubar":
+		return Metrics{W: 0, H: 40, FillW: true}
+	case "MenuButton":
+		return Metrics{W: labelWidth(m, kind, label) + 32, H: 40}
 	case "MenuItem":
 		return Metrics{W: labelWidth(m, kind, label) + 60, H: 48}
 	case "Snackbar":

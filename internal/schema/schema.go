@@ -553,6 +553,13 @@ var elements = func() []Element {
 			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
 			Prop{Name: "mainAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"}, Default: "start"},
 		)},
+		{Name: "ContextMenu", Children: true, Attrs: withCommon(
+			Prop{Name: "spacing", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
+			Prop{Name: "gap", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
+			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
+			Prop{Name: "mainAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"}, Default: "start"},
+			Prop{Name: "open", Type: TypeBool, Dirty: DirtyLayout, Default: false},
+		)},
 		{Name: "TreeView", Children: true, Attrs: withCommon(
 			Prop{Name: "spacing", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
 			Prop{Name: "gap", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
@@ -773,6 +780,11 @@ var elements = func() []Element {
 		case "Menu":
 			// An M3 menu row spans the menu; otherwise a selected short row
 			// highlights only its own label width.
+			if p := out[i].Prop("crossAxisAlign"); p != nil {
+				p.Default = "stretch"
+			}
+		case "Menubar":
+			// The titles fill the bar from edge to edge.
 			if p := out[i].Prop("crossAxisAlign"); p != nil {
 				p.Default = "stretch"
 			}

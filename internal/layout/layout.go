@@ -214,6 +214,10 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 		e.splitChildren(b, kids, w, h)
 		return
 	}
+	if cm, ok := b.Node().(*tree.ContextMenu); ok {
+		e.contextMenuChildren(b, cm, kids, w, h)
+		return
+	}
 	// A cell's content is one aligned run inside its inset box.
 	if b.Node().Kind() == "TableCell" {
 		e.cellChildren(b, visibleChildren(b), w, h)
@@ -224,6 +228,10 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 	// clear the bounds its actions had.
 	if b.Node().Kind() == "FABMenu" {
 		e.fabMenuChildren(b, kids, w, h)
+		return
+	}
+	if mb, ok := b.Node().(*tree.MenuButton); ok {
+		e.menuButtonChildren(b, mb, w, h)
 		return
 	}
 	if len(kids) == 0 {
@@ -255,6 +263,8 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 			e.linear(b, kids, cw, ch, insetL, false, insetT)
 		case "Popover":
 			e.popoverChildren(b, kids, cw, ch, insetL, insetT)
+		case "Menubar":
+			e.linear(b, kids, cw, ch, insetL, true, insetT)
 		case "ListItem":
 			e.listItemSlots(b, kids, cw, ch, insetL, insetT)
 		case "TextField":
@@ -1571,6 +1581,9 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 	if k.Node().Kind() == "Popover" {
 		return e.popoverNatural(k, availW, availH)
 	}
+	if cm, ok := k.Node().(*tree.ContextMenu); ok {
+		return e.contextMenuNatural(k, cm, availW, availH)
+	}
 	if cv, ok := e.componentOf(k); ok {
 		mt := e.metricsFor(k, cv)
 		w, h := mt.W, mt.H
@@ -1847,6 +1860,8 @@ func containerOf(b *tree.NodeBase) *tree.Container {
 		return &n.Container
 	case *tree.TreeView:
 		return &n.Container
+	case *tree.ContextMenu:
+		return &n.Container
 	}
 	// A node that is not a container has no spacing or alignment of its own.
 	// Its zero value answers both questions; sharing one avoids an allocation
@@ -2108,6 +2123,100 @@ func (e *Engine) popoverChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, 
 	e.children(panel, pw, ph)
 }
 
+// menuButtonChildren hides or shows the $menu panel and hangs it under the
+// button. The panel takes no room: the button's box is the bar title.
+func (e *Engine) menuButtonChildren(b *tree.NodeBase, mb *tree.MenuButton, w, h float64) {
+	if mb.Panel == nil {
+		return
+	}
+	panel := mb.Panel.Base()
+	isOpen := mb.Open.Get()
+	if isOpen != mb.PinnedOpen() {
+		mb.SetPinnedOpen(isOpen)
+		b.TreeRef().SyncPinned()
+	}
+	panel.SetVisible(isOpen)
+	pe, be := b.PaddingEdges(), b.BorderEdges()
+	innerW := maxf(w-pe.Left-pe.Right-be.Left-be.Right, 0)
+	pw, ph := e.natural(panel, maxf(innerW, 112), h)
+	if v := panel.Width(); v >= 0 {
+		pw = v
+	}
+	if v := panel.Height(); v >= 0 {
+		ph = v
+	}
+	panel.SetBounds(tree.Rect{X: 0, Y: b.Bounds().H + tree.MenuGap, W: pw, H: ph})
+	e.children(panel, pw, ph)
+}
+
+// contextMenuNatural is the wrapper's content: the menu floats and takes no
+// room in the page, so the panel is not measured.
+func (e *Engine) contextMenuNatural(k *tree.NodeBase, cm *tree.ContextMenu, availW, availH float64) (float64, float64) {
+	pe, be := k.PaddingEdges(), k.BorderEdges()
+	innerW := maxf(availW-pe.Left-pe.Right-be.Left-be.Right, 0)
+	spacing := e.containerSpacing(k)
+	var maxW, sumH float64
+	n := 0
+	for _, c := range visibleChildren(k) {
+		if cm.Panel != nil && c == cm.Panel.Base() {
+			continue
+		}
+		cw, ch := e.natural(c, innerW, availH)
+		if v := c.Width(); v >= 0 {
+			cw = v
+		}
+		if v := c.Height(); v >= 0 {
+			ch = v
+		}
+		me := c.MarginEdges()
+		maxW = maxf(maxW, cw+me.Left+me.Right)
+		if n > 0 {
+			sumH += spacing
+		}
+		sumH += ch + me.Top + me.Bottom
+		n++
+	}
+	return maxW + pe.Left + pe.Right + be.Left + be.Right,
+		sumH + pe.Top + pe.Bottom + be.Top + be.Bottom
+}
+
+// contextMenuChildren lays the wrapper's content out as a column and places
+// the menu where the press landed. Paint and hit-testing slide the panel into
+// the window, so layout keeps the preferred point.
+func (e *Engine) contextMenuChildren(b *tree.NodeBase, cm *tree.ContextMenu, kids []*tree.NodeBase, w, h float64) {
+	pe, be := b.PaddingEdges(), b.BorderEdges()
+	insetL, insetT := pe.Left+be.Left, pe.Top+be.Top
+	cw := maxf(w-insetL-pe.Right-be.Right, 0)
+	ch := maxf(h-insetT-pe.Bottom-be.Bottom, 0)
+	content := make([]*tree.NodeBase, 0, len(kids))
+	for _, k := range kids {
+		if cm.Panel == nil || k != cm.Panel.Base() {
+			content = append(content, k)
+		}
+	}
+	e.linear(b, content, cw, ch, insetL, false, insetT)
+	if cm.Panel == nil {
+		return
+	}
+	panel := cm.Panel.Base()
+	isOpen := cm.Open.Get()
+	if isOpen != cm.PinnedOpen() {
+		cm.SetPinnedOpen(isOpen)
+		b.TreeRef().SyncPinned()
+	}
+	panel.SetVisible(isOpen)
+	pw, ph := e.natural(panel, maxf(w, 112), h)
+	if v := panel.Width(); v >= 0 {
+		pw = v
+	}
+	if v := panel.Height(); v >= 0 {
+		ph = v
+	}
+	ox, oy := cm.OpenPoint()
+	panel.SetBounds(tree.Rect{X: ox, Y: oy, W: pw, H: ph})
+	e.children(panel, pw, ph)
+}
+
 // containerNatural is the auto size of Column, Row and Stack.
 func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (float64, float64) {
 	kids := visibleChildren(k)
@@ -2268,7 +2377,7 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 // pill that hugs its actions, like a FAB menu.
 func isContainer(k *tree.NodeBase) bool {
 	switch k.Node().Kind() {
-	case "Window", "Column", "Row", "Flex", "TreeView", "TitleBar", "Stack", "Positioned", "Wrap", "Grid",
+	case "Window", "Column", "Row", "Flex", "TreeView", "ContextMenu", "Menubar", "TitleBar", "Stack", "Positioned", "Wrap", "Grid",
 		"AspectRatio", "GestureDetector", "Draggable", "DropTarget",
 		"Card", "Dialog", "BottomSheet", "SideSheet", "List", "Menu",
 		"NavigationDrawer", "NavigationBar", "NavigationRail", "Tabs",

@@ -628,6 +628,30 @@ func (t *Tree) buildSlot(el *syntax.Element, parent *NodeBase, hooks *Hooks) (No
 			a.floats = true
 		}
 		return n, nil
+	case *MenuButton, *ContextMenu:
+		n, err := t.build(wrap, parent, hooks)
+		if err != nil {
+			return nil, err
+		}
+		var panel *Node
+		var open bool
+		switch p := parent.Node().(type) {
+		case *MenuButton:
+			panel, open = &p.Panel, p.Open.Get()
+		case *ContextMenu:
+			panel, open = &p.Panel, p.Open.Get()
+		}
+		if *panel != nil {
+			return nil, fmt.Errorf("%s appears twice under %s: a slot is written once", el.Name, kind)
+		}
+		*panel = n
+		n.Base().SetVisible(open)
+		// The panel draws outside the wrapper, so the branch that holds it
+		// paints above the siblings written after it, as a popover panel does.
+		for a := n.Base(); a != nil && !a.floats; a = a.parent {
+			a.floats = true
+		}
+		return n, nil
 	case *TextField, *ListItem, *SearchBar, *Button, *TreeItem:
 		// A row and a field centre whatever they are given in the icon square,
 		// the way the icon it replaces is centred.
@@ -795,7 +819,7 @@ func newNode(name string) Node {
 			Fullscreen:      newProp(nil, "fullscreen", DirtyPaint, false),
 			BarIcons:        newProp(nil, "barIcons", DirtyPaint, "auto"),
 		}
-	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
+	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "ContextMenu", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
 		c := Container{
 			NodeBase:   b(),
 			Spacing:    newProp(nil, "spacing", DirtyLayout, 0.0),
@@ -828,6 +852,11 @@ func newNode(name string) Node {
 		case "TreeView":
 			c.CrossAlign = newProp(nil, "crossAxisAlign", DirtyLayout, "stretch")
 			return &TreeView{Container: c}
+		case "ContextMenu":
+			return &ContextMenu{
+				Container: c,
+				Open:      newProp(nil, "open", DirtyLayout, false),
+			}
 		case "SplitView":
 			return &SplitView{
 				Container:   c,
@@ -1082,6 +1111,15 @@ func newM3Component(name string) Node {
 		return &Menu{Component: newComponent()}
 	case "MenuItem":
 		return &MenuItem{Component: newComponent()}
+	case "Menubar":
+		c := newComponent()
+		c.CrossAlign = newProp(nil, "crossAxisAlign", DirtyLayout, "stretch")
+		return &Menubar{Component: c}
+	case "MenuButton":
+		return &MenuButton{
+			Component: newComponent(),
+			Open:      newProp(nil, "open", DirtyLayout, false),
+		}
 	case "Popover":
 		return &Popover{
 			Component: newComponent(),

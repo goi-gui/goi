@@ -51,17 +51,31 @@ func (c *Popover) namedProps() []NamedProp {
 		BoolProp(&c.NodeBase, "show", DirtyLayout, &c.Shown))
 }
 
-// PanelShift moves the panel's box so it stays inside a window of winW by winH:
-// it flips above the anchor when it would run off the bottom, then slides in
-// from the edges. Layout keeps the preferred box; paint and hit-testing ask for
-// this shift, so the picture and the press agree. anchor and panel are in
-// window coordinates.
+// PanelNode returns the floating panel, or nil. It is how paint and
+// hit-testing find the one child that draws outside the anchor's box.
+func (p *Popover) PanelNode() Node { return p.Panel }
+
+// PanelShift moves the panel's box so it stays inside a window of winW by winH.
 func (p *Popover) PanelShift(anchor, panel Rect, winW, winH float64) (dx, dy float64) {
+	return placePanel(anchor, panel, PopoverGap, winW, winH)
+}
+
+// ShiftPanel is PanelShift under the name paint and hit-testing address every
+// floating panel by.
+func (p *Popover) ShiftPanel(anchor, panel Rect, winW, winH float64) (dx, dy float64) {
+	return placePanel(anchor, panel, PopoverGap, winW, winH)
+}
+
+// placePanel is the shared menu and popover placement: it flips the panel above
+// its anchor when the panel would run off the bottom, then slides it in from
+// the edges. anchor and panel are in window coordinates, and the anchor is the
+// box the panel hangs from.
+func placePanel(anchor, panel Rect, gap, winW, winH float64) (dx, dy float64) {
 	if winW <= 0 || winH <= 0 {
 		return 0, 0
 	}
-	if panel.Bottom() > winH && anchor.Y-PopoverGap-panel.H >= 0 {
-		dy = anchor.Y - PopoverGap - panel.H - panel.Y
+	if panel.Bottom() > winH && anchor.Y-gap-panel.H >= 0 {
+		dy = anchor.Y - gap - panel.H - panel.Y
 	}
 	x, y := panel.X, panel.Y+dy
 	y = clampRange(y, 0, winH-panel.H)
