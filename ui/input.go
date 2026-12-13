@@ -189,6 +189,11 @@ type interactor struct {
 	colorNode tree.Node
 	colorMode int
 
+	// splitDrag is the split view whose divider the pointer is dragging, and
+	// splitNode is the node it belongs to.
+	splitDrag *tree.SplitView
+	splitNode tree.Node
+
 	// mapNode is the map the pointer is panning, and mapLastX/Y is the previous
 	// move, so a drag hands the map a delta rather than a position. mapClickAt
 	// is the last press on a map, which is how a double click zooms.
@@ -692,6 +697,18 @@ func (i *interactor) event(name string, fields ...any) {
 func (i *interactor) MouseMove(x, y float64) {
 	// The wheel has no position of its own, so it uses the last one seen.
 	i.cursorX, i.cursorY = x, y
+	if i.splitDrag != nil {
+		r := absoluteRect(i.splitNode)
+		thick := i.splitDrag.DividerThickness()
+		if i.splitDrag.Orientation.Get() == "vertical" {
+			avail := maxf(r.H-thick, 0)
+			i.splitDrag.SetRatio((y - r.Y - thick/2) / avail)
+		} else {
+			avail := maxf(r.W-thick, 0)
+			i.splitDrag.SetRatio((x - r.X - thick/2) / avail)
+		}
+		return
+	}
 	if i.selDrag != nil {
 		sel := i.selDrag
 		if dy := y - i.selDragY; dy > 4 || dy < -4 {
@@ -1073,6 +1090,13 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	}
 	hit := i.hit(x, y)
 	if button == 0 {
+		// A press on a split view's divider drags it, and nothing else.
+		if sv, ok := hit.(*tree.SplitView); ok {
+			if _, div, _ := sv.Panes(absoluteRect(hit)); div.Contains(x, y) {
+				i.splitDrag, i.splitNode = sv, hit
+				return
+			}
+		}
 		// A press on an open list starts a drag of that list; a release without
 		// movement is a tap on the row under it.
 		if sel, ok := hit.(*tree.Select); ok && sel.Shown.Get() {
@@ -1354,6 +1378,10 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 		// release, and asking for text input again after it keeps it here.
 		i.app.reassertTextInput()
 		i.app.pressWebview = nil
+		return
+	}
+	if i.splitDrag != nil {
+		i.splitDrag, i.splitNode = nil, nil
 		return
 	}
 	if i.selDrag != nil {

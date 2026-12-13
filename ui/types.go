@@ -135,6 +135,7 @@ type (
 	Hero       = tree.Hero
 	Wrap       = tree.Wrap
 	Grid       = tree.Grid
+	SplitView  = tree.SplitView
 	Rectangle  = tree.Rectangle
 	Image      = tree.Image
 	SVG        = tree.SVG

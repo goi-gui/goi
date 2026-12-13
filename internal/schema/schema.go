@@ -553,6 +553,12 @@ var elements = func() []Element {
 			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
 			Prop{Name: "mainAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"}, Default: "start"},
 		)},
+		{Name: "SplitView", Children: true, Attrs: withCommon(
+			Prop{Name: "orientation", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"horizontal", "vertical"}, Default: "horizontal"},
+			Prop{Name: "ratio", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.5},
+			Prop{Name: "divider", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
+			Prop{Name: "min", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
+		)},
 		{Name: "Rectangle", Children: false, Attrs: withCommon()},
 		{Name: "Image", Children: false, Attrs: withCommon(
 			Prop{Name: "src", Type: TypeString, Dirty: DirtyLayout, Default: ""},

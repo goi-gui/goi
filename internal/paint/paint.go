@@ -677,6 +677,9 @@ func (l *List) paintContent(b *tree.NodeBase, r tree.Rect, clip, shadowClip tree
 	if g, ok := b.Node().(*tree.Geom); ok {
 		l.paintGeom(g, r, clip)
 	}
+	if sv, ok := b.Node().(*tree.SplitView); ok {
+		l.paintSplitView(sv, r, clip)
+	}
 	if p, ok := b.Node().(*tree.Path); ok {
 		l.paintPath(p, r, clip)
 	}

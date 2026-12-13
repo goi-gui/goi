@@ -210,6 +210,10 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 		e.tableChildren(b, w, h)
 		return
 	}
+	if b.Node().Kind() == "SplitView" {
+		e.splitChildren(b, kids, w, h)
+		return
+	}
 	// A cell's content is one aligned run inside its inset box.
 	if b.Node().Kind() == "TableCell" {
 		e.cellChildren(b, visibleChildren(b), w, h)
@@ -809,6 +813,39 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 			pos += me.Top + shown + me.Bottom + spacing*space + extra
 		}
 		k.SetBounds(r)
+	}
+}
+
+// splitChildren lays a split view's two panes and the divider between them. A
+// child fills its pane, so a scrolled list or a canvas sits exactly in it.
+func (e *Engine) splitChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h float64) {
+	sv, ok := b.Node().(*tree.SplitView)
+	if !ok {
+		e.linear(b, kids, w, h, 0, false, 0)
+		return
+	}
+	pe, be := b.PaddingEdges(), b.BorderEdges()
+	inner := tree.Rect{
+		X: pe.Left + be.Left,
+		Y: pe.Top + be.Top,
+		W: maxf(w-pe.Left-pe.Right-be.Left-be.Right, 0),
+		H: maxf(h-pe.Top-pe.Bottom-be.Top-be.Bottom, 0),
+	}
+	start, _, end := sv.Panes(inner)
+	for i, k := range kids {
+		pane := start
+		if i == 1 {
+			pane = end
+		} else if i > 1 {
+			k.SetBounds(tree.Rect{})
+			continue
+		}
+		if pane.W <= 0 || pane.H <= 0 {
+			k.SetBounds(tree.Rect{})
+			continue
+		}
+		k.SetBounds(pane)
+		e.children(k, pane.W, pane.H)
 	}
 }
 

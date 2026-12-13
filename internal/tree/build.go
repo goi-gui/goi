@@ -789,7 +789,7 @@ func newNode(name string) Node {
 			Fullscreen:      newProp(nil, "fullscreen", DirtyPaint, false),
 			BarIcons:        newProp(nil, "barIcons", DirtyPaint, "auto"),
 		}
-	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
+	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
 		c := Container{
 			NodeBase:   b(),
 			Spacing:    newProp(nil, "spacing", DirtyLayout, 0.0),
@@ -818,6 +818,14 @@ func newNode(name string) Node {
 				Container: c,
 				Columns:   newProp(nil, "columns", DirtyLayout, 2.0),
 				Variant:   newProp(nil, "variant", DirtyLayout, "normal"),
+			}
+		case "SplitView":
+			return &SplitView{
+				Container:   c,
+				Orientation: newProp(nil, "orientation", DirtyLayout, "horizontal"),
+				Ratio:       newProp(nil, "ratio", DirtyLayout, 0.5),
+				Divider:     newProp(nil, "divider", DirtyLayout, 0.0),
+				Min:         newProp(nil, "min", DirtyLayout, 0.0),
 			}
 		case "AspectRatio":
 			return &AspectRatio{Container: c, Ratio: newProp(nil, "aspectRatio", DirtyLayout, 1.0)}
