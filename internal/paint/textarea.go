@@ -57,6 +57,7 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	container := col.SurfaceContainerHighest
 	border := col.Outline
 	bw := 1.0
+	errState := c.Error.Get() && !c.Disabled.Get()
 	if c.Disabled.Get() {
 		container = withAlpha(container, m3.DisabledContainerOpacity)
 		border = withAlpha(border, m3.DisabledContainerOpacity)
@@ -108,6 +109,12 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if c.Focused {
 			ind, th = col.Primary, 2.0
 		}
+		if errState {
+			ind = col.Error
+			if c.Focused {
+				th = 2.0
+			}
+		}
 		l.Ops = append(l.Ops, Op{
 			Kind: Fill, Shape: RoundedRect,
 			Rect:  [4]float32{float32(r.X), float32(r.Bottom() - th), float32(r.W), float32(th)},
@@ -116,6 +123,9 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	} else {
 		if c.Focused {
 			border, bw = col.Primary, 2
+		}
+		if errState && !c.Base().BorderSet() {
+			border = col.Error
 		}
 		radii := [4]float64{radius, radius, radius, radius}
 		l.notchedOutline(r, 0, nil, radii, border, bw, gapStart, gapEnd, clip)
@@ -165,12 +175,16 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			})
 		}
 	}
+	labelTint := hint
+	if errState {
+		labelTint = col.Error
+	}
 	if label != "" {
-		l.textIn(label, floatStyle, hint,
+		l.textIn(label, floatStyle, labelTint,
 			tree.Rect{X: box.X, Y: labelCenter - 10, W: box.W, H: 20}, AlignStart, clip)
 	}
 	if c.Supporting.Get() != "" {
-		l.textIn(c.Supporting.Get(), small, hint,
+		l.textIn(c.Supporting.Get(), small, labelTint,
 			tree.Rect{X: r.X + textAreaPad, Y: r.Bottom() + 4, W: r.W, H: 16}, AlignStart, clip)
 	}
 }

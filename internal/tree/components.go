@@ -64,6 +64,10 @@ type Component struct {
 	// ReadOnly shows the value and blocks input from changing it. Unlike
 	// Disabled it keeps the component's own look.
 	ReadOnly Prop[bool]
+	// Error paints a field in its error state: the outline, label and supporting
+	// text take the error role, and the message itself is the supporting text.
+	// Only the text inputs and a select list it.
+	Error    Prop[bool]
 	Checked  Prop[bool]
 	Selected Prop[bool]
 	Expanded Prop[bool]
@@ -183,6 +187,7 @@ func newComponent() Component {
 		Thickness:          newProp(nil, "thickness", DirtyLayout, 0.0),
 		Disabled:           newProp(nil, "disabled", DirtyPaint, false),
 		ReadOnly:           newProp(nil, "readOnly", DirtyPaint, false),
+		Error:              newProp(nil, "error", DirtyPaint, false),
 		Checked:            newProp(nil, "checked", DirtyPaint, false),
 		// A selected chip or segment shows a check in place of its leading icon,
 		// which changes its width, so this one is a layout change.
@@ -243,6 +248,8 @@ func (c *Component) one(kind, name string) NamedProp {
 		return LayoutStringProp(b, "label", &c.Label)
 	case "supporting":
 		return LayoutStringProp(b, "supporting", &c.Supporting)
+	case "error":
+		return BoolProp(b, "error", DirtyPaint, &c.Error)
 	case "text":
 		return LayoutStringProp(b, "text", &c.Text)
 	case "placeholder":

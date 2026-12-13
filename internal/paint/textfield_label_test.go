@@ -190,3 +190,35 @@ func TestTextFieldValueIsVerticallyPlaced(t *testing.T) {
 		}
 	}
 }
+
+// TestTextFieldErrorState: `error` puts the label and the supporting line in
+// the error role, while the value stays plainly readable. A disabled field
+// keeps its disabled look.
+func TestTextFieldErrorState(t *testing.T) {
+	src := `Window { Column { TextField { id: f label: "Email" text: "ada@" supporting: "Not a valid address" error: true width: 260 } } }`
+	l, _, _ := textFieldPaint(t, src, nil)
+	col := l.Theme.Colors
+	label := labelOp(l, "Email")
+	if label == nil {
+		t.Fatal("no label")
+	}
+	if label.Color != col.Error {
+		t.Errorf("label colour = %#x, want error %#x", label.Color, col.Error)
+	}
+	if msg := labelOp(l, "Not a valid address"); msg == nil {
+		t.Error("no supporting line")
+	} else if msg.Color != col.Error {
+		t.Errorf("supporting colour = %#x, want error %#x", msg.Color, col.Error)
+	}
+	if value := labelOp(l, "ada@"); value == nil {
+		t.Error("no value")
+	} else if value.Color == col.Error {
+		t.Error("the value text took the error colour")
+	}
+
+	// Disabled wins: an error on a disabled field does not repaint it red.
+	l, _, _ = textFieldPaint(t, `Window { Column { TextField { id: f label: "Email" error: true disabled: true width: 260 } } }`, nil)
+	if label := labelOp(l, "Email"); label == nil || label.Color == l.Theme.Colors.Error {
+		t.Error("a disabled field paints its label in the error colour")
+	}
+}

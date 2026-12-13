@@ -1566,6 +1566,10 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	container := col.SurfaceContainerHighest
 	border := col.Outline
 	bw := 1.0
+	// A field in its error state takes the error role for the outline and the
+	// label; the message is the design's supporting text. A disabled field
+	// keeps its disabled look, error or not.
+	errState := c.Error.Get() && !c.Disabled.Get()
 	if c.Disabled.Get() {
 		container = withAlpha(container, m3.DisabledContainerOpacity)
 		border = withAlpha(border, m3.DisabledContainerOpacity)
@@ -1634,6 +1638,12 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				if c.Focused {
 					bc, bwid = col.Primary, 2
 				}
+				if errState {
+					bc = col.Error
+					if c.Focused {
+						bwid = 2
+					}
+				}
 				if c.Disabled.Get() {
 					bc = withAlpha(bc, m3.DisabledContainerOpacity)
 				}
@@ -1645,6 +1655,12 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				if c.Focused {
 					ind, th = col.Primary, 2.0
 				}
+				if errState {
+					ind = col.Error
+					if c.Focused {
+						th = 2.0
+					}
+				}
 				l.Ops = append(l.Ops, Op{
 					Kind: Fill, Shape: RoundedRect,
 					Rect:  [4]float32{float32(r.X), float32(r.Bottom() - th), float32(r.W), float32(th)},
@@ -1655,6 +1671,9 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	} else {
 		if c.Focused && !c.Base().BorderSet() {
 			border, bw = col.Primary, 2
+		}
+		if errState && !c.Base().BorderSet() {
+			border = col.Error
 		}
 		if gapEnd > gapStart {
 			l.notchedOutline(r, fill, gradient, radii, border, bw, gapStart, gapEnd, clip)
@@ -1722,11 +1741,18 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			tree.Rect{X: lx, Y: valueTop, W: textW, H: valueH}, AlignStart, textClip)
 	}
 	if label != "" {
-		l.textIn(label, floatStyle, hint,
+		labelTint := hint
+		if errState {
+			labelTint = col.Error
+		}
+		l.textIn(label, floatStyle, labelTint,
 			tree.Rect{X: lx, Y: labelCenter - 10, W: textW, H: 20}, AlignStart, clip)
 	}
 
 	leadingColor, trailingColor := hint, hint
+	if errState {
+		leadingColor, trailingColor = col.Error, col.Error
+	}
 	leadingSize, trailingSize := 24.0, 24.0
 	if tf, _ := c.Node().(*tree.TextField); tf != nil {
 		if v := tf.LeadingIconColor.Get(); v != 0 {
@@ -1775,8 +1801,12 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			Color: col.Primary, Clip: clipArr(clip),
 		})
 	}
+	supportTint := hint
+	if errState {
+		supportTint = col.Error
+	}
 	if c.Supporting.Get() != "" {
-		l.textIn(c.Supporting.Get(), l.style("bodySmall"), hint,
+		l.textIn(c.Supporting.Get(), l.style("bodySmall"), supportTint,
 			tree.Rect{X: r.X + 16, Y: r.Bottom() + 4, W: r.W, H: 16}, AlignStart, clip)
 	}
 }
