@@ -1082,6 +1082,55 @@ func (c *Rating) SetRating(v int) {
 	c.Change.Emit(float64(v))
 }
 
+// TreeItem is one row of a TreeView: an expanding arrow when it holds items, a
+// leading icon or $leading body, a label, a trailing icon or $trailing body,
+// and its nested TreeItems below it while expanded.
+type TreeItem struct {
+	Component
+	// LeadingNode and TrailingNode are the $leading and $trailing bodies.
+	LeadingNode  Node
+	TrailingNode Node
+}
+
+// Tree geometry: every item's header is one band, and each level indents its
+// nested items by TreeIndent.
+const (
+	TreeItemHeader = 40.0
+	TreeIndent     = 24.0
+)
+
+// Kind implements Node.
+func (*TreeItem) Kind() string              { return "TreeItem" }
+func (c *TreeItem) namedProps() []NamedProp { return c.props("TreeItem") }
+
+// slotNodes exposes the item's leading and trailing bodies to the builder.
+func (c *TreeItem) slotNodes() (*Node, *Node) { return &c.LeadingNode, &c.TrailingNode }
+
+// IsSlot reports whether n is one of the item's slot bodies.
+func (c *TreeItem) IsSlot(n Node) bool {
+	if n == nil {
+		return false
+	}
+	return (c.LeadingNode != nil && n.Base() == c.LeadingNode.Base()) ||
+		(c.TrailingNode != nil && n.Base() == c.TrailingNode.Base())
+}
+
+// ItemChildren are the nested rows: every visible child that is not a slot.
+func (c *TreeItem) ItemChildren() []Node {
+	out := make([]Node, 0, len(c.Kids()))
+	for _, k := range c.Kids() {
+		n := k.Node()
+		if !k.Visible() || c.IsSlot(n) {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// HasChildren reports whether the item draws an expanding arrow.
+func (c *TreeItem) HasChildren() bool { return len(c.ItemChildren()) > 0 }
+
 // Snackbar is a short message at the bottom of the screen.
 type Snackbar struct {
 	Component

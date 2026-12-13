@@ -55,6 +55,7 @@ var Kinds = []Kind{
 	{"SideSheet", true},
 	{"List", true},
 	{"ListItem", false},
+	{"TreeItem", true},
 	{"Menu", true},
 	{"MenuItem", false},
 	{"Popover", true},
@@ -141,6 +142,7 @@ var props = map[string][]string{
 	"Divider":          {"variant"},
 	"List":             {},
 	"ListItem":         {"label", "supporting", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "labelColor", "supportingColor", "disabled", "selected"},
+	"TreeItem":         {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "labelColor", "disabled", "selected", "expanded"},
 	"Table":            {"variant", "striped", "showHeader", "stickyHeader", "rowHeight", "headerHeight", "sortColumn", "sortAscending", "selectable", "selectedRow", "selectionColor", "resizable"},
 	"TableColumn":      {"label", "icon", "filledIcon", "columnKey", "align", "sortable", "numeric"},
 	"TableRow":         {"selected", "disabled"},
@@ -313,6 +315,7 @@ var slots = map[string][]string{
 	"ListItem":  {"leading", "trailing"},
 	"TextField": {"leading", "trailing"},
 	"SearchBar": {"leading", "trailing"},
+	"TreeItem":  {"leading", "trailing"},
 }
 
 // Slots returns the child slots a kind declares, without the `$`.

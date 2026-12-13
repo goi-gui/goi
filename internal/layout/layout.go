@@ -179,7 +179,7 @@ func (e *Engine) growAutoHeight(b *tree.NodeBase, h float64) {
 		return
 	}
 	switch b.Node().Kind() {
-	case "Column", "Row", "Flex", "Wrap", "Grid", "Stack", "ClipRRect", "Draggable", "DropTarget":
+	case "Column", "Row", "Flex", "Wrap", "Grid", "TreeView", "Stack", "ClipRRect", "Draggable", "DropTarget":
 	default:
 		return
 	}
@@ -265,6 +265,8 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 			e.buttonChildren(b, kids, cw, ch, insetL, insetT)
 		case "ButtonGroup", "Row", "Toolbar", "Breadcrumb":
 			e.linear(b, kids, cw, ch, insetL, true, insetT)
+		case "TreeItem":
+			e.treeItemChildren(b, kids, w, h, insetL, insetT)
 		case "Accordion":
 			if a, ok := b.Node().(*tree.Accordion); ok && a.EffectiveProgress() <= 0.001 {
 				for _, k := range kids {
@@ -821,6 +823,76 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 			pos += me.Top + shown + me.Bottom + spacing*space + extra
 		}
 		k.SetBounds(r)
+	}
+}
+
+// treeItemNatural is a tree item's header plus the nested rows it shows. The
+// row's own width comes from the tree, which stretches it; a declared width
+// still wins.
+func (e *Engine) treeItemNatural(k *tree.NodeBase, ti *tree.TreeItem, availW float64) (float64, float64) {
+	h := tree.TreeItemHeader
+	if ti.Expanded.Get() {
+		for _, c := range ti.ItemChildren() {
+			_, ch := e.natural(c.Base(), maxf(availW-tree.TreeIndent, 0), 0)
+			me := c.Base().MarginEdges()
+			h += ch + me.Top + me.Bottom
+		}
+	}
+	w := 0.0
+	if v := k.Width(); v >= 0 {
+		w = v
+	}
+	if v := k.Height(); v >= 0 {
+		h = v
+	}
+	return w, h
+}
+
+// treeItemChildren places the leading and trailing slots in the header band and
+// the nested rows under it, indented one level. A closed item clears the whole
+// nested subtree so none of it paints.
+func (e *Engine) treeItemChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, insetL, insetT float64) {
+	ti, ok := b.Node().(*tree.TreeItem)
+	if !ok {
+		e.linear(b, kids, w, h, insetL, false, insetT)
+		return
+	}
+	header := tree.TreeItemHeader
+	padRight := b.PaddingEdges().Right + b.BorderEdges().Right
+	placeSlot := func(n tree.Node, x float64) {
+		if n == nil {
+			return
+		}
+		size := minf(40, header)
+		n.Base().SetBounds(tree.Rect{X: x, Y: insetT + (header-size)/2, W: size, H: size})
+		e.children(n.Base(), size, size)
+	}
+	if ti.Icon.Get() == "" {
+		placeSlot(ti.LeadingNode, insetL+40)
+	}
+	if ti.Trailing.Get() == "" {
+		placeSlot(ti.TrailingNode, w-padRight-40)
+	}
+	body := ti.ItemChildren()
+	if !ti.Expanded.Get() {
+		for _, c := range body {
+			zeroBounds(c.Base())
+		}
+		return
+	}
+	innerW := maxf(w-insetL-padRight-tree.TreeIndent, 0)
+	x := insetL + tree.TreeIndent
+	y := insetT + header
+	for _, c := range body {
+		cb := c.Base()
+		me := cb.MarginEdges()
+		_, ch := e.natural(cb, maxf(innerW-me.Left-me.Right, 0), 0)
+		if v := cb.Height(); v >= 0 {
+			ch = v
+		}
+		cb.SetBounds(tree.Rect{X: x + me.Left, Y: y + me.Top, W: maxf(innerW-me.Left-me.Right, 0), H: ch})
+		e.children(cb, maxf(innerW-me.Left-me.Right, 0), ch)
+		y += me.Top + ch + me.Bottom
 	}
 }
 
@@ -1493,6 +1565,9 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 	if k.Node().Kind() == "AspectRatio" {
 		return e.aspectNatural(k, availW, availH)
 	}
+	if ti, ok := k.Node().(*tree.TreeItem); ok {
+		return e.treeItemNatural(k, ti, availW)
+	}
 	if k.Node().Kind() == "Popover" {
 		return e.popoverNatural(k, availW, availH)
 	}
@@ -1769,6 +1844,8 @@ func containerOf(b *tree.NodeBase) *tree.Container {
 	case *tree.GestureDetector:
 		return &n.Container
 	case *tree.Hero:
+		return &n.Container
+	case *tree.TreeView:
 		return &n.Container
 	}
 	// A node that is not a container has no spacing or alignment of its own.
@@ -2191,7 +2268,7 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 // pill that hugs its actions, like a FAB menu.
 func isContainer(k *tree.NodeBase) bool {
 	switch k.Node().Kind() {
-	case "Window", "Column", "Row", "Flex", "TitleBar", "Stack", "Positioned", "Wrap", "Grid",
+	case "Window", "Column", "Row", "Flex", "TreeView", "TitleBar", "Stack", "Positioned", "Wrap", "Grid",
 		"AspectRatio", "GestureDetector", "Draggable", "DropTarget",
 		"Card", "Dialog", "BottomSheet", "SideSheet", "List", "Menu",
 		"NavigationDrawer", "NavigationBar", "NavigationRail", "Tabs",

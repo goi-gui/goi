@@ -136,6 +136,8 @@ type (
 	Wrap       = tree.Wrap
 	Grid       = tree.Grid
 	SplitView  = tree.SplitView
+	TreeView   = tree.TreeView
+	TreeItem   = tree.TreeItem
 	Rectangle  = tree.Rectangle
 	Image      = tree.Image
 	SVG        = tree.SVG

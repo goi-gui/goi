@@ -628,7 +628,7 @@ func (t *Tree) buildSlot(el *syntax.Element, parent *NodeBase, hooks *Hooks) (No
 			a.floats = true
 		}
 		return n, nil
-	case *TextField, *ListItem, *SearchBar, *Button:
+	case *TextField, *ListItem, *SearchBar, *Button, *TreeItem:
 		// A row and a field centre whatever they are given in the icon square,
 		// the way the icon it replaces is centred.
 		wrap.Members = append([]syntax.Member{
@@ -795,7 +795,7 @@ func newNode(name string) Node {
 			Fullscreen:      newProp(nil, "fullscreen", DirtyPaint, false),
 			BarIcons:        newProp(nil, "barIcons", DirtyPaint, "auto"),
 		}
-	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
+	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
 		c := Container{
 			NodeBase:   b(),
 			Spacing:    newProp(nil, "spacing", DirtyLayout, 0.0),
@@ -825,6 +825,9 @@ func newNode(name string) Node {
 				Columns:   newProp(nil, "columns", DirtyLayout, 2.0),
 				Variant:   newProp(nil, "variant", DirtyLayout, "normal"),
 			}
+		case "TreeView":
+			c.CrossAlign = newProp(nil, "crossAxisAlign", DirtyLayout, "stretch")
+			return &TreeView{Container: c}
 		case "SplitView":
 			return &SplitView{
 				Container:   c,
@@ -990,6 +993,8 @@ func newM3Component(name string) Node {
 		return &Banner{Component: newComponent()}
 	case "Accordion":
 		return &Accordion{Component: newComponent()}
+	case "TreeItem":
+		return &TreeItem{Component: newComponent()}
 	case "Rating":
 		return &Rating{
 			Component: newComponent(),

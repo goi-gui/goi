@@ -426,6 +426,8 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.paintPagination(c, r, clip)
 	case "Rating":
 		l.paintRating(c, r, clip)
+	case "TreeItem":
+		l.paintTreeItem(c, r, clip)
 	case "Tooltip":
 		l.queueTooltip(c, r, clip)
 	case "Card":

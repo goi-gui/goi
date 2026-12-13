@@ -412,7 +412,7 @@ func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField",
-		"SearchBar", "Select", "Pagination", "Rating", "ListItem", "MenuItem", "Tab", "Card", "NavigationItem",
+		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "Tab", "Card", "NavigationItem",
 		"DatePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
@@ -439,6 +439,13 @@ func (i *interactor) activatable(n tree.Node, x, y float64) bool {
 		}
 		r := absoluteRect(n)
 		return y >= r.Y && y < r.Y+acc.HeaderHeight()
+	}
+	if ti, ok := n.(*tree.TreeItem); ok {
+		if ti.Disabled.Get() {
+			return false
+		}
+		r := absoluteRect(n)
+		return y >= r.Y && y < r.Y+tree.TreeItemHeader
 	}
 	if c := comp(n); c != nil {
 		if c.Disabled.Get() {
@@ -1626,6 +1633,18 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		if bn, ok := n.(*tree.Banner); ok && bn.Action.Get() != "" &&
 			bn.ActionRect.Contains(x, y) {
 			bn.ActionClick.Emit(bn.Action.Get())
+		}
+	case "TreeItem":
+		if ti, ok := n.(*tree.TreeItem); ok && !c.Disabled.Get() {
+			r := absoluteRect(n)
+			if y >= r.Y && y < r.Y+tree.TreeItemHeader {
+				if ti.HasChildren() && x-r.X < 36 {
+					c.Expanded.Set(!c.Expanded.Get())
+					c.Toggle.Emit(c.Expanded.Get())
+				} else {
+					i.selectTreeItem(n, c)
+				}
+			}
 		}
 	case "Rating":
 		if rt, ok := n.(*tree.Rating); ok && !readOnly(c) {
@@ -3787,6 +3806,29 @@ func (i *interactor) selectKey(sel *tree.Select, k tree.Key, mods tree.Mods) boo
 	}
 	i.markDirty()
 	return true
+}
+
+// selectTreeItem makes one row the selected row of its tree, clearing the
+// previous one under the same TreeView.
+func (i *interactor) selectTreeItem(n tree.Node, c *tree.Component) {
+	root := n.Base()
+	for p := root.Parent(); p != nil; p = p.Base().Parent() {
+		if p.Kind() == "TreeView" {
+			root = p.Base()
+			break
+		}
+	}
+	var walk func(b *tree.NodeBase)
+	walk = func(b *tree.NodeBase) {
+		if ti, ok := b.Node().(*tree.TreeItem); ok && b != n.Base() && ti.Selected.Get() {
+			ti.Selected.Set(false)
+		}
+		for _, k := range b.Kids() {
+			walk(k)
+		}
+	}
+	walk(root)
+	c.Selected.Set(true)
 }
 
 // paginationKey moves a focused pagination one page at a time.
