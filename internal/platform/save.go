@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,6 +22,10 @@ var (
 // the bytes in path, and reports whether the user saved. The caller owns path.
 func SaveTempFile(name, mime, path string) bool {
 	ch := make(chan bool, 1)
+	// A newline separates the three parts, so a name with one would cut the
+	// request in the wrong places.
+	name = strings.ReplaceAll(name, "\n", " ")
+	mime = strings.ReplaceAll(mime, "\n", " ")
 	saveMu.Lock()
 	saveRequest = name + "\n" + mime + "\n" + path
 	savePending = true

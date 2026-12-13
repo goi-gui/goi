@@ -420,8 +420,11 @@ func patchAndroidManifest(path string, permissions []string, orientation, scheme
 	}
 	if scheme != "" {
 		// singleTask is what makes a link reuse the open app instead of
-		// stacking a second copy, so onNewIntent carries it.
-		patched = setManifestAttribute(patched, "android:launchMode", "singleTask")
+		// stacking a second copy, so onNewIntent carries it. A project that
+		// chose another launch mode keeps it.
+		if !strings.Contains(patched, "android:launchMode=") {
+			patched = setManifestAttribute(patched, "android:launchMode", "singleTask")
+		}
 		if !strings.Contains(patched, `android:scheme="`+scheme+`"`) {
 			filters := `            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
