@@ -357,6 +357,11 @@ func (v *Video) Info() Info { return v.info }
 // frame rate next to the decoder.
 func (v *Video) SetInfo(i Info) { v.info = i }
 
+// Stderr returns the decoder's error output. A process that produced no frames
+// and exited cleanly explains itself here — a build without an encoder, a codec
+// it cannot run — which is otherwise indistinguishable from an empty file.
+func (v *Video) Stderr() string { return strings.TrimSpace(v.stderr.String()) }
+
 // SetReadTimeout makes a read that produces nothing fail after d, so a live
 // pump can reopen a decoder stuck on a segment fetch. Zero keeps reads
 // unbounded, which is what a file wants.
@@ -478,6 +483,10 @@ func OpenPCM(src string, rate, channels int, offset time.Duration, track int) (*
 // SetReadTimeout makes a read that produces nothing fail after d, so a live
 // pump can reopen a sound decoder stuck on a segment fetch.
 func (p *PCM) SetReadTimeout(d time.Duration) { p.readTimeout = d }
+
+// Stderr returns the sound decoder's error output, for a run that produced no
+// samples.
+func (p *PCM) Stderr() string { return strings.TrimSpace(p.stderr.String()) }
 
 // Read fills b with samples. It blocks until the buffer is full, so a caller
 // always hands the audio device whole chunks; the end of the file comes back as

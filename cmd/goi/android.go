@@ -555,6 +555,7 @@ dependencies {
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:allowBackup="false"
+        android:extractNativeLibs="true"
         android:label="%s"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity
@@ -623,6 +624,9 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Before SDL starts the library: media looks for ffmpeg by the path this
+        // call sets, so it has to be there before the app loads.
+        goiNativeDir(getApplicationInfo().nativeLibraryDir);
         super.onCreate(savedInstanceState);
         final ViewGroup content = findViewById(android.R.id.content);
         final View root = content.getChildAt(0);
@@ -764,6 +768,11 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // goiIncoming carries the link or the shared text the activity was opened
     // with, or received while it was open. Either may be null.
     private static native void goiIncoming(String url, String text);
+
+    // goiNativeDir is the directory the system extracted the APK's native
+    // libraries into: the one place Android lets the app execute a binary, and
+    // where media finds the ffmpeg goi built for the phone.
+    private static native void goiNativeDir(String dir);
 
     // goiSaveRequest is the save ui.SaveBytes queued, as "name\nmime\npath",
     // or null when there is nothing to save.

@@ -414,6 +414,12 @@ func patchAndroidManifest(path string, permissions []string, orientation, scheme
 	if orientation != "" {
 		patched = setManifestAttribute(patched, "android:screenOrientation", orientation)
 	}
+	// The player runs ffmpeg from the extracted lib directory, so the libraries
+	// have to be extracted even in a package that could keep them compressed.
+	if !strings.Contains(patched, "android:extractNativeLibs=") {
+		patched = strings.Replace(patched, "<application",
+			"<application\n        android:extractNativeLibs=\"true\"", 1)
+	}
 	if !strings.Contains(patched, "android:icon=") {
 		patched = strings.Replace(patched, "<application",
 			"<application\n        android:icon=\"@mipmap/ic_launcher\"\n        android:roundIcon=\"@mipmap/ic_launcher\"", 1)

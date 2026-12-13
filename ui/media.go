@@ -631,6 +631,15 @@ func (p *mediaPlayer) decodeVideo() (stopped bool, frames int) {
 			case p.live:
 				// A live feed that drops has not ended; pumpVideo reopens it.
 			case err == io.EOF || err == io.ErrUnexpectedEOF:
+				// A decoder that produced nothing did not play a zero-length
+				// file: its own output says why, and a player that says "ended"
+				// instead hides a broken build.
+				if frames == 0 && p.info.HasVideo {
+					if msg := dec.Stderr(); msg != "" {
+						p.fail(fmt.Errorf("media: %s", lastLine(msg)))
+						return false, 0
+					}
+				}
 				p.mu.Lock()
 				p.ended = true
 				p.mu.Unlock()
@@ -769,6 +778,13 @@ func volumeScale(pcm []byte, volume float64, muted bool) []byte {
 		pcm[i+1] = byte(v >> 8)
 	}
 	return pcm
+}
+
+// lastLine is the final line of a decoder's error output, which is the one that
+// names the reason.
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 func (p *mediaPlayer) fail(err error) {
@@ -1062,7 +1078,10 @@ func (a *App) syncMedia() bool {
 				changed = true
 			}
 		}
-		if m.Autoplay.Get() && !m.Playing && !m.Paused && src != "" &&
+		// Autoplay starts a node once. Without the Ended check a finished file
+		// restarts on every frame — and each restart opens a sound device, which
+		// a phone turns into a crash instead of a silent loop.
+		if m.Autoplay.Get() && !m.Playing && !m.Paused && !m.Ended && src != "" &&
 			m.LoadErr == nil && !m.Loading && !a.lazyDeferred(n) {
 			a.playMedia(n)
 			changed = true
