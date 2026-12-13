@@ -795,7 +795,20 @@ func (c *Card) namedProps() []NamedProp { return c.props("Card") }
 // Accordion is a header with a body that opens and closes under it. The header
 // is painted by the component; the children are the body, laid out below it
 // while expanded.
-type Accordion struct{ Component }
+type Accordion struct {
+	Component
+	// Progress is the open share of the body the layout reserves, 0..1. It is
+	// stepped by AdvanceAccordions while `expanded` changes; a still design
+	// that was never stepped reads its target directly.
+	Progress float64
+	// animating marks a step in progress, and animTarget is where it is going;
+	// a press in the middle retargets from the share already open.
+	animating   bool
+	animTarget  float64
+	animFrom    float64
+	animElapsed time.Duration
+	posed       bool
+}
 
 // Accordion header heights: one line, or two with a supporting line.
 const (

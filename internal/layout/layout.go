@@ -266,9 +266,9 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 		case "ButtonGroup", "Row", "Toolbar", "Breadcrumb":
 			e.linear(b, kids, cw, ch, insetL, true, insetT)
 		case "Accordion":
-			if a, ok := b.Node().(*tree.Accordion); ok && !a.Expanded.Get() {
+			if a, ok := b.Node().(*tree.Accordion); ok && a.EffectiveProgress() <= 0.001 {
 				for _, k := range kids {
-					k.SetBounds(tree.Rect{})
+					zeroBounds(k)
 				}
 				return
 			}
@@ -821,6 +821,16 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 			pos += me.Top + shown + me.Bottom + spacing*space + extra
 		}
 		k.SetBounds(r)
+	}
+}
+
+// zeroBounds clears a subtree's boxes, so a closed accordion paints none of its
+// body: paint still walks the children of a zero-size node, so the descendant
+// boxes have to be cleared too.
+func zeroBounds(b *tree.NodeBase) {
+	b.SetBounds(tree.Rect{})
+	for _, k := range b.Kids() {
+		zeroBounds(k)
 	}
 }
 
@@ -1497,10 +1507,11 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 		}
 		// Components with children and no declared height hug their content.
 		if h == 0 && len(k.Kids()) > 0 {
-			if acc, ok := k.Node().(*tree.Accordion); ok && !acc.Expanded.Get() {
-				// A closed accordion shows its header and nothing of the body,
-				// so its body does not reserve any height.
-				h = mt.Top + mt.Bottom
+			if acc, ok := k.Node().(*tree.Accordion); ok {
+				// The header is always there; the body reserves its share of the
+				// animation, so the rows below move with the motion.
+				body := e.contentHeight(k, availW, m3.Metrics{})
+				h = mt.Top + mt.Bottom + body*acc.EffectiveProgress()
 			} else {
 				h = e.contentHeight(k, availW, mt)
 			}

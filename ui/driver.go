@@ -496,6 +496,11 @@ func (a *App) frame() {
 	if a.win.tree.AdvanceSpace(dt) {
 		a.needsFrame = true
 	}
+	// An accordion opens and closes its body over a moment, so the rows below
+	// move with it instead of jumping.
+	if a.win.tree.AdvanceAccordions(dt) {
+		a.needsFrame = true
+	}
 	// A role may just have given an SVG its colour, and Go may have changed it
 	// between frames. This runs before layout, so a changed src can still size.
 	a.syncSVGs()

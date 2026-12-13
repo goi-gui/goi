@@ -35,6 +35,9 @@ type Tree struct {
 	// enterExitNodes lists the nodes with an in or out effect, which the frame
 	// pass watches for visibility changes and steps while one runs.
 	enterExitNodes []*NodeBase
+	// accordions lists the accordions whose open share the frame steps while
+	// expanded changes; a removed one is pruned on the next step.
+	accordions []*Accordion
 	// removeOnExit collects nodes whose out finished on the frame it ended, so
 	// the effect walk is not mutated while it runs.
 	removeOnExit []*NodeBase
@@ -450,6 +453,9 @@ func (t *Tree) build(el *syntax.Element, parent *NodeBase, hooks *Hooks) (Node, 
 	b.hooks = hooks
 	if parent != nil {
 		parent.kids = append(parent.kids, b)
+	}
+	if acc, ok := n.(*Accordion); ok {
+		t.accordions = append(t.accordions, acc)
 	}
 	// A select draws its list outside its own box, so the branch that holds it
 	// paints above the siblings written after it, the way a popover panel does.
