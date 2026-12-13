@@ -65,8 +65,20 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 	env = envWith(env, "GOARCH", "arm64")
 	env = envWith(env, "CC", cc)
 	cmd.Env = env
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	return cmd.Run()
+	var buildErr bytes.Buffer
+	cmd.Stdout = stdout
+	cmd.Stderr = io.MultiWriter(stderr, &buildErr)
+	if err := cmd.Run(); err != nil {
+		// The entry goi writes calls the framework through its JNI exports, so
+		// a CLI older than the goi module it builds produces code that does not
+		// compile. Say which of the two is stale instead of leaving the
+		// generated file's error alone.
+		if strings.Contains(buildErr.String(), "goi_android_gen.go") {
+			return fmt.Errorf("%w\nthe goi CLI is older than the goi module it builds; update it with `goi setup`", err)
+		}
+		return err
+	}
+	return nil
 }
 
 // installAndroidDeps puts SDL3 where Gradle and SDLActivity want it: the AAR
