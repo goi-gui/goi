@@ -44,6 +44,7 @@ var Kinds = []Kind{
 	{"Rating", false},
 	// Text input.
 	{"TextField", false},
+	{"NumberField", false},
 	{"SearchBar", false},
 	{"TextArea", false},
 	{"Select", false},
@@ -134,6 +135,7 @@ var props = map[string][]string{
 	"Slider":           {"variant", "orientation", "disabled", "readOnly", "value", "end", "center", "min", "max", "step", "showTooltip", "leadingIcon", "trailingIcon", "filledLeadingIcon", "filledTrailingIcon"},
 	"Rating":           {"value", "stars", "readOnly", "disabled"},
 	"TextField":        {"label", "text", "placeholder", "supporting", "error", "leadingIcon", "leadingIconColor", "leadingIconSize", "leadingIconWidth", "leadingIconHeight", "trailingIcon", "trailingIconColor", "trailingIconSize", "trailingIconWidth", "trailingIconHeight", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "keyboardType", "autoFocus"},
+	"NumberField":      {"label", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "value", "min", "max", "step", "autoFocus"},
 	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Tooltip":          {"text"},
 	"Card":             {"label", "supporting", "variant", "disabled"},
@@ -299,12 +301,13 @@ var defaults = map[string]any{
 // means different things elsewhere: a Slider's `center` is a number, a Map's is
 // a position string, and neither can take the other's default.
 var kindDefaults = map[string]map[string]any{
-	"Button":     {"fontSize": 0.0, "gap": 8.0},
-	"WebView":    {"zoom": 1.0},
-	"Slider":     {"center": math.NaN()},
-	"Tabs":       {"variant": "secondary"},
-	"Popover":    {"align": "start"},
-	"Breadcrumb": {"spacing": 32.0},
+	"Button":      {"fontSize": 0.0, "gap": 8.0},
+	"WebView":     {"zoom": 1.0},
+	"Slider":      {"center": math.NaN()},
+	"Tabs":        {"variant": "secondary"},
+	"Popover":     {"align": "start"},
+	"NumberField": {"step": 1.0},
+	"Breadcrumb":  {"spacing": 32.0},
 	// A skeleton's variant picks the way it says "loading"; shimmer is the
 	// band that sweeps, pulse breathes the block.
 	"Skeleton": {"variant": "shimmer"},

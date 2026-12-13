@@ -422,7 +422,7 @@ func readOnly(c *tree.Component) bool { return c != nil && c.ReadOnly.Get() }
 func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
-		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField",
+		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField", "NumberField",
 		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "MenuButton", "Tab", "Card", "NavigationItem",
 		"DatePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
@@ -1246,6 +1246,20 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 			// not moved since it hid.
 			i.showMediaControls(m)
 			if i.pressMediaBar(m, x, y) || i.pressFullscreenMedia(m) {
+				return
+			}
+		}
+	}
+	if button == 0 {
+		if nf := numberFieldAt(hit); nf != nil {
+			r := paint.TextFieldBox(absoluteRect(nf), nf.Supporting.Get() != "")
+			up, down := nf.Steppers(r)
+			switch {
+			case up.Contains(x, y):
+				i.nudgeNumber(nf, 1)
+				return
+			case down.Contains(x, y):
+				i.nudgeNumber(nf, -1)
 				return
 			}
 		}
@@ -3445,6 +3459,20 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 	if f == nil {
 		return
 	}
+	if nf, ok := f.Base().Node().(*tree.NumberField); ok {
+		switch k {
+		case tree.KeyUp:
+			i.nudgeNumber(nf, 1)
+			return
+		case tree.KeyDown:
+			i.nudgeNumber(nf, -1)
+			return
+		case tree.KeyEnter:
+			i.commitNumber(nf)
+			f.Submit.Emit(f.Text.Get())
+			return
+		}
+	}
 	ctrl, shift := mods.Control(), mods.Shift
 	// Alt is the other common word-delete modifier on Linux (Emacs style).
 	word := ctrl || mods.Alt
@@ -3633,7 +3661,11 @@ func isTextField(c *tree.Component) bool {
 	if cp, ok := n.(*tree.ColorPicker); ok {
 		return cp.HexActive
 	}
-	return n.Kind() == "TextField" || n.Kind() == "SearchBar" || n.Kind() == "TextArea"
+	switch n.Kind() {
+	case "TextField", "NumberField", "SearchBar", "TextArea":
+		return true
+	}
+	return false
 }
 
 // imeSync tells the platform input method whether a field is focused and where
@@ -4294,6 +4326,9 @@ func (i *interactor) setFocus(c *tree.Component) {
 		i.closeSelMenu()
 	}
 	if i.focus != nil {
+		if nf, ok := i.focus.Base().Node().(*tree.NumberField); ok {
+			i.commitNumber(nf)
+		}
 		// Leaving a field ends its composition: the input method will not
 		// commit text for a field the user has left.
 		i.focus.ClearPreedit()
@@ -4422,6 +4457,9 @@ func (i *interactor) setKbd(n tree.Node) {
 		return
 	}
 	if old := i.kbd; old != nil {
+		if nf, ok := old.(*tree.NumberField); ok {
+			i.commitNumber(nf)
+		}
 		old.Base().SetStateFocused(false)
 		if c := comp(old); c != nil {
 			c.Focused = false
@@ -4574,13 +4612,37 @@ func absoluteBounds(n tree.Node) (x, y, w, h float64) {
 	return x, y, w, h
 }
 
+// numberFieldAt returns the number field at or above a hit node.
+func numberFieldAt(n tree.Node) *tree.NumberField {
+	c := fieldAt(n)
+	if c == nil {
+		return nil
+	}
+	nf, _ := c.Base().Node().(*tree.NumberField)
+	return nf
+}
+
+// nudgeNumber steps a number field from its steppers or its arrow keys.
+func (i *interactor) nudgeNumber(nf *tree.NumberField, dir int) {
+	if nf.Nudge(dir) {
+		i.markDirty()
+	}
+}
+
+// commitNumber parses the field's text and writes the normalized value back.
+func (i *interactor) commitNumber(nf *tree.NumberField) {
+	if nf.Commit() {
+		i.markDirty()
+	}
+}
+
 // fieldAt finds the text field at or above a hit node. A control placed in a
 // field's leading or trailing slot takes the press itself: focusing the field
 // would swallow the control's click.
 func fieldAt(n tree.Node) *tree.Component {
 	for n != nil {
 		switch n.Kind() {
-		case "TextField", "SearchBar", "TextArea":
+		case "TextField", "NumberField", "SearchBar", "TextArea":
 			return comp(n)
 		}
 		if n.Base().Click.Len() > 0 {
@@ -4693,8 +4755,7 @@ func textField(c *tree.Component) *tree.TextField {
 	if c == nil {
 		return nil
 	}
-	tf, _ := c.Base().Node().(*tree.TextField)
-	return tf
+	return tree.AsTextField(c.Base().Node())
 }
 
 // applyEdit writes an edit back and reports it through onEdit. A colour picker's
@@ -4888,7 +4949,7 @@ func fieldTextStart(n tree.Node) float64 {
 // 52dp search inset.
 func fieldTextBox(n tree.Node) tree.Rect {
 	box := absoluteRect(n)
-	if c := comp(n); c != nil && n.Kind() == "TextField" {
+	if c := comp(n); c != nil && (n.Kind() == "TextField" || n.Kind() == "NumberField") {
 		box = paint.TextFieldBox(box, c.Supporting.Get() != "")
 	}
 	if n.Kind() == "ColorPicker" {
@@ -4908,6 +4969,9 @@ func fieldTextBox(n tree.Node) tree.Rect {
 		if trail {
 			w -= 40
 		}
+	}
+	if n.Kind() == "NumberField" {
+		w -= tree.NumberStepperWidth
 	}
 	return tree.Rect{X: x, Y: box.Y, W: w, H: box.H}
 }

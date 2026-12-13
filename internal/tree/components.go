@@ -2,6 +2,7 @@ package tree
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -676,6 +677,10 @@ func (c *TextField) namedProps() []NamedProp {
 // slotNodes exposes the field's icon-square bodies to the builder.
 func (c *TextField) slotNodes() (*Node, *Node) { return &c.LeadingNode, &c.TrailingNode }
 
+// FieldNode exposes the field to the shared text-editing paths, including a
+// NumberField that embeds it.
+func (c *TextField) FieldNode() *TextField { return c }
+
 // SetObscureText hides or shows the value: a hidden field paints one dot per
 // character and keeps the caret on the character it covers.
 func (c *TextField) SetObscureText(v bool) { c.Obscure.Set(v) }
@@ -698,8 +703,8 @@ func (c *Component) ResetAutoFocus() { c.autoFocusDone = false }
 
 // Obscured reports whether the element is a text field hiding its value.
 func (c *Component) Obscured() bool {
-	tf, ok := c.Node().(*TextField)
-	return ok && tf.Obscure.Get()
+	tf := AsTextField(c.Node())
+	return tf != nil && tf.Obscure.Get()
 }
 
 // LabelFloats reports whether a text field or area's label belongs above the
@@ -711,8 +716,8 @@ func (c *Component) LabelFloats() bool {
 // FieldGutters reports whether a text field spends its 40dp icon column on a
 // side: an explicit icon and a $leading/$trailing slot both take it.
 func (c *Component) FieldGutters() (leading, trailing bool) {
-	tf, ok := c.Node().(*TextField)
-	if !ok {
+	tf := AsTextField(c.Node())
+	if tf == nil {
 		return false, false
 	}
 	return c.Icon.Get() != "" || tf.LeadingNode != nil, c.Trailing.Get() != "" || tf.TrailingNode != nil
@@ -759,6 +764,162 @@ func FieldValueIndex(s string, i int, obscure bool) int {
 		pos += size
 	}
 	return pos
+}
+
+// NumberField is a text field for a number, with a stepper on its trailing
+// edge. It embeds a TextField, so focus, caret, selection, IME input and paint
+// are the field's own; the number is the model and the text is its format.
+type NumberField struct {
+	TextField
+}
+
+// NumberStepperWidth is the trailing column the up and down buttons take.
+const NumberStepperWidth = 48.0
+
+// Kind implements Node.
+func (*NumberField) Kind() string { return "NumberField" }
+
+func (c *NumberField) namedProps() []NamedProp {
+	return append(c.propsExcept("NumberField", "value"),
+		NumberProp(&c.NodeBase, "value", DirtyLayout, &c.Value))
+}
+
+// AsTextField returns the text field behind n: n itself, or the field a
+// NumberField embeds. It keeps one implementation for editing and paint.
+func AsTextField(n Node) *TextField {
+	if f, ok := n.(interface{ FieldNode() *TextField }); ok {
+		return f.FieldNode()
+	}
+	return nil
+}
+
+// Steppers returns the up and down button boxes inside a painted field box:
+// a 48dp column against the trailing edge, split in half.
+func (c *NumberField) Steppers(r Rect) (up, down Rect) {
+	x := r.Right() - NumberStepperWidth
+	mid := r.Y + r.H/2
+	return Rect{X: x, Y: r.Y, W: NumberStepperWidth, H: mid - r.Y},
+		Rect{X: x, Y: mid, W: NumberStepperWidth, H: r.Bottom() - mid}
+}
+
+// Range returns the bounds the design wrote; an unwritten side is unbounded.
+func (c *NumberField) Range() (lo, hi float64) {
+	lo, hi = math.Inf(-1), math.Inf(1)
+	if c.Min.Written() {
+		lo = c.Min.Get()
+	}
+	if c.Max.Written() {
+		hi = c.Max.Get()
+	}
+	return lo, hi
+}
+
+// Clamp keeps v inside the written range.
+func (c *NumberField) Clamp(v float64) float64 {
+	lo, hi := c.Range()
+	if v < lo {
+		v = lo
+	}
+	if v > hi {
+		v = hi
+	}
+	return v
+}
+
+// Current is the value the field shows, clamped into the range.
+func (c *NumberField) Current() float64 {
+	v := c.Value.Get()
+	if math.IsNaN(v) {
+		return 0
+	}
+	return c.Clamp(v)
+}
+
+// FormatValue writes a number the way the field shows it: no exponent, no
+// trailing zeros, and no "-0" from a step that rounded through zero.
+func FormatValue(v float64) string {
+	s := strconv.FormatFloat(v, 'f', -1, 64)
+	if strings.Contains(s, ".") {
+		s = strconv.FormatFloat(v, 'f', 6, 64)
+		s = strings.TrimRight(s, "0")
+		s = strings.TrimSuffix(s, ".")
+	}
+	if s == "-0" {
+		return "0"
+	}
+	return s
+}
+
+// SetNumber stores a clamped value, writes its text and fires Change when the
+// number moved. It reports whether the number changed.
+func (c *NumberField) SetNumber(v float64) bool {
+	v = c.Clamp(v)
+	changed := v != c.Value.Get()
+	c.Value.Set(v)
+	c.Text.Set(FormatValue(v))
+	if changed {
+		c.Change.Emit(v)
+	}
+	return changed
+}
+
+// Nudge steps the value by one step in dir, from the typed text when it parses
+// and from the stored value otherwise.
+func (c *NumberField) Nudge(dir int) bool {
+	if c.Disabled.Get() || c.ReadOnly.Get() {
+		return false
+	}
+	step := c.Step.Get()
+	if step <= 0 || math.IsNaN(step) {
+		step = 1
+	}
+	base, ok := c.typed()
+	if !ok {
+		base = c.Current()
+	}
+	return c.SetNumber(base + float64(dir)*step)
+}
+
+// Commit parses the typed text, clamps it, and writes the canonical text back.
+// A value that does not parse leaves the stored number alone.
+func (c *NumberField) Commit() bool {
+	if c.Disabled.Get() || c.ReadOnly.Get() {
+		return false
+	}
+	v, ok := c.typed()
+	if !ok {
+		v = c.Current()
+	}
+	c.SetNumber(v)
+	return true
+}
+
+// typed parses the field text as a number.
+func (c *NumberField) typed() (float64, bool) {
+	// A decimal comma is what the number pad offers in much of Europe; the
+	// canonical text still writes a dot.
+	s := strings.ReplaceAll(strings.TrimSpace(c.Text.Get()), ",", ".")
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
+}
+
+// SyncText writes the model into the field text when the value changed in Go
+// or in the design, unless the reader is typing in it.
+func (c *NumberField) SyncText() {
+	if c.Focused {
+		return
+	}
+	v := c.Current()
+	if c.Value.Get() != v {
+		c.Value.Set(v)
+	}
+	want := FormatValue(v)
+	if c.Text.Get() != want {
+		c.Text.Set(want)
+	}
 }
 
 // SearchBar is a rounded search input. LeadingNode and TrailingNode hold the

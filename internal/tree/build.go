@@ -1059,6 +1059,18 @@ func newM3Component(name string) Node {
 		}
 		ti.Max.Set(1)
 		return ti
+	case "NumberField":
+		nf := &NumberField{TextField: TextField{
+			Component: newComponent(),
+			Obscure:   newProp(nil, "obscureText", DirtyPaint, false),
+		}}
+		nf.Step = newProp(nil, "step", DirtyLayout, 1.0)
+		// A number takes digits, a sign and a decimal point; the parse on
+		// commit decides whether the text is a number yet. The keyboard is the
+		// platform's number pad, so a phone does not show letters.
+		nf.Type = newProp(nil, "type", DirtyLayout, "-+,.0123456789")
+		nf.Keyboard = newProp(nil, "keyboardType", DirtyPaint, "number")
+		return nf
 	case "SearchBar":
 		return &SearchBar{Component: newComponent()}
 	case "Tooltip":

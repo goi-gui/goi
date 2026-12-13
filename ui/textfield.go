@@ -26,7 +26,7 @@ func (i *interactor) tickFieldLabels(dt float64) bool {
 	}
 	moving := false
 	i.tree.Walk(func(n tree.Node) {
-		if n.Kind() != "TextField" && n.Kind() != "TextArea" {
+		if k := n.Kind(); k != "TextField" && k != "NumberField" && k != "TextArea" {
 			return
 		}
 		c := comp(n)

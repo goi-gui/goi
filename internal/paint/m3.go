@@ -413,6 +413,9 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	case "TextField":
 		l.paintTextField(c, r, clip)
 		l.paintSelectionMenu(c, r, clip)
+	case "NumberField":
+		l.paintTextField(c, r, clip)
+		l.paintSelectionMenu(c, r, clip)
 	case "SearchBar":
 		l.paintSearchBar(c, r, clip)
 		l.paintSelectionMenu(c, r, clip)
@@ -1603,6 +1606,9 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if trail {
 		textW -= 40
 	}
+	if _, ok := c.Node().(*tree.NumberField); ok {
+		textW -= tree.NumberStepperWidth
+	}
 	labelStyle := l.style("bodyLarge")
 	smallStyle := l.style("bodySmall")
 	label := c.Label.Get()
@@ -1765,12 +1771,16 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			tree.Rect{X: lx, Y: labelCenter - 10, W: textW, H: 20}, AlignStart, clip)
 	}
 
+	if nf, ok := c.Node().(*tree.NumberField); ok {
+		l.paintNumberSteppers(c, nf, r, clip)
+	}
+
 	leadingColor, trailingColor := hint, hint
 	if errState {
 		leadingColor, trailingColor = col.Error, col.Error
 	}
 	leadingSize, trailingSize := 24.0, 24.0
-	if tf, _ := c.Node().(*tree.TextField); tf != nil {
+	if tf := tree.AsTextField(c.Node()); tf != nil {
 		if v := tf.LeadingIconColor.Get(); v != 0 {
 			leadingColor = disabledAlpha(c, v)
 		}

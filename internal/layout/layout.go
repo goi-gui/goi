@@ -203,6 +203,9 @@ func (e *Engine) growAutoHeight(b *tree.NodeBase, h float64) {
 }
 
 func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
+	if nf, ok := b.Node().(*tree.NumberField); ok {
+		nf.SyncText()
+	}
 	kids := visibleChildren(b)
 	// A table places its own header and rows; the generic flow would treat a
 	// column as a child box.

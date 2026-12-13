@@ -162,6 +162,7 @@ type (
 	Slider           = tree.Slider
 	Mermaid          = tree.Mermaid
 	TextField        = tree.TextField
+	NumberField      = tree.NumberField
 	SearchBar        = tree.SearchBar
 	Tooltip          = tree.Tooltip
 	Card             = tree.Card
