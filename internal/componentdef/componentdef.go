@@ -141,7 +141,7 @@ var props = map[string][]string{
 	"Menu":             {},
 	"MenuItem":         {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "disabled", "selected"},
 	"Popover":          {"align", "show"},
-	"Snackbar":         {"label"},
+	"Snackbar":         {"label", "action"},
 	"TopAppBar":        {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon"},
 	"NavigationBar":    {"variant", "animation"},
 	"NavigationRail":   {"animation"},

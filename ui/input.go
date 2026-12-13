@@ -412,6 +412,10 @@ func interactive(n tree.Node) bool {
 // or a link under the pointer. A `ripple: true` box is not included: the
 // feedback must not claim the pointing-hand cursor by itself.
 func (i *interactor) activatable(n tree.Node, x, y float64) bool {
+	if sn, ok := n.(*tree.Snackbar); ok {
+		// Only the action is pressable; the message around it is not a button.
+		return sn.Action.Get() != "" && sn.ActionRect.Contains(x, y)
+	}
 	if c := comp(n); c != nil {
 		if c.Disabled.Get() {
 			return false
@@ -1513,6 +1517,10 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 	case "ColorPicker":
 		if !readOnly(c) {
 			i.pickColorAction(n, x, y)
+		}
+	case "Snackbar":
+		if sn, ok := n.(*tree.Snackbar); ok {
+			sn.ActionClick.Emit(sn.Action.Get())
 		}
 	}
 	c.Click.Emit(tree.ClickEvent{X: x, Y: y})

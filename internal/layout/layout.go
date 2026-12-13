@@ -1761,6 +1761,7 @@ func (e *Engine) componentOf(b *tree.NodeBase) (*m3.ComponentView, bool) {
 	*cv = m3.ComponentView{
 		Label:       c.Label.Get(),
 		Supporting:  c.Supporting.Get(),
+		Action:      c.Action.Get(),
 		Text:        c.Text.Get(),
 		Placeholder: c.Placeholder.Get(),
 		Icon:        c.Icon.Get(),

@@ -268,6 +268,8 @@ var eventDefs = []EventDef{
 	// The pickers' actions; the value is the time or colour the picker holds.
 	{Name: "onCancel", Payload: []syntax.Field{stringParam("value")}},
 	{Name: "onOK", Payload: []syntax.Field{stringParam("value")}},
+	// A snackbar's action label, with the label itself as the payload.
+	{Name: "onAction", Payload: []syntax.Field{stringParam("value")}},
 	// Gestures and pointer positions carry no payload a design can use.
 	{Name: "onDoubleTap"},
 	{Name: "onLongPress"},
@@ -799,6 +801,9 @@ var elements = func() []Element {
 		}
 		if out[i].Name == "TimePicker" || out[i].Name == "ColorPicker" {
 			out[i].Events = append(out[i].Events, "onCancel", "onOK")
+		}
+		if out[i].Name == "Snackbar" {
+			out[i].Events = append(out[i].Events, "onAction")
 		}
 		if _, ok := componentdef.Lookup(out[i].Name); ok {
 			for _, ev := range eventDefs {

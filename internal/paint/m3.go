@@ -2149,8 +2149,23 @@ func (l *List) paintSnackbar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	col := l.Theme.Colors
 	l.shadow(r, m3.ShapeExtraSmall, m3.Elevation3)
 	l.fillRect(r, col.InverseSurface, m3.ShapeExtraSmall, 0, 0, clip)
+	labelW := r.W - 32
+	action := c.Action.Get()
+	if sn, ok := c.Node().(*tree.Snackbar); ok {
+		sn.ActionRect = tree.Rect{}
+	}
+	if action != "" {
+		style := l.style("labelLarge")
+		actionW := textWidth(l, action, style) + 24
+		labelW -= actionW + 8
+		rect := tree.Rect{X: r.Right() - 16 - actionW, Y: r.Y, W: actionW, H: r.H}
+		if sn, ok := c.Node().(*tree.Snackbar); ok {
+			sn.ActionRect = rect
+		}
+		l.textIn(action, style, col.InversePrimary, rect, AlignCenter, clip)
+	}
 	l.textIn(c.Label.Get(), l.style("bodyMedium"), col.InverseOnSurface,
-		tree.Rect{X: r.X + 16, Y: r.Y, W: r.W - 32, H: r.H}, AlignStart, clip)
+		tree.Rect{X: r.X + 16, Y: r.Y, W: labelW, H: r.H}, AlignStart, clip)
 }
 
 // ---------------------------------------------------------------- navigation

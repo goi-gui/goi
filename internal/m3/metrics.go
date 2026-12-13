@@ -256,7 +256,11 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 	case "MenuItem":
 		return Metrics{W: labelWidth(m, kind, label) + 60, H: 48}
 	case "Snackbar":
-		return Metrics{W: labelWidth(m, kind, label) + 48, H: 48}
+		w := labelWidth(m, kind, label) + 48
+		if c.Action != "" {
+			w += labelWidth(m, kind, c.Action) + 24
+		}
+		return Metrics{W: w, H: 48}
 	case "TopAppBar":
 		return Metrics{W: 0, H: 64, FillW: true}
 	case "NavigationBar":
@@ -345,6 +349,7 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 // an import cycle with tree.
 type ComponentView struct {
 	Label, Supporting, Text, Placeholder  string
+	Action                                string
 	Icon, Trailing, Variant               string
 	Thickness                             float64
 	Disabled, Checked, Selected, Expanded bool

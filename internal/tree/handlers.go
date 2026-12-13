@@ -442,6 +442,12 @@ func (t *Tree) bindEvent(b *NodeBase, name string, p *syntax.Property) error {
 		case "onEnd":
 			m.End.On(func(d time.Duration) { fire([]any{secs(d)}) })
 		}
+	case "onAction":
+		if p, ok := b.node.(*Snackbar); ok {
+			p.ActionClick.On(func(v string) { fire([]any{v}) })
+			return nil
+		}
+		return fmt.Errorf("%s does not have %s", b.node.Kind(), name)
 	case "onCancel", "onOK":
 		switch p := b.node.(type) {
 		case *TimePicker:

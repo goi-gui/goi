@@ -26,8 +26,11 @@ type Component struct {
 	MainAlign  Prop[string]
 
 	// Content.
-	Label       Prop[string]
-	Supporting  Prop[string]
+	Label      Prop[string]
+	Supporting Prop[string]
+	// Action is the label of a component's inline action, such as a snackbar's
+	// Undo; empty means the component shows none.
+	Action      Prop[string]
 	Text        Prop[string]
 	Placeholder Prop[string]
 	Icon        Prop[string]
@@ -168,6 +171,7 @@ func newComponent() Component {
 		CaretBlink:         true,
 		Label:              newProp(nil, "label", DirtyLayout, ""),
 		Supporting:         newProp(nil, "supporting", DirtyLayout, ""),
+		Action:             newProp(nil, "action", DirtyLayout, ""),
 		Text:               newProp(nil, "text", DirtyLayout, ""),
 		Placeholder:        newProp(nil, "placeholder", DirtyLayout, ""),
 		Icon:               newProp(nil, "icon", DirtyLayout, ""),
@@ -248,6 +252,8 @@ func (c *Component) one(kind, name string) NamedProp {
 		return LayoutStringProp(b, "label", &c.Label)
 	case "supporting":
 		return LayoutStringProp(b, "supporting", &c.Supporting)
+	case "action":
+		return LayoutStringProp(b, "action", &c.Action)
 	case "error":
 		return BoolProp(b, "error", DirtyPaint, &c.Error)
 	case "text":
@@ -985,11 +991,21 @@ func (*MenuItem) Kind() string              { return "MenuItem" }
 func (c *MenuItem) namedProps() []NamedProp { return c.props("MenuItem") }
 
 // Snackbar is a short message at the bottom of the screen.
-type Snackbar struct{ Component }
+type Snackbar struct {
+	Component
+	// ActionClick fires when the action label is pressed, with that label.
+	// `action` says what the label is; the design decides what it does.
+	ActionClick Event[string]
+	// ActionRect is where the action painted, so the input layer can hit it.
+	ActionRect Rect
+}
 
 // Kind implements Node.
 func (*Snackbar) Kind() string              { return "Snackbar" }
 func (c *Snackbar) namedProps() []NamedProp { return c.props("Snackbar") }
+
+// OnAction subscribes to the action label's press, with the label itself.
+func (s *Snackbar) OnAction(fn func(string)) (off func()) { return s.ActionClick.On(fn) }
 
 // TopAppBar is the header of a screen.
 type TopAppBar struct{ Component }
