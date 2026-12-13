@@ -5,6 +5,7 @@ package main
 import (
 	"archive/tar"
 	"compress/bzip2"
+	"compress/gzip"
 	"fmt"
 	"io"
 	"os"
@@ -23,11 +24,17 @@ const (
 	androidFFmpegVersion = "7.1"
 	// androidFFmpegRev names the build's flag set, so changing what is compiled
 	// in rebuilds the cache instead of silently reusing the old binary.
-	androidFFmpegRev = "r2"
+	androidFFmpegRev = "r3"
 	androidFFmpegURL = "https://ffmpeg.org/releases/ffmpeg-" + androidFFmpegVersion + ".tar.bz2"
 	// androidFFmpegSHA is the release tarball's checksum, so a download that
 	// changed under us is refused instead of built.
 	androidFFmpegSHA = "fd59e6160476095082e94150ada5a6032d7dcc282fe38ce682a00c18e7820528"
+
+	// ffmpeg's https needs a TLS backend, and Android has none to link against,
+	// so a static OpenSSL is built first and linked into the player.
+	androidOpenSSLVersion = "3.5.1"
+	androidOpenSSLURL     = "https://github.com/openssl/openssl/releases/download/openssl-" + androidOpenSSLVersion + "/openssl-" + androidOpenSSLVersion + ".tar.gz"
+	androidOpenSSLSHA     = "529043b15cffa5f36077a4d0af83f3de399807181d607441d734196d889b641f"
 )
 
 // androidFFmpegCache is where the built binary waits between apps.
@@ -50,6 +57,10 @@ func androidFFmpegBinary() (string, bool) {
 func ensureAndroidFFmpeg(tools androidTools, stdout io.Writer) (string, error) {
 	if p, ok := androidFFmpegBinary(); ok {
 		return p, nil
+	}
+	ssl, err := ensureAndroidOpenSSL(tools, stdout)
+	if err != nil {
+		return "", err
 	}
 	if p := os.Getenv("GOI_FFMPEG_ANDROID"); p != "" {
 		return "", fmt.Errorf("GOI_FFMPEG_ANDROID: %s is not a file", p)
@@ -84,7 +95,7 @@ func ensureAndroidFFmpeg(tools androidTools, stdout io.Writer) (string, error) {
 		return "", fmt.Errorf("the ffmpeg archive has no ffmpeg-%s directory", androidFFmpegVersion)
 	}
 
-	if err := configureAndroidFFmpeg(root, tools); err != nil {
+	if err := configureAndroidFFmpeg(root, tools, ssl); err != nil {
 		return "", err
 	}
 	// make writes thousands of lines; on a failure the last ones are the reason.
@@ -125,10 +136,91 @@ func androidFFmpegBinaryPath() (string, error) {
 	return filepath.Join(cache, "ffmpeg-"+androidFFmpegVersion+"-"+androidFFmpegRev+"-aarch64"), nil
 }
 
+// androidOpenSSLPath is where the cross-built OpenSSL lives.
+func androidOpenSSLPath() string {
+	return filepath.Join(homeDir(), "android-deps", "openssl-android",
+		"openssl-"+androidOpenSSLVersion+"-aarch64")
+}
+
+// ensureAndroidOpenSSL builds a static OpenSSL for the phone, which is what
+// ffmpeg's https protocol links against. It is the one dependency that has to
+// be built before the player, and only once.
+func ensureAndroidOpenSSL(tools androidTools, stdout io.Writer) (string, error) {
+	prefix := androidOpenSSLPath()
+	if isFile(filepath.Join(prefix, "lib", "libssl.a")) {
+		return prefix, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(prefix), 0o755); err != nil {
+		return "", err
+	}
+	fmt.Fprintln(stdout, "goi: building openssl for Android (https in the player; once)")
+	work, err := os.MkdirTemp(filepath.Dir(prefix), "build-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(work)
+
+	archive := filepath.Join(work, "openssl.tar.gz")
+	fmt.Fprintln(stdout, "goi: downloading", androidOpenSSLURL)
+	if err := downloadFile(androidOpenSSLURL, archive, androidOpenSSLSHA); err != nil {
+		return "", fmt.Errorf("openssl source: %w", err)
+	}
+	src := filepath.Join(work, "src")
+	if err := extractTarGz(archive, src); err != nil {
+		return "", err
+	}
+	os.Remove(archive)
+	root := filepath.Join(src, "openssl-"+androidOpenSSLVersion)
+	if !isDir(root) {
+		return "", fmt.Errorf("the openssl archive has no openssl-%s directory", androidOpenSSLVersion)
+	}
+
+	tc := filepath.Join(tools.ndk, "toolchains", "llvm", "prebuilt", hostTag(), "bin")
+	cmd := exec.Command("./Configure", "android-arm64",
+		fmt.Sprintf("-D__ANDROID_API__=%d", androidMinAPI),
+		"no-shared", "no-tests", "no-apps", "no-docs", "--prefix="+prefix)
+	cmd.Dir = root
+	env := envWith(os.Environ(), "PATH", tc+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = envWith(env, "ANDROID_NDK_ROOT", tools.ndk)
+	if err := runToLog(cmd, filepath.Join(work, "openssl-build.log")); err != nil {
+		return "", err
+	}
+	for _, args := range [][]string{
+		{"-j" + fmt.Sprint(runtime.NumCPU())},
+		{"install_sw"},
+	} {
+		cmd := exec.Command("make", args...)
+		cmd.Dir = root
+		cmd.Env = env
+		if err := runToLog(cmd, filepath.Join(work, "openssl-build.log")); err != nil {
+			return "", err
+		}
+	}
+	if !isFile(filepath.Join(prefix, "lib", "libssl.a")) {
+		return "", fmt.Errorf("openssl built no libssl.a in %s", prefix)
+	}
+	return prefix, nil
+}
+
+// runToLog runs one build step, appending its output to a log file, and turns a
+// failure into the log's last lines.
+func runToLog(cmd *exec.Cmd, logPath string) error {
+	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w\n%s", strings.Join(cmd.Args, " "), err, tailFile(logPath, 20))
+	}
+	return nil
+}
+
 // configureAndroidFFmpeg runs ffmpeg's configure for Android. Only what the
 // player asks for is kept — demuxers, decoders, the rawvideo and s16le outputs,
 // http and file protocols — so the binary stays around 14 MB instead of 60.
-func configureAndroidFFmpeg(root string, tools androidTools) error {
+func configureAndroidFFmpeg(root string, tools androidTools, ssl string) error {
 	tc := filepath.Join(tools.ndk, "toolchains", "llvm", "prebuilt", hostTag(), "bin")
 	cc := filepath.Join(tc, fmt.Sprintf("aarch64-linux-android%d-clang", androidMinAPI))
 	args := []string{
@@ -159,6 +251,10 @@ func configureAndroidFFmpeg(root string, tools androidTools) error {
 		"--enable-filter=scale,fps,format,aresample,aformat,setpts,asetpts,atrim,trim,null,copy,anull",
 		"--disable-indevs",
 		"--disable-outdevs",
+		"--enable-openssl",
+		"--extra-cflags=-I" + filepath.Join(ssl, "include"),
+		"--extra-ldflags=-L" + filepath.Join(ssl, "lib"),
+		"--extra-libs=-ldl",
 	}
 	cmd := exec.Command("./configure", args...)
 	cmd.Dir = root
@@ -170,7 +266,7 @@ func configureAndroidFFmpeg(root string, tools androidTools) error {
 	return nil
 }
 
-// extractTarBz2 unpacks the source archive, refusing entries that would land
+// extractTarBz2 unpacks a source archive, refusing entries that would land
 // outside dst.
 func extractTarBz2(archive, dst string) error {
 	f, err := os.Open(archive)
@@ -178,7 +274,27 @@ func extractTarBz2(archive, dst string) error {
 		return err
 	}
 	defer f.Close()
-	tr := tar.NewReader(bzip2.NewReader(f))
+	return extractTar(bzip2.NewReader(f), dst)
+}
+
+// extractTarGz is extractTarBz2 for the openssl tarball.
+func extractTarGz(archive, dst string) error {
+	f, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	return extractTar(zr, dst)
+}
+
+// extractTar unpacks an archive, refusing entries that would land outside dst.
+func extractTar(r io.Reader, dst string) error {
+	tr := tar.NewReader(r)
 	for {
 		header, err := tr.Next()
 		if err == io.EOF {

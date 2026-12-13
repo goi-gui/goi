@@ -187,3 +187,34 @@ func TestStderrTailKeepsTheEnd(t *testing.T) {
 		t.Fatalf("tail lost the last line: %q", got[max(0, len(got)-40):])
 	}
 }
+
+// TestInputOptionsExist: ffmpeg refuses the whole input when it does not know
+// one of the options the player adds before it, so every name has to be one
+// this ffmpeg has. http_persistent was removed from ffmpeg and took every http
+// and https source with it.
+func TestInputOptionsExist(t *testing.T) {
+	if !Available() {
+		t.Skip("ffmpeg is not installed")
+	}
+	bin, err := FFmpeg()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(bin, "-hide_banner", "-h", "full").Output()
+	if err != nil {
+		t.Fatalf("ffmpeg -h full: %v", err)
+	}
+	help := string(out)
+	for _, src := range []string{"http://example.com/a.mp4", "https://example.com/a.mp4"} {
+		args := append(netArgs(src), httpArgs(src)...)
+		if len(args) == 0 {
+			t.Fatalf("no options for %s", src)
+		}
+		for i := 0; i+1 < len(args); i += 2 {
+			name := strings.TrimPrefix(args[i], "-")
+			if !strings.Contains(help, "  -"+name+" ") {
+				t.Errorf("ffmpeg does not know -%s, which the player adds for %s", name, src)
+			}
+		}
+	}
+}

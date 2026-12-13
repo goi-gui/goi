@@ -86,14 +86,16 @@ func netArgs(src string) []string {
 	}
 }
 
-// httpArgs adds the HTTP options that make a segment fetch fail instead of
-// hanging: a read timeout, and one connection per request so a server that
-// drops keep-alive cannot wedge the decoder.
+// httpArgs adds the option that makes a segment fetch fail instead of hanging:
+// a ten second read timeout. ffmpeg rejects the whole input when it does not
+// know an option, so this list only holds options a current ffmpeg has —
+// http_persistent, which used to be here, no longer exists and made every http
+// source fail to open.
 func httpArgs(src string) []string {
 	if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
 		return nil
 	}
-	return []string{"-http_persistent", "0", "-rw_timeout", "10000000"}
+	return []string{"-rw_timeout", "10000000"}
 }
 
 var (
