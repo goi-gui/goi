@@ -792,6 +792,29 @@ type Card struct{ Component }
 func (*Card) Kind() string              { return "Card" }
 func (c *Card) namedProps() []NamedProp { return c.props("Card") }
 
+// Accordion is a header with a body that opens and closes under it. The header
+// is painted by the component; the children are the body, laid out below it
+// while expanded.
+type Accordion struct{ Component }
+
+// Accordion header heights: one line, or two with a supporting line.
+const (
+	AccordionHeader           = 56.0
+	AccordionHeaderSupporting = 72.0
+)
+
+// Kind implements Node.
+func (*Accordion) Kind() string              { return "Accordion" }
+func (c *Accordion) namedProps() []NamedProp { return c.props("Accordion") }
+
+// HeaderHeight is the band the header occupies at the top of the component.
+func (c *Accordion) HeaderHeight() float64 {
+	if c.Supporting.Get() != "" {
+		return AccordionHeaderSupporting
+	}
+	return AccordionHeader
+}
+
 // Dialog asks for a decision in a modal layer.
 type Dialog struct{ Component }
 

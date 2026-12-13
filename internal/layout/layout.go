@@ -265,6 +265,14 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 			e.buttonChildren(b, kids, cw, ch, insetL, insetT)
 		case "ButtonGroup", "Row", "Toolbar", "Breadcrumb":
 			e.linear(b, kids, cw, ch, insetL, true, insetT)
+		case "Accordion":
+			if a, ok := b.Node().(*tree.Accordion); ok && !a.Expanded.Get() {
+				for _, k := range kids {
+					k.SetBounds(tree.Rect{})
+				}
+				return
+			}
+			e.linear(b, kids, cw, ch, insetL, false, insetT)
 		case "Carousel":
 			e.carouselChildren(b, kids, cw, ch, insetL, insetT)
 		case "CarouselItem":
@@ -1489,7 +1497,13 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 		}
 		// Components with children and no declared height hug their content.
 		if h == 0 && len(k.Kids()) > 0 {
-			h = e.contentHeight(k, availW, mt)
+			if acc, ok := k.Node().(*tree.Accordion); ok && !acc.Expanded.Get() {
+				// A closed accordion shows its header and nothing of the body,
+				// so its body does not reserve any height.
+				h = mt.Top + mt.Bottom
+			} else {
+				h = e.contentHeight(k, availW, mt)
+			}
 		}
 		if w == 0 && len(k.Kids()) > 0 {
 			w = e.contentWidth(k, availW, h, mt)

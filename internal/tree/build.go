@@ -982,6 +982,8 @@ func newM3Component(name string) Node {
 		return newSelect()
 	case "Banner":
 		return &Banner{Component: newComponent()}
+	case "Accordion":
+		return &Accordion{Component: newComponent()}
 	case "Pagination":
 		return newPagination()
 	case "Chip":

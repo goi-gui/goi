@@ -433,6 +433,13 @@ func (i *interactor) activatable(n tree.Node, x, y float64) bool {
 	if bn, ok := n.(*tree.Banner); ok {
 		return bn.Action.Get() != "" && bn.ActionRect.Contains(x, y)
 	}
+	if acc, ok := n.(*tree.Accordion); ok {
+		if acc.Disabled.Get() {
+			return false
+		}
+		r := absoluteRect(n)
+		return y >= r.Y && y < r.Y+acc.HeaderHeight()
+	}
 	if c := comp(n); c != nil {
 		if c.Disabled.Get() {
 			return false
@@ -1619,6 +1626,14 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		if bn, ok := n.(*tree.Banner); ok && bn.Action.Get() != "" &&
 			bn.ActionRect.Contains(x, y) {
 			bn.ActionClick.Emit(bn.Action.Get())
+		}
+	case "Accordion":
+		if acc, ok := n.(*tree.Accordion); ok && !c.Disabled.Get() {
+			r := absoluteRect(n)
+			if y >= r.Y && y < r.Y+acc.HeaderHeight() {
+				acc.Expanded.Set(!acc.Expanded.Get())
+				c.Toggle.Emit(acc.Expanded.Get())
+			}
 		}
 	case "Pagination":
 		if pg, ok := n.(*tree.Pagination); ok {

@@ -48,6 +48,7 @@ var Kinds = []Kind{
 	{"Select", false},
 	// Containment.
 	{"Card", true},
+	{"Accordion", true},
 	{"Dialog", true},
 	{"BottomSheet", true},
 	{"SideSheet", true},
@@ -131,6 +132,7 @@ var props = map[string][]string{
 	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Tooltip":          {"text"},
 	"Card":             {"label", "supporting", "variant", "disabled"},
+	"Accordion":        {"label", "supporting", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "expanded", "disabled"},
 	"Dialog":           {"label", "supporting", "leadingIcon", "filledIcon", "filledLeadingIcon"},
 	"BottomSheet":      {"label"},
 	"SideSheet":        {"label"},

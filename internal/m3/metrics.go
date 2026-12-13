@@ -269,6 +269,12 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 			W: float64(n)*40 + float64(n-1)*4,
 			H: 40,
 		}
+	case "Accordion":
+		h := 56.0
+		if c.Supporting != "" {
+			h = 72
+		}
+		return Metrics{Top: h}
 	case "Banner":
 		if c.Supporting != "" {
 			return Metrics{W: 0, H: 76, FillW: true}
