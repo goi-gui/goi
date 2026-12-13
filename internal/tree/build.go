@@ -990,6 +990,11 @@ func newM3Component(name string) Node {
 		return &Banner{Component: newComponent()}
 	case "Accordion":
 		return &Accordion{Component: newComponent()}
+	case "Rating":
+		return &Rating{
+			Component: newComponent(),
+			Stars:     newProp(nil, "stars", DirtyLayout, 5.0),
+		}
 	case "Pagination":
 		return newPagination()
 	case "Chip":

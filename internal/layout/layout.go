@@ -1849,6 +1849,9 @@ func (e *Engine) componentOf(b *tree.NodeBase) (*m3.ComponentView, bool) {
 		cv.Page = pg.Page.Get()
 		cv.Pages = pg.Pages.Get()
 	}
+	if rt, ok := b.Node().(*tree.Rating); ok {
+		cv.Stars = rt.Stars.Get()
+	}
 	if btn, ok := b.Node().(*tree.Button); ok && btn.LabelText != nil {
 		lt := btn.LabelText
 		cv.LabelRole = lt.Role.Get()

@@ -41,6 +41,7 @@ var Kinds = []Kind{
 	{"RadioButton", false},
 	{"Switch", false},
 	{"Slider", false},
+	{"Rating", false},
 	// Text input.
 	{"TextField", false},
 	{"SearchBar", false},
@@ -128,6 +129,7 @@ var props = map[string][]string{
 	"RadioButton":      {"label", "disabled", "readOnly", "checked"},
 	"Switch":           {"label", "labelColor", "role", "fontSize", "weight", "fontWeight", "fontStyle", "align", "wrap", "truncate", "maxLines", "decoration", "decorationStyle", "decorationThickness", "decorationColor", "disabled", "readOnly", "checked", "icon", "iconOn", "iconOff", "filledIcon"},
 	"Slider":           {"variant", "orientation", "disabled", "readOnly", "value", "end", "center", "min", "max", "step", "showTooltip", "leadingIcon", "trailingIcon", "filledLeadingIcon", "filledTrailingIcon"},
+	"Rating":           {"value", "stars", "readOnly", "disabled"},
 	"TextField":        {"label", "text", "placeholder", "supporting", "error", "leadingIcon", "leadingIconColor", "leadingIconSize", "leadingIconWidth", "leadingIconHeight", "trailingIcon", "trailingIconColor", "trailingIconSize", "trailingIconWidth", "trailingIconHeight", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "keyboardType", "autoFocus"},
 	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Tooltip":          {"text"},
@@ -262,6 +264,8 @@ var defaults = map[string]any{
 	// A pagination starts on its first page out of one.
 	"page":  0.0,
 	"pages": 1.0,
+	// A rating has five stars.
+	"stars": 5.0,
 	// A code block offers its copy button until the design says otherwise.
 	"showCopy":    true,
 	"selectedRow": -1.0,
@@ -382,7 +386,7 @@ func TypeOf(name string) PropType {
 		"trailingIconSize", "trailingIconWidth", "trailingIconHeight",
 		"iconSize", "iconWidth", "iconHeight",
 		"weight", "fontWeight", "decorationThickness", "maxLines", "selectedIndex",
-		"page", "pages":
+		"page", "pages", "stars":
 		return Number
 	case "variant", "orientation", "animation", "crossAxisAlign", "mainAxisAlign", "align", "selectable",
 		"role", "fontStyle", "decorationStyle", "keyboardType":

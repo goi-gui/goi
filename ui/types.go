@@ -178,6 +178,7 @@ type (
 	Popover          = tree.Popover
 	Snackbar         = tree.Snackbar
 	Banner           = tree.Banner
+	Rating           = tree.Rating
 	Pagination       = tree.Pagination
 	TopAppBar        = tree.TopAppBar
 	NavigationBar    = tree.NavigationBar

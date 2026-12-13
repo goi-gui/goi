@@ -412,7 +412,7 @@ func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField",
-		"SearchBar", "Select", "Pagination", "ListItem", "MenuItem", "Tab", "Card", "NavigationItem",
+		"SearchBar", "Select", "Pagination", "Rating", "ListItem", "MenuItem", "Tab", "Card", "NavigationItem",
 		"DatePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
@@ -1626,6 +1626,18 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		if bn, ok := n.(*tree.Banner); ok && bn.Action.Get() != "" &&
 			bn.ActionRect.Contains(x, y) {
 			bn.ActionClick.Emit(bn.Action.Get())
+		}
+	case "Rating":
+		if rt, ok := n.(*tree.Rating); ok && !readOnly(c) {
+			r := absoluteRect(n)
+			star := int((x - r.X) / (tree.RatingStar + tree.RatingGap))
+			if star < 0 {
+				star = 0
+			}
+			if star >= rt.StarCount() {
+				star = rt.StarCount() - 1
+			}
+			rt.SetRating(star + 1)
 		}
 	case "Accordion":
 		if acc, ok := n.(*tree.Accordion); ok && !c.Disabled.Get() {
@@ -3353,6 +3365,16 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		}
 		if pg, ok := i.kbd.(*tree.Pagination); ok && i.paginationKey(pg, k) {
 			return
+		}
+		if rt, ok := i.kbd.(*tree.Rating); ok && !rt.ReadOnly.Get() {
+			switch k {
+			case tree.KeyLeft:
+				rt.SetRating(rt.RatingValue() - 1)
+				return
+			case tree.KeyRight:
+				rt.SetRating(rt.RatingValue() + 1)
+				return
+			}
 		}
 		if k == tree.KeyEnter || k == tree.KeySpace {
 			i.activateKey(i.kbd)

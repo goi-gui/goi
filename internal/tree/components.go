@@ -1026,6 +1026,62 @@ type MenuItem struct{ Component }
 func (*MenuItem) Kind() string              { return "MenuItem" }
 func (c *MenuItem) namedProps() []NamedProp { return c.props("MenuItem") }
 
+// Rating is a row of stars for a small score.
+type Rating struct {
+	Component
+	// Stars is how many stars the row has.
+	Stars Prop[float64]
+}
+
+// Rating geometry: a 24dp star with a 4dp gap.
+const (
+	RatingStar = 24.0
+	RatingGap  = 4.0
+)
+
+// Kind implements Node.
+func (*Rating) Kind() string { return "Rating" }
+func (c *Rating) namedProps() []NamedProp {
+	return append(c.propsExcept("Rating", "stars"),
+		NumberProp(&c.NodeBase, "stars", DirtyLayout, &c.Stars))
+}
+
+// StarCount is the number of stars, at least one.
+func (c *Rating) StarCount() int {
+	n := int(c.Stars.Get())
+	if n < 1 {
+		n = 1
+	}
+	return n
+}
+
+// RatingValue is the score clamped into the row.
+func (c *Rating) RatingValue() int {
+	v := int(c.Value.Get() + 0.5)
+	if v < 0 {
+		v = 0
+	}
+	if v > c.StarCount() {
+		v = c.StarCount()
+	}
+	return v
+}
+
+// SetRating writes the score and fires Change with it.
+func (c *Rating) SetRating(v int) {
+	if v < 0 {
+		v = 0
+	}
+	if v > c.StarCount() {
+		v = c.StarCount()
+	}
+	if v == c.RatingValue() {
+		return
+	}
+	c.Value.Set(float64(v))
+	c.Change.Emit(float64(v))
+}
+
 // Snackbar is a short message at the bottom of the screen.
 type Snackbar struct {
 	Component

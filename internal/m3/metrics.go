@@ -263,6 +263,15 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 			w += labelWidth(m, kind, c.Action) + 24
 		}
 		return Metrics{W: w, H: 48}
+	case "Rating":
+		n := int(c.Stars)
+		if n < 1 {
+			n = 1
+		}
+		return Metrics{
+			W: float64(n)*24 + float64(n-1)*4,
+			H: 24,
+		}
 	case "Pagination":
 		n := pager.Count(int(c.Pages), int(c.Page))
 		return Metrics{
@@ -370,6 +379,7 @@ type ComponentView struct {
 	Label, Supporting, Text, Placeholder  string
 	Action                                string
 	Page, Pages                           float64
+	Stars                                 float64
 	Icon, Trailing, Variant               string
 	Thickness                             float64
 	Disabled, Checked, Selected, Expanded bool
