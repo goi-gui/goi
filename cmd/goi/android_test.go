@@ -293,3 +293,57 @@ func TestAndroidLinksAndShareTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestAndroidTargets(t *testing.T) {
+	arm, ok := androidTargetByABI("arm64-v8a")
+	if !ok || arm.GOARCH != "arm64" || arm.Triple != "aarch64-linux-android" ||
+		arm.OpenSSL != "android-arm64" || arm.Dir != "arm64" {
+		t.Errorf("arm64 target = %+v", arm)
+	}
+	x86, ok := androidTargetByABI("x86_64")
+	if !ok || x86.GOARCH != "amd64" || x86.Triple != "x86_64-linux-android" ||
+		x86.OpenSSL != "android-x86_64" || x86.Dir != "x86_64" {
+		t.Errorf("x86_64 target = %+v", x86)
+	}
+	if _, ok := androidTargetByABI("armeabi-v7a"); ok {
+		t.Error("armeabi-v7a is not a target goi builds")
+	}
+	if got := defaultAndroidTarget().ABI; got != "arm64-v8a" {
+		t.Errorf("default target = %s, want arm64-v8a", got)
+	}
+}
+
+// TestInstallAndroidLibsKeepsOneABI: a leftover directory from a build for
+// another device would be packaged too, and the ABI this device cannot run is
+// what makes the install fail.
+func TestInstallAndroidLibsKeepsOneABI(t *testing.T) {
+	dir := t.TempDir()
+	for _, abi := range []string{"arm64-v8a", "x86_64"} {
+		if err := os.MkdirAll(filepath.Join(dir, abi), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x86, _ := androidTargetByABI("x86_64")
+	if err := installAndroidLibs(dir, x86); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "arm64-v8a")); !os.IsNotExist(err) {
+		t.Error("the arm64 library survived an x86_64 build")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "x86_64")); err != nil {
+		t.Errorf("the x86_64 directory is missing: %v", err)
+	}
+}
+
+// TestAndroidGradleHasNoAbiFilter: the ABI comes from whatever goi put in
+// jniLibs, so one project builds for a phone and for an emulator.
+func TestAndroidGradleHasNoAbiFilter(t *testing.T) {
+	files := androidProjectFiles(config{Name: "App", ID: "com.example.app"})
+	gradle := files["app/build.gradle"]
+	if strings.Contains(gradle, "abiFilters") {
+		t.Errorf("the generated gradle pins an ABI:\n%s", gradle)
+	}
+	if !strings.Contains(gradle, "versionCode 1") || !strings.Contains(gradle, "applicationId 'com.example.app'") {
+		t.Errorf("the version fields did not survive the template change:\n%s", gradle)
+	}
+}

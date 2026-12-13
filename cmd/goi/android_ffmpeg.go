@@ -42,23 +42,25 @@ func androidFFmpegCache() string {
 	return filepath.Join(homeDir(), "android-deps", "ffmpeg-android")
 }
 
-// androidFFmpegBinary is the cached binary, or the one GOI_FFMPEG_ANDROID names.
-func androidFFmpegBinary() (string, bool) {
+// androidFFmpegBinary is the cached binary for an ABI, or the one
+// GOI_FFMPEG_ANDROID names. The override is the app's own business: a binary
+// that does not match the device fails when the player runs it.
+func androidFFmpegBinary(target androidTarget) (string, bool) {
 	if p := os.Getenv("GOI_FFMPEG_ANDROID"); p != "" {
 		return p, isFile(p)
 	}
-	p, _ := androidFFmpegBinaryPath()
+	p, _ := androidFFmpegBinaryPath(target)
 	return p, isFile(p)
 }
 
 // ensureAndroidFFmpeg returns the ffmpeg built for the phone, building it from
 // source the first time. The build needs make, the NDK's clang, and network for
 // the one tarball; after that the binary is reused by every app.
-func ensureAndroidFFmpeg(tools androidTools, stdout io.Writer) (string, error) {
-	if p, ok := androidFFmpegBinary(); ok {
+func ensureAndroidFFmpeg(tools androidTools, target androidTarget, stdout io.Writer) (string, error) {
+	if p, ok := androidFFmpegBinary(target); ok {
 		return p, nil
 	}
-	ssl, err := ensureAndroidOpenSSL(tools, stdout)
+	ssl, err := ensureAndroidOpenSSL(tools, target, stdout)
 	if err != nil {
 		return "", err
 	}
@@ -72,7 +74,7 @@ func ensureAndroidFFmpeg(tools androidTools, stdout io.Writer) (string, error) {
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return "", err
 	}
-	fmt.Fprintln(stdout, "goi: building ffmpeg for Android (the first phone build does this once, a few minutes)")
+	fmt.Fprintf(stdout, "goi: building ffmpeg for Android %s (the first build for an ABI does this once, a few minutes)\n", target.ABI)
 
 	work, err := os.MkdirTemp(cache, "build-")
 	if err != nil {
@@ -95,7 +97,7 @@ func ensureAndroidFFmpeg(tools androidTools, stdout io.Writer) (string, error) {
 		return "", fmt.Errorf("the ffmpeg archive has no ffmpeg-%s directory", androidFFmpegVersion)
 	}
 
-	if err := configureAndroidFFmpeg(root, tools, ssl); err != nil {
+	if err := configureAndroidFFmpeg(root, tools, ssl, target); err != nil {
 		return "", err
 	}
 	// make writes thousands of lines; on a failure the last ones are the reason.
@@ -116,7 +118,7 @@ func ensureAndroidFFmpeg(tools androidTools, stdout io.Writer) (string, error) {
 	if !isFile(built) {
 		return "", fmt.Errorf("ffmpeg built no binary in %s", root)
 	}
-	dst, _ := androidFFmpegBinaryPath()
+	dst, _ := androidFFmpegBinaryPath(target)
 	if err := copyFile(built, dst, 0o755); err != nil {
 		return "", err
 	}
@@ -127,33 +129,35 @@ func ensureAndroidFFmpeg(tools androidTools, stdout io.Writer) (string, error) {
 	return dst, nil
 }
 
-// androidFFmpegBinaryPath is the cached path, ignoring GOI_FFMPEG_ANDROID.
-func androidFFmpegBinaryPath() (string, error) {
+// androidFFmpegBinaryPath is the cached path for an ABI, ignoring
+// GOI_FFMPEG_ANDROID.
+func androidFFmpegBinaryPath(target androidTarget) (string, error) {
 	cache := androidFFmpegCache()
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return "", err
 	}
-	return filepath.Join(cache, "ffmpeg-"+androidFFmpegVersion+"-"+androidFFmpegRev+"-aarch64"), nil
+	return filepath.Join(cache,
+		"ffmpeg-"+androidFFmpegVersion+"-"+androidFFmpegRev+"-"+target.ABI), nil
 }
 
-// androidOpenSSLPath is where the cross-built OpenSSL lives.
-func androidOpenSSLPath() string {
+// androidOpenSSLPath is where the cross-built OpenSSL for an ABI lives.
+func androidOpenSSLPath(target androidTarget) string {
 	return filepath.Join(homeDir(), "android-deps", "openssl-android",
-		"openssl-"+androidOpenSSLVersion+"-aarch64")
+		"openssl-"+androidOpenSSLVersion+"-"+target.ABI)
 }
 
 // ensureAndroidOpenSSL builds a static OpenSSL for the phone, which is what
 // ffmpeg's https protocol links against. It is the one dependency that has to
 // be built before the player, and only once.
-func ensureAndroidOpenSSL(tools androidTools, stdout io.Writer) (string, error) {
-	prefix := androidOpenSSLPath()
+func ensureAndroidOpenSSL(tools androidTools, target androidTarget, stdout io.Writer) (string, error) {
+	prefix := androidOpenSSLPath(target)
 	if isFile(filepath.Join(prefix, "lib", "libssl.a")) {
 		return prefix, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(prefix), 0o755); err != nil {
 		return "", err
 	}
-	fmt.Fprintln(stdout, "goi: building openssl for Android (https in the player; once)")
+	fmt.Fprintf(stdout, "goi: building openssl for Android %s (https in the player; once)\n", target.ABI)
 	work, err := os.MkdirTemp(filepath.Dir(prefix), "build-")
 	if err != nil {
 		return "", err
@@ -176,7 +180,7 @@ func ensureAndroidOpenSSL(tools androidTools, stdout io.Writer) (string, error) 
 	}
 
 	tc := filepath.Join(tools.ndk, "toolchains", "llvm", "prebuilt", hostTag(), "bin")
-	cmd := exec.Command("./Configure", "android-arm64",
+	cmd := exec.Command("./Configure", target.OpenSSL,
 		fmt.Sprintf("-D__ANDROID_API__=%d", androidMinAPI),
 		"no-shared", "no-tests", "no-apps", "no-docs", "--prefix="+prefix)
 	cmd.Dir = root
@@ -220,13 +224,13 @@ func runToLog(cmd *exec.Cmd, logPath string) error {
 // configureAndroidFFmpeg runs ffmpeg's configure for Android. Only what the
 // player asks for is kept — demuxers, decoders, the rawvideo and s16le outputs,
 // http and file protocols — so the binary stays around 14 MB instead of 60.
-func configureAndroidFFmpeg(root string, tools androidTools, ssl string) error {
+func configureAndroidFFmpeg(root string, tools androidTools, ssl string, target androidTarget) error {
 	tc := filepath.Join(tools.ndk, "toolchains", "llvm", "prebuilt", hostTag(), "bin")
-	cc := filepath.Join(tc, fmt.Sprintf("aarch64-linux-android%d-clang", androidMinAPI))
+	cc := filepath.Join(tc, fmt.Sprintf("%s%d-clang", target.Triple, androidMinAPI))
 	args := []string{
 		"--target-os=android",
-		"--arch=aarch64",
-		"--cpu=armv8-a",
+		"--arch=" + target.FFArch,
+		"--cpu=" + target.FFCPU,
 		"--enable-cross-compile",
 		"--cc=" + cc,
 		"--cxx=" + cc + "++",
@@ -255,6 +259,11 @@ func configureAndroidFFmpeg(root string, tools androidTools, ssl string) error {
 		"--extra-cflags=-I" + filepath.Join(ssl, "include"),
 		"--extra-ldflags=-L" + filepath.Join(ssl, "lib"),
 		"--extra-libs=-ldl",
+	}
+	if target.FFArch == "x86_64" {
+		// ffmpeg's x86 assembly needs nasm, which a desktop build machine does
+		// not always have; the C paths decode an emulator's video size fine.
+		args = append(args, "--disable-asm")
 	}
 	cmd := exec.Command("./configure", args...)
 	cmd.Dir = root
@@ -352,12 +361,12 @@ func tailText(text string, n int) string {
 // installAndroidFFmpeg puts the phone's ffmpeg in the APK's lib directory and
 // the licence next to it. The activity tells Go the extracted directory, so the
 // player runs this binary like it runs the desktop's.
-func installAndroidFFmpeg(dir string, tools androidTools, stdout io.Writer) error {
-	bin, err := ensureAndroidFFmpeg(tools, stdout)
+func installAndroidFFmpeg(dir string, tools androidTools, target androidTarget, stdout io.Writer) error {
+	bin, err := ensureAndroidFFmpeg(tools, target, stdout)
 	if err != nil {
 		return err
 	}
-	dst := filepath.Join(dir, "android", "app", "src", "main", "jniLibs", androidABI, "libffmpeg.so")
+	dst := filepath.Join(dir, "android", "app", "src", "main", "jniLibs", target.ABI, "libffmpeg.so")
 	if info, err := os.Stat(dst); err != nil || !sameSize(info, bin) {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err

@@ -25,13 +25,16 @@ import (
 // packOptions is everything goi pack reads from the command line.
 type packOptions struct {
 	OS, Arch string
-	Version  string
-	Icon     string
-	SDL      string
-	NoSDL    bool
-	Tool     string // appimagetool
-	Makensis string
-	Keep     bool
+	// AndroidABI picks the phone package's ABI: arm64-v8a, or x86_64 for an
+	// emulator or an x86 Chromebook.
+	AndroidABI string
+	Version    string
+	Icon       string
+	SDL        string
+	NoSDL      bool
+	Tool       string // appimagetool
+	Makensis   string
+	Keep       bool
 	// DebugSign signs an Android release with the debug keystore, which the
 	// phone installs but the Play Store will not take.
 	DebugSign bool
@@ -82,6 +85,7 @@ func newPackCmd(goRun runFunc) *cobra.Command {
 	f.StringVar(&opts.Makensis, "makensis", "", "makensis binary for the Windows installer (default: GOI_MAKENSIS, then PATH)")
 	f.BoolVar(&opts.Keep, "keep-appdir", false, "keep the assembled package directory for inspection")
 	f.BoolVar(&opts.DebugSign, "debug-sign", false, "sign an Android release with the debug keystore: installable, not publishable")
+	f.StringVar(&opts.AndroidABI, "abi", "", "Android ABI: arm64-v8a (default) or x86_64 for an emulator")
 	return cmd
 }
 

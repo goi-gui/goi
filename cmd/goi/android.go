@@ -22,11 +22,62 @@ import (
 // on the desktop path.
 const (
 	androidMinAPI  = 29
-	androidABI     = "arm64-v8a"
 	androidSDK     = 36
 	androidAGP     = "9.5.3"
 	androidNDKGlob = "ndk/*"
 )
+
+// androidTarget is one ABI a build produces: what Go and clang compile for, the
+// directory SDL's prefab package carries the library in, and the name Android
+// puts in lib/.
+type androidTarget struct {
+	ABI     string // arm64-v8a, x86_64
+	GOARCH  string // arm64, amd64
+	FFArch  string // ffmpeg --arch
+	FFCPU   string // ffmpeg --cpu
+	Triple  string // clang prefix, aarch64-linux-android
+	OpenSSL string // openssl's ./Configure target
+	Dir     string // dist/android-<Dir>
+}
+
+// androidTargets are the ABIs goi builds for. A phone is arm64-v8a; the emulator
+// on a computer is normally x86_64, and the ARM images some Macs run answer
+// arm64-v8a like a phone.
+var androidTargets = []androidTarget{
+	{ABI: "arm64-v8a", GOARCH: "arm64", FFArch: "aarch64", FFCPU: "armv8-a",
+		Triple: "aarch64-linux-android", OpenSSL: "android-arm64", Dir: "arm64"},
+	{ABI: "x86_64", GOARCH: "amd64", FFArch: "x86_64", FFCPU: "x86-64",
+		Triple: "x86_64-linux-android", OpenSSL: "android-x86_64", Dir: "x86_64"},
+}
+
+// defaultAndroidTarget is what goi pack builds with no device to ask: the ABI a
+// phone and the Play Store take.
+func defaultAndroidTarget() androidTarget { return androidTargets[0] }
+
+// androidTargetByABI finds one of the ABIs goi builds, by its Android name.
+func androidTargetByABI(abi string) (androidTarget, bool) {
+	for _, t := range androidTargets {
+		if t.ABI == abi {
+			return t, true
+		}
+	}
+	return androidTarget{}, false
+}
+
+// androidTargetFor asks the device for its primary ABI, which is what decides
+// whether this build is for a phone or for an emulator.
+func androidTargetFor(tools androidTools, device androidDevice) (androidTarget, error) {
+	out, err := exec.Command(tools.adb, "-s", device.Serial,
+		"shell", "getprop", "ro.product.cpu.abi").Output()
+	if err != nil {
+		return androidTarget{}, fmt.Errorf("adb getprop ro.product.cpu.abi: %w", err)
+	}
+	abi := strings.TrimSpace(string(out))
+	if target, ok := androidTargetByABI(abi); ok {
+		return target, nil
+	}
+	return androidTarget{}, fmt.Errorf("this device's ABI is %q; goi builds for arm64-v8a and x86_64", abi)
+}
 
 // androidDevice is one phone adb reports.
 type androidDevice struct {
@@ -153,6 +204,17 @@ func androidDeviceOrAsk(tools androidTools, stdout io.Writer) (androidDevice, er
 		}
 		fmt.Fprintf(stdout, "goi: %s (%s) %s\n", d.Model, d.Serial, reason)
 	}
+	// ANDROID_SERIAL picks the device without the prompt, the way adb itself
+	// reads it, which is what a machine with a phone and an emulator both
+	// plugged in needs for an unattended run.
+	if serial := os.Getenv("ANDROID_SERIAL"); serial != "" {
+		for _, d := range ready {
+			if d.Serial == serial {
+				return d, nil
+			}
+		}
+		return androidDevice{}, fmt.Errorf("ANDROID_SERIAL=%s is not a ready device", serial)
+	}
 	switch len(ready) {
 	case 0:
 		return androidDevice{}, errors.New("no Android device: plug in a phone with USB debugging enabled")
@@ -202,7 +264,14 @@ func runAndroidProject(dir string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "goi: device %s (%s)\n", device.Model, device.Serial)
+	target, err := androidTargetFor(tools, device)
+	if err != nil {
+		return err
+	}
+	if err := requireX86_64Deps(dir, target); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "goi: device %s (%s, %s)\n", device.Model, device.Serial, target.ABI)
 
 	project, err := ensureAndroidProject(dir, cfg)
 	if err != nil {
@@ -214,7 +283,7 @@ func runAndroidProject(dir string, stdout, stderr io.Writer) error {
 	warnAdreno(dir, stderr)
 
 	build := func() error {
-		if err := buildAndroidLibrary(dir, cfg, flags, tools, stdout, stderr); err != nil {
+		if err := buildAndroidLibrary(dir, cfg, flags, tools, target, stdout, stderr); err != nil {
 			return err
 		}
 		apk, err := androidAssemble(project, tools, stdout, stderr)
@@ -256,6 +325,33 @@ func runAndroidProject(dir string, stdout, stderr io.Writer) error {
 		}
 		return launch()
 	})
+}
+
+// requireX86_64Deps refuses an x86_64 build whose GPU modules are not patched.
+// gogpu/wgpu registers no Vulkan backend for android/amd64, and goffi has no
+// errno shim there, so the app would build and then panic at the first frame
+// with "no HAL instance available". An arm64 emulator, and every phone, needs
+// none of this.
+func requireX86_64Deps(dir string, target androidTarget) error {
+	if target.ABI != "x86_64" {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return err
+	}
+	mod := string(b)
+	if strings.Contains(mod, "gogpu/wgpu =>") && strings.Contains(mod, "go-webgpu/goffi =>") {
+		return nil
+	}
+	deps := filepath.Join(homeDir(), "android-deps")
+	return fmt.Errorf(`an x86_64 device needs patched GPU modules: gogpu/wgpu registers no backend for
+android/amd64, and goffi has no errno shim there. Build patched copies once and
+point go.mod at them:
+    replace github.com/gogpu/wgpu => %s
+    replace github.com/go-webgpu/goffi => %s
+The docs' Run page, "x86_64 emulators", lists the few build tags to change.`,
+		filepath.Join(deps, "wgpu-patched"), filepath.Join(deps, "goffi-patched"))
 }
 
 // streamAndroidLog prints the app's debug log as it grows. A phone has no
@@ -404,7 +500,7 @@ func ensureAndroidProject(dir string, cfg config) (androidProject, error) {
 	}
 	for _, d := range []string{
 		filepath.Join(project.dir, "app", "libs"),
-		filepath.Join(project.dir, "app", "src", "main", "jniLibs", androidABI),
+		filepath.Join(project.dir, "app", "src", "main", "jniLibs"),
 	} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return project, err
@@ -528,9 +624,10 @@ android {
         applicationId '%[1]s'
         minSdk %[3]d
         targetSdk %[2]d
-        versionCode %[5]d
-        versionName '%[6]s'
-        ndk { abiFilters '%[4]s' }
+        versionCode %[4]d
+        versionName '%[5]s'
+        // The APK carries whichever ABI goi put in jniLibs, so one project
+        // builds for a phone and for an emulator.
     }
 
     compileOptions {
@@ -546,7 +643,7 @@ android {
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.aar'])
 }
-`, cfg.ID, androidSDK, androidMinAPI, androidABI, androidVersionCode(cfg), androidVersionName(cfg)),
+`, cfg.ID, androidSDK, androidMinAPI, androidVersionCode(cfg), androidVersionName(cfg)),
 		"app/goi-release.gradle": androidReleaseGradle(),
 		"app/src/main/AndroidManifest.xml": fmt.Sprintf(`<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">

@@ -156,10 +156,19 @@ func androidCheck() doctorCheck {
 	} else if ready > 1 {
 		detail = fmt.Sprintf("toolchain ready, %d devices", ready)
 	}
-	if _, ok := androidFFmpegBinary(); ok {
-		detail += ", ffmpeg cached"
-	} else {
+	cached := 0
+	for _, target := range androidTargets {
+		if _, ok := androidFFmpegBinary(target); ok {
+			cached++
+		}
+	}
+	switch cached {
+	case 0:
 		detail += ", ffmpeg builds on the first run"
+	case len(androidTargets):
+		detail += ", ffmpeg cached for both ABIs"
+	default:
+		detail += fmt.Sprintf(", ffmpeg cached for %d of %d ABIs", cached, len(androidTargets))
 	}
 	return doctorCheck{Name: "android", Status: "ok", Detail: detail}
 }

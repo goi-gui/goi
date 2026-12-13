@@ -64,6 +64,17 @@ func packAndroidProject(dir string, opts packOptions, stdout, stderr io.Writer) 
 	if err != nil {
 		return "", err
 	}
+	target := defaultAndroidTarget()
+	if abi := strings.TrimSpace(opts.AndroidABI); abi != "" {
+		picked, ok := androidTargetByABI(abi)
+		if !ok {
+			return "", fmt.Errorf("--abi %q is not an Android ABI; use arm64-v8a or x86_64", abi)
+		}
+		target = picked
+	}
+	if err := requireX86_64Deps(dir, target); err != nil {
+		return "", err
+	}
 
 	project, err := ensureAndroidProject(dir, cfg)
 	if err != nil {
@@ -72,14 +83,14 @@ func packAndroidProject(dir string, opts packOptions, stdout, stderr io.Writer) 
 	if err := ensureAndroidResources(dir, cfg, project); err != nil {
 		return "", err
 	}
-	if err := buildAndroidLibraryWith(dir, cfg, flags, tools, false, true, stdout, stderr); err != nil {
+	if err := buildAndroidLibraryWith(dir, cfg, flags, tools, target, false, true, stdout, stderr); err != nil {
 		return "", err
 	}
 	apk, bundle, err := androidAssembleRelease(project, tools, signing, stdout, stderr)
 	if err != nil {
 		return "", err
 	}
-	out := filepath.Join(buildOutput(dir, "android", "arm64", cfg.Name) + "-" + version + ".apk")
+	out := filepath.Join(buildOutput(dir, "android", target.Dir, cfg.Name) + "-" + version + ".apk")
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return "", err
 	}
@@ -88,7 +99,7 @@ func packAndroidProject(dir string, opts packOptions, stdout, stderr io.Writer) 
 	}
 	fmt.Fprintln(stdout, "goi: packed", filepath.Base(out))
 	if bundle != "" {
-		bundleOut := filepath.Join(buildOutput(dir, "android", "arm64", cfg.Name) + "-" + version + ".aab")
+		bundleOut := filepath.Join(buildOutput(dir, "android", target.Dir, cfg.Name) + "-" + version + ".aab")
 		if err := copyFile(bundle, bundleOut, 0o644); err != nil {
 			return "", err
 		}

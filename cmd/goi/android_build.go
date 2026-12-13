@@ -21,15 +21,15 @@ import (
 // The design is embedded the same way goi build embeds it, so the APK works
 // without a device directory; a development build overrides that with the files
 // pushed below.
-func buildAndroidLibrary(dir string, cfg config, flags resolvedFlags, tools androidTools, stdout, stderr io.Writer) error {
-	return buildAndroidLibraryWith(dir, cfg, flags, tools, true, false, stdout, stderr)
+func buildAndroidLibrary(dir string, cfg config, flags resolvedFlags, tools androidTools, target androidTarget, stdout, stderr io.Writer) error {
+	return buildAndroidLibraryWith(dir, cfg, flags, tools, target, true, false, stdout, stderr)
 }
 
 // buildAndroidLibraryWith is the same build for either entry: a development one
 // that logs to the app's directory and reads the design pushed over adb, or a
 // release one that keeps the embedded design and carries no log. strip drops
 // the symbol table for the package.
-func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools androidTools, dev, strip bool, stdout, stderr io.Writer) error {
+func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools androidTools, target androidTarget, dev, strip bool, stdout, stderr io.Writer) error {
 	cleanup, err := prepareEmbed(dir, cfg.Entrypoint, cfg.Assets)
 	if err != nil {
 		return err
@@ -41,13 +41,13 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 	}
 	defer entryCleanup()
 
-	if err := installAndroidDeps(dir, tools, stdout); err != nil {
+	if err := installAndroidDeps(dir, tools, target, stdout); err != nil {
 		return err
 	}
 
 	cc := filepath.Join(tools.ndk, "toolchains", "llvm", "prebuilt", hostTag(), "bin",
-		fmt.Sprintf("aarch64-linux-android%d-clang", androidMinAPI))
-	so := filepath.Join(dir, "android", "app", "src", "main", "jniLibs", androidABI, "libmain.so")
+		fmt.Sprintf("%s%d-clang", target.Triple, androidMinAPI))
+	so := filepath.Join(dir, "android", "app", "src", "main", "jniLibs", target.ABI, "libmain.so")
 	fmt.Fprintln(stdout, "goi: building libmain.so")
 	args := []string{"build"}
 	if tags := strings.Join(flags.Tags, ","); tags != "" {
@@ -62,7 +62,7 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 	cmd.Dir = dir
 	env := envWith(os.Environ(), "CGO_ENABLED", "1")
 	env = envWith(env, "GOOS", "android")
-	env = envWith(env, "GOARCH", "arm64")
+	env = envWith(env, "GOARCH", target.GOARCH)
 	env = envWith(env, "CC", cc)
 	cmd.Env = env
 	var buildErr bytes.Buffer
@@ -82,15 +82,19 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 }
 
 // installAndroidDeps puts SDL3 where Gradle and SDLActivity want it: the AAR
-// with the Java classes in app/libs, and the arm64 shared library in jniLibs.
-// The AAR carries the library only as a prefab package, which a project without
-// prefab would leave out of the APK.
-func installAndroidDeps(dir string, tools androidTools, stdout io.Writer) error {
-	if err := installAndroidFFmpeg(dir, tools, stdout); err != nil {
+// with the Java classes in app/libs, and the device's shared library in
+// jniLibs. The AAR carries the library only as a prefab package, which a project
+// without prefab would leave out of the APK.
+func installAndroidDeps(dir string, tools androidTools, target androidTarget, stdout io.Writer) error {
+	libs := filepath.Join(dir, "android", "app", "libs")
+	jniLibs := filepath.Join(dir, "android", "app", "src", "main", "jniLibs")
+	if err := installAndroidLibs(jniLibs, target); err != nil {
 		return err
 	}
-	libs := filepath.Join(dir, "android", "app", "libs")
-	jni := filepath.Join(dir, "android", "app", "src", "main", "jniLibs", androidABI)
+	if err := installAndroidFFmpeg(dir, tools, target, stdout); err != nil {
+		return err
+	}
+	jni := filepath.Join(jniLibs, target.ABI)
 	aar := filepath.Join(libs, filepath.Base(tools.sdl3))
 	if !isFile(aar) {
 		if err := os.MkdirAll(libs, 0o755); err != nil {
@@ -109,7 +113,7 @@ func installAndroidDeps(dir string, tools androidTools, stdout io.Writer) error 
 		return fmt.Errorf("%s: %w", tools.sdl3, err)
 	}
 	defer r.Close()
-	name := "prefab/modules/SDL3-shared/libs/android." + androidABI + "/libSDL3.so"
+	name := "prefab/modules/SDL3-shared/libs/android." + target.ABI + "/libSDL3.so"
 	for _, f := range r.File {
 		if f.Name != name {
 			continue
@@ -133,6 +137,21 @@ func installAndroidDeps(dir string, tools androidTools, stdout io.Writer) error 
 		return out.Close()
 	}
 	return fmt.Errorf("%s has no %s", tools.sdl3, name)
+}
+
+// installAndroidLibs keeps one ABI in jniLibs. A directory left by a build for
+// another target would otherwise be packaged into this APK, and the library the
+// device cannot run is what turns an install into INSTALL_FAILED_NO_MATCHING_ABIS.
+func installAndroidLibs(jniLibs string, target androidTarget) error {
+	for _, other := range androidTargets {
+		if other.ABI == target.ABI {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(jniLibs, other.ABI)); err != nil {
+			return err
+		}
+	}
+	return os.MkdirAll(filepath.Join(jniLibs, target.ABI), 0o755)
 }
 
 // prepareAndroidEntry writes the SDL_main entry an Android build needs unless
