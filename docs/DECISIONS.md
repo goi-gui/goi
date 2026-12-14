@@ -4017,3 +4017,16 @@ second deadline covers an app that never draws.
   attempted. Generated files carry the standard generated marker so reruns
   refresh them, hand-edited files are kept, and clearing the yaml settings
   removes generated files and marker-delimited manifest blocks idempotently.
+
+- **Motion sensors use SDL's sensor subsystem; location uses an Android
+  activity bridge.** platform.OpenSensors initializes SDL_INIT_SENSOR lazily,
+  opens the first accelerometer/gyroscope IDs, and returns
+  ErrSensorsUnsupported when neither opens (desktop, browser). The event pump
+  calls SDL_UpdateSensors on the UI thread and a mutex serializes SDL calls with
+  background Read calls; handles close on Close or SDL shutdown. ui.Locate is
+  blocking and queues an id through the generated Android poll; the activity
+  requests updates from enabled GPS/network providers, answers the first fix,
+  falls back to the best last-known location after 15s, or returns denied/
+  timeout/unavailable codes. Desktop/browser return ErrLocationUnsupported;
+  permission is requested separately through ui.RequestPermission and must be
+  declared in goi.yaml.

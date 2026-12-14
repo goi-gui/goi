@@ -97,6 +97,7 @@ func sdlStartVideo() error {
 
 func sdlQuit() {
 	destroyAllTrays()
+	closeAllSensors()
 	sdlFreeCursors()
 	sdl.Quit()
 }

@@ -63,6 +63,7 @@ func pumpSDLEvents() {
 	if ev, ok := takeLifecycle(); ok {
 		enqueueEvent(ev)
 	}
+	updateSensors()
 }
 
 // WaitAny blocks up to timeout for one SDL event (forever when timeout <= 0)

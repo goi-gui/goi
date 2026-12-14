@@ -1400,6 +1400,12 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // goiPermissionResult carries the user's answer back to Go.
     private static native void goiPermissionResult(int granted);
 
+    // goiLocationRequest is the pending ui.Locate request id, or 0 when none.
+    private static native int goiLocationRequest();
+
+    // goiLocationResult carries a fix or an error code back to Go.
+    private static native void goiLocationResult(int id, double lat, double lon, float accuracy, long timestamp, String error);
+
     // goiFileRequest is the picker request, "mime\n1" for several files and
     // "mime\n0" for one, or null.
     private static native String goiFileRequest();
@@ -1523,9 +1529,14 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     private String pendingSavePath;
 
     private final Handler systemPollHandler = new Handler(Looper.getMainLooper());
+    private int activeLocationId;
+    private android.location.LocationListener activeLocationListener;
+    private android.location.LocationManager activeLocationManager;
+    private Runnable activeLocationTimeout;
 
     @Override
     protected void onDestroy() {
+        cancelActiveLocation();
         systemPollHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -1675,6 +1686,139 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         });
     }
 
+    // cancelActiveLocation removes the listener and timeout for a pending fix.
+    private void cancelActiveLocation() {
+        if (activeLocationListener != null && activeLocationManager != null) {
+            try {
+                activeLocationManager.removeUpdates(activeLocationListener);
+            } catch (Exception ignored) {
+            }
+        }
+        if (activeLocationTimeout != null) {
+            systemPollHandler.removeCallbacks(activeLocationTimeout);
+        }
+        activeLocationListener = null;
+        activeLocationManager = null;
+        activeLocationTimeout = null;
+        activeLocationId = 0;
+    }
+
+    // finishLocation answers the waiting Go call once and tears the request down.
+    private void finishLocation(int id, android.location.Location loc, String error) {
+        if (id != activeLocationId) {
+            return;
+        }
+        cancelActiveLocation();
+        if (loc != null) {
+            float accuracy = loc.hasAccuracy() ? loc.getAccuracy() : 0f;
+            long when = loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis();
+            goiLocationResult(id, loc.getLatitude(), loc.getLongitude(), accuracy, when, "");
+        } else {
+            goiLocationResult(id, 0, 0, 0, 0, error == null ? "unavailable" : error);
+        }
+    }
+
+    // handleLocationRequest asks LocationManager for one fresh fix. The best
+    // last-known location is the fallback if no provider answers in 15 seconds.
+    private void handleLocationRequest(final int id) {
+        if (activeLocationId != 0) {
+            finishLocation(activeLocationId, null, "superseded");
+        }
+        boolean fine = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean coarse = checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (!fine && !coarse) {
+            goiLocationResult(id, 0, 0, 0, 0, "denied");
+            return;
+        }
+        final android.location.LocationManager lm =
+                (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+        if (lm == null) {
+            goiLocationResult(id, 0, 0, 0, 0, "unavailable");
+            return;
+        }
+        final List<String> providers;
+        try {
+            providers = lm.getProviders(true);
+        } catch (Exception e) {
+            goiLocationResult(id, 0, 0, 0, 0, "unavailable");
+            return;
+        }
+        android.location.Location fallback = null;
+        for (String provider : providers) {
+            try {
+                android.location.Location loc = lm.getLastKnownLocation(provider);
+                if (loc != null && (fallback == null || loc.getTime() > fallback.getTime())) {
+                    fallback = loc;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        final android.location.Location fallbackLocation = fallback;
+        activeLocationId = id;
+        activeLocationManager = lm;
+        activeLocationListener = new android.location.LocationListener() {
+            @Override
+            public void onLocationChanged(android.location.Location loc) {
+                if (activeLocationId == id && loc != null) {
+                    finishLocation(id, loc, null);
+                }
+            }
+
+            @Override
+            public void onProviderEnabled(String provider) {
+            }
+
+            @Override
+            public void onProviderDisabled(String provider) {
+            }
+
+            @Override
+            public void onStatusChanged(String provider, int status, Bundle extras) {
+            }
+        };
+        activeLocationTimeout = new Runnable() {
+            @Override
+            public void run() {
+                if (activeLocationId != id) {
+                    return;
+                }
+                cancelActiveLocation();
+                if (fallbackLocation != null) {
+                    float accuracy = fallbackLocation.hasAccuracy() ? fallbackLocation.getAccuracy() : 0f;
+                    long when = fallbackLocation.getTime() > 0 ? fallbackLocation.getTime() : System.currentTimeMillis();
+                    goiLocationResult(id, fallbackLocation.getLatitude(), fallbackLocation.getLongitude(), accuracy, when, "");
+                } else {
+                    goiLocationResult(id, 0, 0, 0, 0, "timeout");
+                }
+            }
+        };
+        int added = 0;
+        for (String provider : providers) {
+            if (android.location.LocationManager.PASSIVE_PROVIDER.equals(provider)) {
+                continue;
+            }
+            try {
+                lm.requestLocationUpdates(provider, 0, 0, activeLocationListener, Looper.getMainLooper());
+                added++;
+            } catch (Exception ignored) {
+            }
+        }
+        if (added == 0) {
+            cancelActiveLocation();
+            if (fallbackLocation != null) {
+                float accuracy = fallbackLocation.hasAccuracy() ? fallbackLocation.getAccuracy() : 0f;
+                long when = fallbackLocation.getTime() > 0 ? fallbackLocation.getTime() : System.currentTimeMillis();
+                goiLocationResult(id, fallbackLocation.getLatitude(), fallbackLocation.getLongitude(), accuracy, when, "");
+            } else {
+                goiLocationResult(id, 0, 0, 0, 0, "unavailable");
+            }
+            return;
+        }
+        systemPollHandler.postDelayed(activeLocationTimeout, 15000);
+    }
+
     // startSystemPoll asks the app for the two things only it knows: the bar
     // icon colour, which it reads from what it draws behind each bar, and the
     // keyboard the focused field asks for. Polling is the return path, so
@@ -1759,6 +1903,10 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 String permission = goiPermissionRequest();
                 if (permission != null) {
                     requestPermissions(new String[]{permission}, GOI_PERMISSION_REQUEST);
+                }
+                int locationId = goiLocationRequest();
+                if (locationId != 0) {
+                    handleLocationRequest(locationId);
                 }
                 String pick = goiFileRequest();
                 if (pick != null) {
