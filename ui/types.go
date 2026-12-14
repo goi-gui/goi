@@ -224,6 +224,7 @@ type (
 	TimePicker       = tree.TimePicker
 	ColorPicker      = tree.ColorPicker
 	TextArea         = tree.TextArea
+	RichTextEditor   = tree.RichTextEditor
 	Audio            = tree.Audio
 	Video            = tree.Video
 	Media            = tree.Media

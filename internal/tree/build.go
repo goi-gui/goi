@@ -1300,8 +1300,13 @@ func newM3Component(name string) Node {
 		return &Toolbar{Component: newComponent()}
 	case "TextArea":
 		return &TextArea{Component: newComponent()}
+	case "RichTextEditor":
+		return &RichTextEditor{Component: newComponent()}
 	case "Code":
-		return &Code{Component: newComponent()}
+		return &Code{
+			Component: newComponent(),
+			Editable:  newProp(nil, "editable", DirtyPaint, false),
+		}
 	case "Terminal":
 		return &Terminal{
 			Component:  newComponent(),

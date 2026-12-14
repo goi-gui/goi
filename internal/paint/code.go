@@ -77,20 +77,84 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 	src, spans := code.Source(), code.Spans()
 	lines := CodeLines(src)
+	editable := code.Editable.Get()
+	rawLines := lines
+	if editable {
+		rawLines = CodeLines(c.Text.Get())
+	}
 
 	selA, selB := code.SelA, code.SelB
+	if editable {
+		selA, selB = 0, 0
+		if a, b, ok := c.Selection(); ok {
+			selA, selB = a, b
+		}
+	}
 	if selA > selB {
 		selA, selB = selB, selA
 	}
+	shift := 0.0
+	if editable && c.Focused {
+		caretLine := 0
+		for i, ln := range rawLines {
+			if c.Caret >= ln.Start && c.Caret <= ln.End {
+				caretLine = i
+				break
+			}
+		}
+		visible := int(box.H / st.LineHeight)
+		if visible < 1 {
+			visible = 1
+		}
+		maxScroll := float64(maxInt(len(rawLines)-visible, 0)) * st.LineHeight
+		if c.TextScroll > maxScroll {
+			c.TextScroll = maxScroll
+		}
+		if c.TextScroll < 0 {
+			c.TextScroll = 0
+		}
+		first := int(c.TextScroll/st.LineHeight + 0.5)
+		if caretLine < first {
+			first = caretLine
+		}
+		if caretLine >= first+visible {
+			first = caretLine - visible + 1
+		}
+		c.TextScroll = float64(first) * st.LineHeight
+		shift = c.TextScroll
+	}
 	for i, ln := range lines {
-		y := box.Y + float64(i)*st.LineHeight
-		if y+st.LineHeight > box.Bottom()+1 {
-			break // the block is shorter than its code: clip, do not overflow
+		y := box.Y + float64(i)*st.LineHeight - shift
+		if y+st.LineHeight <= box.Y+1 || y >= box.Bottom() {
+			continue
 		}
 		if selA != selB && ln.End > selA && ln.Start < selB {
 			l.codeSelection(ln, selA, selB, st, box, y, advance, textClip)
 		}
 		l.codeLine(src, ln, spans, st, body, box, y, advance, textClip)
+	}
+	if editable && c.Focused && c.CaretBlink {
+		line := 0
+		for i, ln := range rawLines {
+			if c.Caret >= ln.Start && c.Caret <= ln.End {
+				line = i
+				break
+			}
+		}
+		prefix := ""
+		if line < len(rawLines) {
+			end := clampInt(c.Caret-rawLines[line].Start, 0, len(rawLines[line].Text))
+			prefix = rawLines[line].Text[:end]
+		}
+		x := box.X + advance(prefix)
+		y := box.Y + float64(line)*st.LineHeight - shift
+		if y+st.LineHeight > box.Y && y < box.Bottom() {
+			l.Ops = append(l.Ops, Op{
+				Kind: Fill, Shape: RoundedRect,
+				Rect:  [4]float32{float32(x), float32(y + 3), 2, float32(st.LineHeight - 6)},
+				Color: col.Primary, Clip: clipArr(textClip),
+			})
+		}
 	}
 
 	if c.ShowCopy.Get() {

@@ -1738,12 +1738,16 @@ type Code struct {
 	hlLang, hlText string
 	hlSrc          string
 	hlSpans        []highlight.Span
+	Editable       Prop[bool]
 }
 
 // Kind implements Node.
 func (*Code) Kind() string { return "Code" }
 
-func (c *Code) namedProps() []NamedProp { return c.props("Code") }
+func (c *Code) namedProps() []NamedProp {
+	return append(c.propsExcept("Code", "editable"),
+		BoolProp(&c.NodeBase, "editable", DirtyPaint, &c.Editable))
+}
 
 // Source is the text the block draws. Tabs are expanded here because the font
 // gives a tab no advance of its own, which would flatten all indentation; the

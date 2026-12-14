@@ -1354,7 +1354,7 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		return
 	}
 
-	if t := selectableAt(hit); t != nil && button == 0 {
+	if t := selectableAt(hit); t != nil && button == 0 && field == nil {
 		i.setFocus(nil)
 		i.setKbd(nil)
 		i.scrollNode = nil
@@ -3736,6 +3736,13 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		return
 	}
 	if k == tree.KeyTab {
+		if !mods.Shift && i.focus != nil {
+			if code, ok := i.focus.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
+				!code.ReadOnly.Get() && !code.Disabled.Get() {
+				i.insert(i.focus, "  ")
+				return
+			}
+		}
 		i.closeOpenSelects()
 		i.tabFocus(mods.Shift)
 		return
@@ -3793,6 +3800,25 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		case tree.KeyEnter:
 			i.commitNumber(nf)
 			i.submitField(f)
+			return
+		}
+	}
+	if rte, ok := f.Base().Node().(*tree.RichTextEditor); ok && mods.Control() {
+		switch k {
+		case tree.KeyB:
+			if rte.ToggleBold() {
+				i.markDirty()
+			}
+			return
+		case tree.KeyI:
+			if rte.ToggleItalic() {
+				i.markDirty()
+			}
+			return
+		case tree.KeyU:
+			if rte.ToggleUnderline() {
+				i.markDirty()
+			}
 			return
 		}
 	}
@@ -3992,7 +4018,7 @@ func isTextField(c *tree.Component) bool {
 		return cp.HexActive
 	}
 	switch n.Kind() {
-	case "TextField", "NumberField", "OTPField", "SearchBar", "TextArea":
+	case "TextField", "NumberField", "OTPField", "SearchBar", "TextArea", "RichTextEditor":
 		return true
 	case "Select":
 		sel, ok := n.(*tree.Select)
@@ -4002,6 +4028,9 @@ func isTextField(c *tree.Component) bool {
 	case "TableCell":
 		cell, ok := n.(*tree.TableCell)
 		return ok && cell.Editing
+	case "Code":
+		code, ok := n.(*tree.Code)
+		return ok && code.Editable.Get()
 	}
 	return false
 }
@@ -4078,6 +4107,13 @@ func (i *interactor) imeSync() {
 		box := paint.TextAreaBox(absoluteRect(n), f.Supporting.Get() != "", areaFilled(f))
 		lines := i.areaLines(f)
 		lh := textAreaLineHeight()
+		if n.Kind() == "Code" {
+			box = paint.CodeBox(absoluteRect(n))
+			lh = paint.CodeStyle().LineHeight
+		} else if n.Kind() == "RichTextEditor" {
+			box = paint.RichEditorBox(absoluteRect(n))
+			lh = paint.RichEditorLineHeight()
+		}
 		line, x := 0, 0.0
 		for idx, ln := range lines {
 			if f.Caret >= ln.Start && f.Caret <= ln.End {
@@ -5647,8 +5683,11 @@ func fieldAt(n tree.Node) *tree.Component {
 		if cell, ok := n.(*tree.TableCell); ok && cell.Editing {
 			return &cell.Component
 		}
+		if code, ok := n.(*tree.Code); ok && code.Editable.Get() {
+			return &code.Component
+		}
 		switch n.Kind() {
-		case "TextField", "NumberField", "OTPField", "SearchBar", "TextArea":
+		case "TextField", "NumberField", "OTPField", "SearchBar", "TextArea", "RichTextEditor":
 			return comp(n)
 		}
 		if n.Base().Click.Len() > 0 {
@@ -5772,6 +5811,10 @@ func (i *interactor) applyEdit(f *tree.Component, s string, caret int) {
 		return
 	}
 	i.clearFormError(f.Base().Node())
+	old := f.Text.Get()
+	if rte, ok := f.Base().Node().(*tree.RichTextEditor); ok {
+		rte.ApplyEdit(old, s)
+	}
 	f.Text.Set(s)
 	if of, ok := f.Base().Node().(*tree.OTPField); ok {
 		of.Value.Set(s)
@@ -5981,6 +6024,12 @@ func fieldTextBox(n tree.Node) tree.Rect {
 	if n.Kind() == "SearchBar" {
 		return tree.Rect{X: box.X + 52, Y: box.Y, W: box.W - 104, H: box.H}
 	}
+	if n.Kind() == "Code" {
+		return paint.CodeBox(box)
+	}
+	if n.Kind() == "RichTextEditor" {
+		return paint.RichEditorBox(box)
+	}
 	x, w := box.X+16, box.W-32
 	if c := comp(n); c != nil {
 		lead, trail := c.FieldGutters()
@@ -6058,6 +6107,21 @@ func (i *interactor) lineEdge(f *tree.Component, end bool) int {
 // moveCaretVertical walks the wrapped lines, keeping the caret at the same
 // horizontal position rather than the same byte column, which is what the eye
 // expects when a line wraps.
+// fieldWidth measures one field's text at the size its painter uses.
+func (i *interactor) fieldWidth(f *tree.Component, s string) float64 {
+	if s == "" {
+		return 0
+	}
+	size := 16.0
+	if n := f.Base().Node(); n != nil && n.Kind() == "Code" {
+		size = paint.CodeStyle().Size
+	}
+	if i.measure != nil {
+		return i.measure(s, size, 400)
+	}
+	return float64(len([]rune(s))) * size * 0.55
+}
+
 func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) {
 	if !isMultiline(f) {
 		// Single-line fields treat Up/Down as home/end, as they always have.
@@ -6076,7 +6140,7 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 	for idx, ln := range lines {
 		if f.Caret >= ln.Start && f.Caret <= ln.End {
 			cur = idx
-			x = i.textWidth(ln.Text[:clampRune(ln.Text, f.Caret-ln.Start)])
+			x = i.fieldWidth(f, ln.Text[:clampRune(ln.Text, f.Caret-ln.Start)])
 			break
 		}
 	}
@@ -6090,11 +6154,11 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 		if idx == 0 {
 			continue
 		}
-		if d := math.Abs(i.textWidth(target.Text[:idx]) - x); d < bestD {
+		if d := math.Abs(i.fieldWidth(f, target.Text[:idx]) - x); d < bestD {
 			best, bestD = target.Start+idx, d
 		}
 	}
-	if d := math.Abs(i.textWidth(target.Text) - x); d < bestD {
+	if d := math.Abs(i.fieldWidth(f, target.Text) - x); d < bestD {
 		best = target.End
 	}
 	i.caretTo(f, best, extend)
@@ -6111,7 +6175,13 @@ func (i *interactor) areaLines(f *tree.Component) []text.Line {
 	if n == nil {
 		return nil
 	}
+	if n.Kind() == "Code" {
+		return paint.CodeLines(f.Text.Get())
+	}
 	box := paint.TextAreaBox(absoluteRect(n), f.Supporting.Get() != "", areaFilled(f))
+	if n.Kind() == "RichTextEditor" {
+		box = paint.RichEditorBox(absoluteRect(n))
+	}
 	return paint.TextAreaLines(f.Text.Get(), box.W, i.textWidth)
 }
 
@@ -6121,12 +6191,21 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 	if n == nil {
 		return 0
 	}
-	box := paint.TextAreaBox(absoluteRect(n), f.Supporting.Get() != "", areaFilled(f))
+	var box tree.Rect
+	lh := textAreaLineHeight()
+	if n.Kind() == "Code" {
+		box = paint.CodeBox(absoluteRect(n))
+		lh = paint.CodeStyle().LineHeight
+	} else if n.Kind() == "RichTextEditor" {
+		box = paint.RichEditorBox(absoluteRect(n))
+		lh = paint.RichEditorLineHeight()
+	} else {
+		box = paint.TextAreaBox(absoluteRect(n), f.Supporting.Get() != "", areaFilled(f))
+	}
 	lines := i.areaLines(f)
 	if len(lines) == 0 {
 		return 0
 	}
-	lh := textAreaLineHeight()
 	li := int((y - box.Y + f.TextScroll) / lh)
 	if li < 0 {
 		li = 0
@@ -6140,7 +6219,7 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 		if text.BaseDirection(line.Text) {
 			rel = box.Right() - x
 		} else {
-			rel = x - (box.Right() - i.textWidth(line.Text))
+			rel = x - (box.Right() - i.fieldWidth(f, line.Text))
 		}
 	}
 	if rel <= 0 {
@@ -6151,11 +6230,11 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 		if idx == 0 {
 			continue
 		}
-		if d := math.Abs(i.textWidth(line.Text[:idx]) - rel); d < bestD {
+		if d := math.Abs(i.fieldWidth(f, line.Text[:idx]) - rel); d < bestD {
 			best, bestD = line.Start+idx, d
 		}
 	}
-	if d := math.Abs(i.textWidth(line.Text) - rel); d < bestD {
+	if d := math.Abs(i.fieldWidth(f, line.Text) - rel); d < bestD {
 		best = line.End
 	}
 	return best
@@ -6173,7 +6252,17 @@ func textAreaLineHeight() float64 {
 // isMultiline reports whether a field holds more than one line.
 func isMultiline(c *tree.Component) bool {
 	n := c.Base().Node()
-	return n != nil && n.Kind() == "TextArea"
+	if n == nil {
+		return false
+	}
+	switch n.Kind() {
+	case "TextArea", "RichTextEditor":
+		return true
+	case "Code":
+		code, ok := n.(*tree.Code)
+		return ok && code.Editable.Get()
+	}
+	return false
 }
 
 // pressText handles a press inside a field: single click places the caret,

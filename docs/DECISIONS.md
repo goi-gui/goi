@@ -3760,3 +3760,14 @@ second deadline covers an app that never draws.
   common text editing path with a `TableCell` edit buffer and a compact overlay
   surface; the committed value updates the cell's `value` and first `Text`
   child and emits a display-indexed `CellEditEvent`.
+- **Both editors extend the shared text-field editing path.** `Code` with
+  `editable: true` keeps its Chroma highlight blocks and adds caret, selection
+  and IME through the ordinary field key handling; the code-specific geometry
+  is just `CodeBox`, hard line breaks, 13dp advance and a caret-driven line
+  scroll, so no parallel edit buffer exists. `RichTextEditor` stores one style
+  byte per plain-text byte beside the normal `Component.Text`; edits map the
+  style array through the common prefix/suffix diff, which makes typing,
+  deleting, paste and IME inherit and preserve runs without a tree of spans.
+  Formatting toggles apply to the component selection (and Ctrl+B/I/U), while
+  `Spans`/`SetSpans` are the persistence boundary. Painting wraps with the same
+  `TextAreaLines` helpers input uses, so caret, selection and pointer agree.

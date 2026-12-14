@@ -532,6 +532,8 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	case "TextArea":
 		l.paintTextArea(c, r, clip)
 		l.paintSelectionMenu(c, r, clip)
+	case "RichTextEditor":
+		l.paintRichTextEditor(c, r, clip)
 	case "Code":
 		l.paintCode(c, r, clip)
 	case "Terminal":

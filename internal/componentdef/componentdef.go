@@ -48,6 +48,7 @@ var Kinds = []Kind{
 	{"OTPField", false},
 	{"SearchBar", false},
 	{"TextArea", false},
+	{"RichTextEditor", false},
 	{"Select", false},
 	// Containment.
 	{"Card", true},
@@ -184,8 +185,9 @@ var props = map[string][]string{
 	"CarouselItem":     {"label", "supporting", "labelColor", "supportingColor"},
 	"Toolbar":          {},
 	"TextArea":         {"label", "text", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "keyboardType", "autoFocus"},
+	"RichTextEditor":   {"text", "placeholder", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Select":           {"label", "placeholder", "options", "selectedIndex", "selectedIndices", "multiple", "searchable", "open", "supporting", "error", "variant", "disabled", "readOnly", "leadingIcon", "filledIcon", "filledLeadingIcon"},
-	"Code":             {"text", "language", "variant", "showCopy"},
+	"Code":             {"text", "language", "variant", "showCopy", "editable"},
 	"Terminal":         {"fontSize", "scrollback", "foreground"},
 	"WebView":          {"src", "html", "baseURL", "userAgent", "zoom", "devtools"},
 	"Markdown":         {"text"},

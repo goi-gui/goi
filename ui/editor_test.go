@@ -1,0 +1,116 @@
+package ui
+
+import (
+	"testing"
+
+	"github.com/goi-gui/goi/internal/paint"
+	"github.com/goi-gui/goi/internal/tree"
+)
+
+// TestCodeEditing: an editable Code block takes focus, accepts typing, newlines
+// and Tab indentation, and reports edits like any text field.
+func TestCodeEditing(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	Code {
+		id:       code
+		language: go
+		editable: true
+		text:     "package main"
+		width:    320
+		height:   140
+	}
+}`, 400, 300)
+	code := MustByID[*Code](win, "code")
+	var edits []string
+	code.OnEdit(func(s string) { edits = append(edits, s) })
+	box := paint.CodeBox(absoluteRect(code))
+	clickAt(in, box.X+200, box.Y+10)
+	if in.focus != code.M3() {
+		t.Fatal("the code editor did not take focus")
+	}
+	in.Char('!')
+	if code.Text.Get() != "package main!" {
+		t.Fatalf("after typing: %q", code.Text.Get())
+	}
+	in.key(tree.KeyEnter, Mods{})
+	in.Char('x')
+	in.key(tree.KeyTab, Mods{})
+	in.Char('y')
+	if code.Text.Get() != "package main!\nx  y" {
+		t.Fatalf("after newline/tab: %q", code.Text.Get())
+	}
+	if len(edits) < 3 {
+		t.Fatalf("edits = %v", edits)
+	}
+}
+
+// TestRichTextEditorFormatting: Ctrl+B/I/U style the selected range, typing
+// keeps the run it starts in, and Spans reports the coalesced runs.
+func TestRichTextEditorFormatting(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	RichTextEditor {
+		id:    note
+		text:  "hello world"
+		width: 320
+		height: 160
+	}
+}`, 400, 300)
+	ed := MustByID[*RichTextEditor](win, "note")
+	r := absoluteRect(ed)
+	clickAt(in, r.X+40, r.Y+20)
+	if in.focus != ed.M3() {
+		t.Fatal("the editor did not take focus")
+	}
+	ed.SelAnchor, ed.Caret = 0, 5
+	in.key(tree.KeyB, Mods{Ctrl: true})
+	spans := ed.Spans()
+	if len(spans) != 2 || spans[0].Text != "hello" || !spans[0].Bold || spans[1].Text != " world" || spans[1].Bold {
+		t.Fatalf("spans after bold = %+v", spans)
+	}
+	ed.SelAnchor, ed.Caret = 0, 5
+	in.key(tree.KeyI, Mods{Ctrl: true})
+	ed.SelAnchor, ed.Caret = 6, 11
+	in.key(tree.KeyU, Mods{Ctrl: true})
+	spans = ed.Spans()
+	if len(spans) != 3 || !spans[0].Bold || !spans[0].Italic || spans[1].Text != " " ||
+		spans[2].Text != "world" || !spans[2].Underline {
+		t.Fatalf("spans after italic/underline = %+v", spans)
+	}
+	// Typing at the end keeps the plain style and preserves the earlier runs.
+	ed.MoveCaret(len(ed.Text.Get()), false)
+	in.Char('!')
+	if ed.Text.Get() != "hello world!" {
+		t.Fatalf("text = %q", ed.Text.Get())
+	}
+	if s := ed.Spans(); len(s) != 3 || !s[0].Bold || !s[0].Italic || !s[2].Underline {
+		t.Fatalf("styles lost after typing: %+v", s)
+	}
+	// An insertion inside the bold word inherits its style.
+	ed.MoveCaret(2, false)
+	in.Char('X')
+	spans = ed.Spans()
+	if spans[0].Text != "heXllo" || !spans[0].Bold {
+		t.Fatalf("insertion style = %+v", spans)
+	}
+}
+
+// TestRichTextEditorSetSpans: spans are the round-trip API.
+func TestRichTextEditorSetSpans(t *testing.T) {
+	_, win, _ := inputFixture(t, `Window {
+	RichTextEditor { id: note width: 300 height: 120 }
+}`, 400, 300)
+	ed := MustByID[*RichTextEditor](win, "note")
+	ed.SetSpans([]Span{
+		{Text: "plain "},
+		{Text: "bold", Bold: true},
+		{Text: " "},
+		{Text: "code", Code: true},
+	})
+	if ed.Text.Get() != "plain bold code" {
+		t.Fatalf("text = %q", ed.Text.Get())
+	}
+	spans := ed.Spans()
+	if len(spans) != 4 || spans[1].Text != "bold" || !spans[1].Bold || !spans[3].Code {
+		t.Fatalf("spans = %+v", spans)
+	}
+}
