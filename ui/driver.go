@@ -632,12 +632,22 @@ func (a *App) frame() {
 	}
 	d.list.ShowFPS = a.showFPS
 	d.list.FPS = d.fps
+	d.list.Inspector = a.showInspector
+	d.list.InspectRect = tree.Rect{}
+	d.list.InspectLabel = ""
+	if a.showInspector && d.input != nil && d.input.pointerInside {
+		if n := d.input.hit(d.input.cursorX, d.input.cursorY); n != nil {
+			info := nodeInfo(n)
+			d.list.InspectRect = info.Bounds
+			d.list.InspectLabel = inspectLabel(n, info.Bounds)
+		}
+	}
 	d.list.Clock = a.clock
 	d.list.ReducedMotion = a.reducedMotion
 	d.list.Scale = maxScale(d.pendingScale)
-	if a.showFPS {
-		// The overlay measures paint rate, so it keeps painting to have
-		// something to measure. Only a debug build pays this.
+	if a.showFPS || a.showInspector {
+		// The overlays follow live state (frame rate, pointer hover), so the
+		// loop keeps painting while one is on. Only a debug build pays this.
 		a.needsFrame = true
 	}
 	lw, lh := float64(d.pendingW)/float64(maxScale(d.pendingScale)), float64(d.pendingH)/float64(maxScale(d.pendingScale))

@@ -3825,3 +3825,11 @@ second deadline covers an app that never draws.
   sane bounds; `gpuDriver.close` saves it before destroying the window. Wayland
   ignores positions and browser/Android builds are no-ops; corrupt files are
   ignored rather than blocking startup.
+- **The inspector is a paint overlay over the pointer's hit node.** The
+  interactor exposes whether the pointer is inside the window; while
+  `App.ShowInspector` is on, the driver resolves the topmost node under the
+  pointer, passes its window rect and a kind/id/size label into the display
+  list, and keeps the frame loop painting so the highlight follows movement.
+  The overlay paints after the command palette and clamps its chip inside the
+  window, using current theme roles. `Window.InspectAt` exposes the same hit
+  test to Go with a small `NodeInfo`; no property panel or pinned selection yet.

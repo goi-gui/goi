@@ -38,6 +38,10 @@ type interactor struct {
 
 	// cursor is the last pointer position; the wheel scrolls whatever is under it.
 	cursorX, cursorY float64
+	// pointerInside is true after the pointer enters or presses the window and
+	// false after it leaves, so the inspector does not highlight (0,0) before the
+	// pointer has ever visited the window.
+	pointerInside bool
 	// A press inside a scroll area may turn into a drag, which cancels the click.
 	scrollNode           tree.Node
 	dragFromX, dragFromY float64 // where the press landed, for the drag slop
@@ -768,6 +772,7 @@ func (i *interactor) event(name string, fields ...any) {
 func (i *interactor) MouseMove(x, y float64) {
 	// The wheel has no position of its own, so it uses the last one seen.
 	i.cursorX, i.cursorY = x, y
+	i.pointerInside = true
 	if i.tipNode != nil && math.Hypot(x-i.tipX, y-i.tipY) > gestureSlop {
 		i.stopTooltipTimer()
 	}
@@ -1170,6 +1175,7 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	i.app.pressWebview = nil
 	i.event("MouseDown", "x", x, "y", y, "button", button, "shift", shift)
 	i.cursorX, i.cursorY = x, y
+	i.pointerInside = true
 	if button == 0 && i.pressSelMenu(x, y) {
 		return
 	}
@@ -3583,6 +3589,7 @@ func (i *interactor) showScrollbar(n tree.Node) {
 
 // MouseLeave clears the hovered area when the pointer leaves the window.
 func (i *interactor) MouseLeave() {
+	i.pointerInside = false
 	i.event("MouseLeave")
 	// The pointer left while holding a button over the view: the release will
 	// not arrive, so do not let it swallow the next one.

@@ -189,6 +189,12 @@ type List struct {
 	// a debug overlay; the app turns it on with App.ShowFPS.
 	ShowFPS bool
 	FPS     int
+	// Inspector draws a debug highlight over InspectRect with InspectLabel
+	// attached, above every surface. The driver fills these from the node under
+	// the pointer while App.ShowInspector is on.
+	Inspector    bool
+	InspectRect  tree.Rect
+	InspectLabel string
 	// suppressElev drops a component's own M3 elevation shadow for the node
 	// being painted, so an explicit `shadow` replaces it instead of stacking.
 	suppressElev bool
@@ -315,6 +321,9 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 	// it paints above tooltips and the regular tree walk skips it in place.
 	if p := tree.OpenCommandPalette(tr); p != nil {
 		l.paintCommandPalette(p, l.window)
+	}
+	if l.Inspector {
+		l.paintInspector()
 	}
 }
 

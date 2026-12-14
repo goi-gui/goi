@@ -70,6 +70,8 @@ type App struct {
 	mermaidTheme   string
 	// showFPS is the debug overlay switch; off unless the app asks for it.
 	showFPS bool
+	// showInspector draws the hovered node's outline and metadata; off by default.
+	showInspector bool
 	// windowStateName is the key RememberWindowState chose; empty disables
 	// persistence. restoreWindowState is the file loaded by LoadWindow for the
 	// driver to apply before the first frame.
@@ -368,6 +370,25 @@ func (w *Window) Bind(fn func(*Window) error) error {
 	}
 	return err
 }
+
+// ShowInspector turns the visual inspector overlay on or off. While on, moving
+// the pointer highlights the topmost node under it and labels its kind, id and
+// size; the frame loop keeps painting so the highlight follows the pointer. It
+// is a debugging aid, not a design element: call it from the UI goroutine, such
+// as inside Window.Bind. Use Window.InspectAt for the same hit test from code.
+func (a *App) ShowInspector(show bool) {
+	if a == nil {
+		return
+	}
+	if a.showInspector == show {
+		return
+	}
+	a.showInspector = show
+	a.markDirty(0)
+}
+
+// Inspector reports whether the visual inspector overlay is on.
+func (a *App) Inspector() bool { return a != nil && a.showInspector }
 
 // ShowFPS draws the frame rate in the top-right corner. It is off by default and
 // is a debugging aid, not a design element: call it from the UI goroutine, such
