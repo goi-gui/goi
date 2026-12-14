@@ -211,6 +211,8 @@ type (
 	Pagination       = tree.Pagination
 	Stepper          = tree.Stepper
 	Step             = tree.Step
+	Timeline         = tree.Timeline
+	TimelineItem     = tree.TimelineItem
 	TopAppBar        = tree.TopAppBar
 	NavigationBar    = tree.NavigationBar
 	NavigationRail   = tree.NavigationRail

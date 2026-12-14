@@ -3892,3 +3892,8 @@ second deadline covers an app that never draws.
   and supporting text with theme roles and RTL mirroring. Linear mode only lets
   presses reach steps up to Active; selecting sets Active and emits Select.
   Step has no children and is documented inside the Stepper page.
+- **Timeline is a simple vertical feed of TimelineItem rows.** Layout stacks
+  each row at its time/label/supporting line height; paint draws the rail
+  behind markers and each item draws either a small dot or a tinted icon circle
+  plus ellipsized text lines. Item color/error drive the marker tint; lineColor
+  overrides the rail; RTL mirrors the rail to the trailing side.

@@ -449,6 +449,10 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.paintStepper(c, r, clip)
 	case "Step":
 		l.paintStep(c, r, clip)
+	case "Timeline":
+		l.paintTimeline(c, r, clip)
+	case "TimelineItem":
+		l.paintTimelineItem(c, r, clip)
 	case "Rating":
 		l.paintRating(c, r, clip)
 	case "TreeItem":

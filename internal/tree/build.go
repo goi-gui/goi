@@ -1098,6 +1098,10 @@ func newM3Component(name string) Node {
 		return newStepper()
 	case "Step":
 		return &Step{Component: newComponent()}
+	case "Timeline":
+		return newTimeline()
+	case "TimelineItem":
+		return newTimelineItem()
 	case "Chip":
 		return &Chip{Component: newComponent()}
 	case "Badge":

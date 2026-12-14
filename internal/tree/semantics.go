@@ -91,6 +91,10 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		if st, idx := n.ParentStepper(); st != nil {
 			s.Selected = idx == st.Current()
 		}
+	case *TimelineItem:
+		if s.Value == "" {
+			s.Value = n.Time.Get()
+		}
 	}
 	if kind == "Markdown" && s.Label == "" {
 		if c, ok := b.Node().(interface{ M3() *Component }); ok {
@@ -184,6 +188,10 @@ func semanticRole(kind string, b *NodeBase) string {
 	case "Stepper":
 		return "list"
 	case "Step":
+		return "listitem"
+	case "Timeline":
+		return "list"
+	case "TimelineItem":
 		return "listitem"
 	case "Menubar":
 		return "menubar"

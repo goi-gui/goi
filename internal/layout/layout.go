@@ -297,6 +297,8 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 			e.linear(b, kids, cw, ch, insetL, true, insetT)
 		case "Stepper":
 			e.stepperChildren(b, kids, cw, ch, insetL, insetT)
+		case "Timeline":
+			e.timelineChildren(b, kids, cw, ch, insetL, insetT)
 		case "TreeItem":
 			e.treeItemChildren(b, kids, w, h, insetL, insetT)
 		case "Accordion":
@@ -1810,6 +1812,21 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 	if _, ok := k.Node().(*tree.Stepper); ok {
 		return e.stepperNatural(k, availW, availH)
 	}
+	if _, ok := k.Node().(*tree.Timeline); ok {
+		return e.timelineNatural(k, availW)
+	}
+	if it, ok := k.Node().(*tree.TimelineItem); ok {
+		pe, be := k.PaddingEdges(), k.BorderEdges()
+		w, h := 200.0, it.BoxHeight()
+		if v := k.Width(); v >= 0 {
+			w = v
+		}
+		if v := k.Height(); v >= 0 {
+			h = v
+		}
+		return w + pe.Left + pe.Right + be.Left + be.Right,
+			h + pe.Top + pe.Bottom + be.Top + be.Bottom
+	}
 	if st, ok := k.Node().(*tree.Step); ok {
 		pe, be := k.PaddingEdges(), k.BorderEdges()
 		w, h := 120.0, st.BoxHeight(false)
@@ -2547,6 +2564,52 @@ func (e *Engine) contextMenuChildren(b *tree.NodeBase, cm *tree.ContextMenu, kid
 }
 
 // containerNatural is the auto size of Column, Row and Stack.
+// timelineNatural measures a vertical Timeline: items stack their time, label
+// and supporting lines; the Timeline fills the offered width.
+func (e *Engine) timelineNatural(k *tree.NodeBase, availW float64) (float64, float64) {
+	pe, be := k.PaddingEdges(), k.BorderEdges()
+	insetH := pe.Top + pe.Bottom + be.Top + be.Bottom
+	w := availW
+	if v := k.Width(); v >= 0 {
+		w = v
+	}
+	if availW <= 0 && k.Width() < 0 {
+		w = 240
+	}
+	h := 0.0
+	for _, kid := range visibleChildren(k) {
+		it, ok := kid.Node().(*tree.TimelineItem)
+		if !ok {
+			continue
+		}
+		ih := it.BoxHeight()
+		if v := kid.Height(); v >= 0 {
+			ih = v
+		}
+		h += ih
+	}
+	return w, h + insetH
+}
+
+// timelineChildren stacks TimelineItem children full-width, each at its own
+// content height.
+func (e *Engine) timelineChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, offsetX, offsetY float64) {
+	y := offsetY
+	for _, k := range kids {
+		it, ok := k.Node().(*tree.TimelineItem)
+		if !ok {
+			continue
+		}
+		ih := it.BoxHeight()
+		if v := k.Height(); v >= 0 {
+			ih = v
+		}
+		k.SetBounds(tree.Rect{X: offsetX, Y: y, W: w, H: ih})
+		e.children(k, w, ih)
+		y += ih
+	}
+}
+
 // stepperNatural measures a Stepper: horizontal steps share one height, while
 // vertical steps stack their own heights. A Stepper fills the width offered,
 // like a chart or a bar.

@@ -84,6 +84,8 @@ var Kinds = []Kind{
 	{"Pagination", false},
 	{"Stepper", true},
 	{"Step", false},
+	{"Timeline", true},
+	{"TimelineItem", false},
 	{"Tabs", true},
 	{"Tab", false},
 	// Status and progress.
@@ -175,6 +177,8 @@ var props = map[string][]string{
 	"Pagination":       {"page", "pages"},
 	"Stepper":          {"active", "orientation", "linear"},
 	"Step":             {"label", "supporting", "error", "disabled"},
+	"Timeline":         {"lineColor"},
+	"TimelineItem":     {"label", "supporting", "time", "icon", "color", "error"},
 	"Tabs":             {"variant"},
 	"Tab":              {"label", "leadingIcon", "filledIcon", "filledLeadingIcon", "disabled", "selected"},
 	"LinearProgress":   {"variant", "value", "min", "max", "thickness"},
