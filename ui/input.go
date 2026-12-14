@@ -1718,7 +1718,11 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 	case "Rating":
 		if rt, ok := n.(*tree.Rating); ok && !readOnly(c) {
 			r := absoluteRect(n)
-			star := int((x - r.X) / (tree.RatingStar + tree.RatingGap))
+			at := x - r.X
+			if i.windowRTL() {
+				at = r.Right() - x
+			}
+			star := int(at / (tree.RatingStar + tree.RatingGap))
 			if star < 0 {
 				star = 0
 			}
@@ -3759,6 +3763,9 @@ func (i *interactor) imeSync() {
 				break
 			}
 		}
+		if i.windowRTL() {
+			x = box.W
+		}
 		d.win.SetTextInput(true, box.X+x, box.Y+float64(line)*lh-f.TextScroll, 2, lh, kind)
 		return
 	}
@@ -4842,7 +4849,7 @@ func (i *interactor) drag(x, y float64) {
 	}
 	box := absoluteRect(i.pressed)
 	s, _ := i.pressed.(*tree.Slider)
-	frac := sliderFracFor(s, box, x, y)
+	frac := sliderFracFor(s, box, x, y, i.windowRTL())
 	lo, hi := c.Min.Get(), c.Max.Get()
 	v := lo + frac*(hi-lo)
 	if step := c.Step.Get(); step > 0 {
@@ -4878,13 +4885,13 @@ func (i *interactor) drag(x, y float64) {
 // slider's value tooltip names the handle a press would move.
 func (i *interactor) updateSliderHover(hit tree.Node, x, y float64) {
 	if s, ok := hit.(*tree.Slider); ok {
-		s.HoverGrab = sliderHandleAt(s, absoluteRect(s), x, y)
+		s.HoverGrab = sliderHandleAt(s, absoluteRect(s), x, y, i.windowRTL())
 	}
 }
 
 // sliderHandleAt is the handle nearest a pointer position: the low one unless
 // the high one of a range slider is nearer.
-func sliderHandleAt(s *tree.Slider, box tree.Rect, x, y float64) int {
+func sliderHandleAt(s *tree.Slider, box tree.Rect, x, y float64, rtl bool) int {
 	if s.Variant.Get() != "range" {
 		return 0
 	}
@@ -4892,7 +4899,7 @@ func sliderHandleAt(s *tree.Slider, box tree.Rect, x, y float64) int {
 	if hi <= lo {
 		return 0
 	}
-	frac := sliderFracFor(s, box, x, y)
+	frac := sliderFracFor(s, box, x, y, rtl)
 	a, b := s.Range()
 	if math.Abs(frac-(b-lo)/(hi-lo)) < math.Abs(frac-(a-lo)/(hi-lo)) {
 		return 1
@@ -4907,17 +4914,17 @@ func (i *interactor) grabSlider(n tree.Node, x, y float64) {
 	if !ok {
 		return
 	}
-	s.Grab = sliderHandleAt(s, absoluteRect(s), x, y)
+	s.Grab = sliderHandleAt(s, absoluteRect(s), x, y, i.windowRTL())
 	s.HoverGrab = s.Grab
 }
 
 // sliderFracFor is the pointer fraction on the slider's own axis: x for a
 // horizontal slider, y for a vertical one.
-func sliderFracFor(s *tree.Slider, box tree.Rect, x, y float64) float64 {
+func sliderFracFor(s *tree.Slider, box tree.Rect, x, y float64, rtl bool) float64 {
 	if s != nil && s.Orientation.Get() == "vertical" {
 		return verticalSliderFrac(box, y)
 	}
-	return sliderFrac(box, x)
+	return sliderFrac(box, x, rtl)
 }
 
 // verticalSliderFrac turns a y position into a 0..1 fraction, 1 at the top.
@@ -4932,13 +4939,16 @@ func verticalSliderFrac(box tree.Rect, y float64) float64 {
 }
 
 // sliderFrac turns an x position into a 0..1 track fraction.
-func sliderFrac(box tree.Rect, x float64) float64 {
+func sliderFrac(box tree.Rect, x float64, rtl bool) float64 {
 	inset := 2.0 // half the 4dp handle, matching paintSlider
 	trackW := box.W - 2*inset
 	if trackW <= 0 {
 		return 0
 	}
 	frac := (x - box.X - inset) / trackW
+	if rtl {
+		frac = 1 - frac
+	}
 	return math.Max(0, math.Min(1, frac))
 }
 
@@ -5173,6 +5183,13 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 	}
 	line := lines[li]
 	rel := x - box.X
+	if i.windowRTL() {
+		if text.BaseDirection(line.Text) {
+			rel = box.Right() - x
+		} else {
+			rel = x - (box.Right() - i.textWidth(line.Text))
+		}
+	}
 	if rel <= 0 {
 		return line.Start
 	}

@@ -79,3 +79,46 @@ func TestRTLNumberFieldSteppers(t *testing.T) {
 		t.Fatalf("value after the left stepper = %v, want 2", got)
 	}
 }
+
+// TestRTLTextAreaCaret: a multiline field right-aligns its lines; clicks map
+// to the logical start at the right and the end at the left of an RTL line.
+func TestRTLTextAreaCaret(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	direction: rtl
+	Column {
+		TextArea { id: f width: 240 height: 140 text: "abc" }
+	}
+}`, 320, 220)
+	n, _ := win.tree.ByID("f")
+	f := n.(*tree.TextArea)
+	box := paint.TextAreaBox(absoluteRect(f), false, areaFilled(f.M3()))
+	clickAt(in, box.Right()-2, box.Y+10)
+	in.Char('X')
+	if got := f.Text.Get(); got != "abcX" {
+		t.Fatalf("text = %q, want abcX", got)
+	}
+	clickAt(in, box.X+10, box.Y+10)
+	in.Char('Y')
+	if got := f.Text.Get(); got != "YabcX" {
+		t.Fatalf("text = %q, want YabcX", got)
+	}
+}
+
+// TestRTLTextAreaArabic: an Arabic line begins at the right, so the first
+// press there puts the caret before the value.
+func TestRTLTextAreaArabic(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	direction: rtl
+	Column {
+		TextArea { id: f width: 240 height: 140 text: "مرحبا" }
+	}
+}`, 320, 220)
+	n, _ := win.tree.ByID("f")
+	f := n.(*tree.TextArea)
+	box := paint.TextAreaBox(absoluteRect(f), false, areaFilled(f.M3()))
+	clickAt(in, box.Right()-2, box.Y+10)
+	in.Char('X')
+	if got := f.Text.Get(); got != "Xمرحبا" {
+		t.Fatalf("text = %q, want X before the Arabic value", got)
+	}
+}

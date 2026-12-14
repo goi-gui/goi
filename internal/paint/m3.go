@@ -1330,6 +1330,9 @@ func (l *List) paintSlider(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if vertical {
 			return track.Bottom() - p
 		}
+		if l.RTL {
+			return track.Right() - p
+		}
 		return track.X + p
 	}
 	point := func(p float64) (float64, float64) {
@@ -1385,7 +1388,11 @@ func (l *List) paintSlider(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if vertical {
 			box = tree.Rect{X: track.X, Y: pos(hi), W: track.W, H: pos(lo) - pos(hi)}
 		} else {
-			box = tree.Rect{X: pos(lo), Y: track.Y, W: pos(hi) - pos(lo), H: track.H}
+			x0, x1 := pos(lo), pos(hi)
+			if x0 > x1 {
+				x0, x1 = x1, x0
+			}
+			box = tree.Rect{X: x0, Y: track.Y, W: x1 - x0, H: track.H}
 		}
 		l.Ops = append(l.Ops, Op{
 			Kind: Fill, Shape: RoundedRect,

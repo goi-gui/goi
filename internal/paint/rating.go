@@ -15,8 +15,12 @@ func (l *List) paintRating(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	col := l.Theme.Colors
 	value := rt.RatingValue()
 	disabled := c.Disabled.Get()
-	for i := 0; i < rt.StarCount(); i++ {
+	n := rt.StarCount()
+	for i := 0; i < n; i++ {
 		x := r.X + float64(i)*(tree.RatingStar+tree.RatingGap)
+		if l.RTL {
+			x = r.Right() - float64(i+1)*tree.RatingStar - float64(i)*tree.RatingGap
+		}
 		name := "star_border"
 		color := col.OnSurfaceVariant
 		if i < value {

@@ -65,3 +65,49 @@ func TestRTLPaginationStartsOnTheRight(t *testing.T) {
 	}
 	layout.New(nil).Layout(win.tree.Root, 320, 200)
 }
+
+// TestRTLSliderRunsFromTheRight: the minimum sits at the right edge, so a press
+// on the left raises the value and a press on the right lowers it.
+func TestRTLSliderRunsFromTheRight(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	direction: rtl
+	Column {
+		Slider { id: s width: 240 min: 0 max: 10 value: 5 }
+	}
+}`, 320, 200)
+	n, _ := win.tree.ByID("s")
+	sl := n.(*tree.Slider)
+	r := absoluteRect(sl)
+	clickAt(in, r.X+20, r.Y+r.H/2)
+	if got := sl.Value.Get(); got < 8 {
+		t.Fatalf("left press value = %v, want near the maximum", got)
+	}
+	clickAt(in, r.Right()-20, r.Y+r.H/2)
+	if got := sl.Value.Get(); got > 2 {
+		t.Fatalf("right press value = %v, want near the minimum", got)
+	}
+}
+
+// TestRTLRatingFillsFromTheRight: the first star is on the right, so the
+// leftmost star is the highest score.
+func TestRTLRatingFillsFromTheRight(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	direction: rtl
+	Column {
+		Rating { id: r value: 2 stars: 5 }
+	}
+}`, 320, 200)
+	n, _ := win.tree.ByID("r")
+	rt := n.(*tree.Rating)
+	r := absoluteRect(rt)
+	leftmost := r.X + tree.RatingStar/2
+	clickAt(in, leftmost, r.Y+tree.RatingStar/2)
+	if got := rt.RatingValue(); got != 5 {
+		t.Fatalf("leftmost star set %d, want 5", got)
+	}
+	rightmost := r.Right() - tree.RatingStar/2
+	clickAt(in, rightmost, r.Y+tree.RatingStar/2)
+	if got := rt.RatingValue(); got != 1 {
+		t.Fatalf("rightmost star set %d, want 1", got)
+	}
+}

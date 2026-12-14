@@ -72,6 +72,10 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 
 	box := TextAreaBox(r, false, filled)
+	align := AlignStart
+	if l.RTL {
+		align = AlignEnd
+	}
 	label := c.Label.Get()
 	placeholder := c.Placeholder.Get()
 	// The label travels between the first text line and the top band of a
@@ -96,8 +100,14 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	band := maxf(radius, bw)
 	gapStart, gapEnd := 0.0, 0.0
 	if !filled && label != "" && labelCenter-10 <= r.Y+bw {
-		gapStart = box.X - 4
-		gapEnd = gapStart + textWidth(l, label, floatStyle) + 8
+		labelW := textWidth(l, label, floatStyle) + 8
+		if l.RTL {
+			gapEnd = box.Right() + 4
+			gapStart = gapEnd - labelW
+		} else {
+			gapStart = box.X - 4
+			gapEnd = gapStart + labelW
+		}
 		gapStart = maxf(gapStart, r.X+band)
 		gapEnd = minf(gapEnd, r.Right()-band)
 	}
@@ -150,13 +160,13 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if y+lh < box.Y || y > box.Bottom() {
 			continue
 		}
-		l.textIn(ln.Text, body, fg, tree.Rect{X: box.X, Y: y, W: box.W, H: lh}, AlignStart, textClip)
+		l.textIn(ln.Text, body, fg, tree.Rect{X: box.X, Y: y, W: box.W, H: lh}, align, textClip)
 	}
 	// A placeholder keeps its line whether or not the field has focus; the
 	// label has floated away because a placeholder is present.
 	if c.Text.Get() == "" && c.Preedit == "" && placeholder != "" {
 		l.textIn(placeholder, body, hint,
-			tree.Rect{X: box.X, Y: box.Y, W: box.W, H: lh}, AlignStart, textClip)
+			tree.Rect{X: box.X, Y: box.Y, W: box.W, H: lh}, align, textClip)
 	}
 	advance := func(s string) float64 { return textWidth(l, s, body) }
 	if c.Focused && c.Preedit != "" {
@@ -166,6 +176,9 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 	if c.Focused && c.CaretBlink {
 		idx, x := areaCaret(lines, c.Caret, advance)
+		if l.RTL && idx < len(lines) {
+			x = areaLineX(l, lines[idx].Text, c.Caret-lines[idx].Start, box.W, body)
+		}
 		y := box.Y + float64(idx)*lh - shift
 		if y+lh > box.Y && y < box.Bottom() {
 			l.Ops = append(l.Ops, Op{
@@ -181,11 +194,11 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 	if label != "" {
 		l.textIn(label, floatStyle, labelTint,
-			tree.Rect{X: box.X, Y: labelCenter - 10, W: box.W, H: 20}, AlignStart, clip)
+			tree.Rect{X: box.X, Y: labelCenter - 10, W: box.W, H: 20}, align, clip)
 	}
 	if c.Supporting.Get() != "" {
 		l.textIn(c.Supporting.Get(), small, labelTint,
-			tree.Rect{X: r.X + textAreaPad, Y: r.Bottom() + 4, W: r.W, H: 16}, AlignStart, clip)
+			tree.Rect{X: r.X + textAreaPad, Y: r.Bottom() + 4, W: r.W - 2*textAreaPad, H: 16}, align, clip)
 	}
 }
 
@@ -206,6 +219,10 @@ func (l *List) areaSelection(lines []text.Line, src string, a, b int, box tree.R
 		}
 		x0 := textWidth(l, ln.Text[:from], st)
 		x1 := textWidth(l, ln.Text[:to], st)
+		if l.RTL {
+			x0 = areaLineX(l, ln.Text, from, box.W, st)
+			x1 = areaLineX(l, ln.Text, to, box.W, st)
+		}
 		if x1 < x0 {
 			x0, x1 = x1, x0
 		}
@@ -236,6 +253,18 @@ func areaCaret(lines []text.Line, caret int, advance func(string) float64) (int,
 		}
 	}
 	return len(lines) - 1, 0
+}
+
+// areaLineX is a caret's offset from the line box's left in a right-to-left
+// text area: a left-to-right line is right-aligned, an RTL line starts on the
+// right.
+func areaLineX(l *List, line string, index int, boxW float64, st m3.TextStyle) float64 {
+	i := clampInt(index, 0, len(line))
+	prefix := textWidth(l, line[:i], st)
+	if text.BaseDirection(line) {
+		return boxW - prefix
+	}
+	return boxW - textWidth(l, line, st) + prefix
 }
 
 // areaScroll is the vertical shift that keeps the caret line inside the box.

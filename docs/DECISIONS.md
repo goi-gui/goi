@@ -3587,3 +3587,12 @@ second deadline covers an app that never draws.
   to its base direction. The value does not scroll in RTL yet: it clips at the
   leading edge, which keeps the end of a long value in view. TextArea, sliders,
   tables and horizontal scrolling remain the next stage.
+- **RTL text areas, sliders and ratings mirror per line and per axis.**
+  A TextArea right-aligns each line and maps a press from the line's own base
+  direction, so an Arabic line starts at the right and a Latin line is
+  right-aligned with its caret measured from the line start; selection
+  rectangles use the same map. A slider keeps its distance-from-the-leading-end
+  logic and flips the screen position, so its minimum is on the right, its icons
+  swap caps and its pointer fraction is `1-frac`; a rating places star 0 on the
+  right and counts the filled stars from there. Tables, horizontal scrolling
+  and Wrap/Grid runs remain.
