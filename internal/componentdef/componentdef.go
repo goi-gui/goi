@@ -535,3 +535,14 @@ func EnumValues(name string) []string {
 	}
 	return variantUnion
 }
+
+// SemanticRoles are the accessible roles `semanticsRole` accepts. A role is a
+// hint for a screen reader; a design that writes none gets the role its kind
+// already has.
+var SemanticRoles = []string{
+	"button", "link", "text", "heading", "image", "textbox", "checkbox",
+	"radio", "switch", "slider", "combobox", "list", "listitem", "tree",
+	"treeitem", "menu", "menubar", "menuitem", "tab", "tablist", "table",
+	"row", "cell", "columnheader", "dialog", "alert", "progressbar",
+	"separator", "group", "navigation",
+}

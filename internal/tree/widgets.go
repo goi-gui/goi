@@ -4,6 +4,7 @@ import (
 	"image"
 	"time"
 
+	"github.com/goi-gui/goi/internal/componentdef"
 	"github.com/goi-gui/goi/internal/img"
 	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/svg"
@@ -22,7 +23,7 @@ type Node interface {
 // commonPropCount is how many cells the shared table has. Naming it keeps the
 // per-node table one exact allocation instead of the three or four that append
 // growth used to make (the largest heap cost of a big design).
-const commonPropCount = 77
+const commonPropCount = 82
 
 // commonProps returns the property table shared by every element. extra is how
 // many cells the caller will append, so the slice is sized once. "id" is absent
@@ -85,6 +86,11 @@ func commonProps(b *NodeBase, extra int) []NamedProp {
 		DurationProp(b, "flip", DirtyPaint, &b.flip),
 		BoolProp(b, "ripple", DirtyPaint, &b.ripple),
 		BoolProp(b, "focusable", DirtyPaint, &b.focusable),
+		StringProp(b, "semanticsLabel", &b.semanticLabel),
+		StringProp(b, "semanticsHint", &b.semanticHint),
+		StringProp(b, "semanticsValue", &b.semanticValue),
+		EnumProp(b, "semanticsRole", DirtyPaint, &b.semanticRole, componentdef.SemanticRoles),
+		BoolProp(b, "semanticsHidden", DirtyPaint, &b.semanticHidden),
 		BoolProp(b, "scroll", DirtyPaint, &b.scroll),
 		EnumProp(b, "virtual", DirtyLayout, &b.virtual, VirtualValues),
 		BoolProp(b, "autoScroll", DirtyPaint, &b.autoScroll),

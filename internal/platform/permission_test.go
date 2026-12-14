@@ -38,3 +38,15 @@ func TestPermissionRoundTrip(t *testing.T) {
 	}
 	CompletePermission(false) // nothing is waiting; it must not block or panic
 }
+
+// TestAnnouncementQueue: a queued line is read once, and a newline becomes a
+// space so a JNI string stays one line.
+func TestAnnouncementQueue(t *testing.T) {
+	QueueAnnouncement("Saved\nfile")
+	if got := TakeAnnouncement(); got != "Saved file" {
+		t.Fatalf("announcement = %q", got)
+	}
+	if got := TakeAnnouncement(); got != "" {
+		t.Fatalf("the announcement was read twice: %q", got)
+	}
+}

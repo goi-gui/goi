@@ -16,6 +16,8 @@ var (
 	permissionMu  sync.Mutex
 	pendingPerm   string
 	permissionAck chan bool
+	announceMu    sync.Mutex
+	announcement  string
 )
 
 // QueueNotification stores a notification for the activity to post. A newline is
@@ -36,6 +38,24 @@ func TakeNotification() string {
 	note := pendingNote
 	pendingNote = ""
 	return note
+}
+
+// QueueAnnouncement stores a line for a platform screen reader to speak. The
+// Android activity's poll picks it up; other platforms have no reader yet.
+func QueueAnnouncement(text string) {
+	text = strings.ReplaceAll(text, "\n", " ")
+	announceMu.Lock()
+	announcement = text
+	announceMu.Unlock()
+}
+
+// TakeAnnouncement returns the queued line once, or "".
+func TakeAnnouncement() string {
+	announceMu.Lock()
+	defer announceMu.Unlock()
+	text := announcement
+	announcement = ""
+	return text
 }
 
 // RequestPermission asks the system for one runtime permission and reports the

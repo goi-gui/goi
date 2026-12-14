@@ -210,6 +210,16 @@ type NodeBase struct {
 	// like HTML's tabIndex. Unwritten follows the host: a control keeps the
 	// keyboard access it already had, and a plain element takes none.
 	focusable Prop[bool]
+	// Semantic overrides for a screen reader. A node with none of these gets the
+	// role, name and state its kind already has.
+	semanticLabel  Prop[string]
+	semanticHint   Prop[string]
+	semanticValue  Prop[string]
+	semanticRole   Prop[string]
+	semanticHidden Prop[bool]
+	// semanticID is the stable id a platform accessibility tree uses, assigned
+	// lazily by the tree.
+	semanticID int
 	// RippleOn, Ripple, RippleX and RippleY are the live press ripple: On marks
 	// it running, 0..1 is how far it has expanded, and X/Y are its origin in
 	// window coordinates. Input owns them; paint only reads them.
@@ -345,6 +355,37 @@ func (b *NodeBase) Focusable() bool { return b.focusable.Get() }
 
 // SetFocusable adds or removes the node from the Tab order at run time.
 func (b *NodeBase) SetFocusable(v bool) { b.focusable.Set(v) }
+
+// SemanticLabel returns the accessible name override, or "".
+func (b *NodeBase) SemanticLabel() string { return b.semanticLabel.Get() }
+
+// SetSemanticLabel names the node for a screen reader, overriding its kind.
+func (b *NodeBase) SetSemanticLabel(s string) { b.semanticLabel.Set(s) }
+
+// SemanticHint returns the accessible hint override, or "".
+func (b *NodeBase) SemanticHint() string { return b.semanticHint.Get() }
+
+// SetSemanticHint explains what the node does, for a screen reader.
+func (b *NodeBase) SetSemanticHint(s string) { b.semanticHint.Set(s) }
+
+// SemanticValue returns the accessible value override, or "".
+func (b *NodeBase) SemanticValue() string { return b.semanticValue.Get() }
+
+// SetSemanticValue sets the value a screen reader reads, such as a score.
+func (b *NodeBase) SetSemanticValue(s string) { b.semanticValue.Set(s) }
+
+// SemanticRole returns the accessible role override, or "" for the kind's own.
+func (b *NodeBase) SemanticRole() string { return b.semanticRole.Get() }
+
+// SetSemanticRole overrides the accessible role.
+func (b *NodeBase) SetSemanticRole(s string) { b.semanticRole.Set(s) }
+
+// SemanticHidden reports whether the node and its subtree stay out of the
+// accessibility tree.
+func (b *NodeBase) SemanticHidden() bool { return b.semanticHidden.Get() }
+
+// SetSemanticHidden hides or shows the node for a screen reader.
+func (b *NodeBase) SetSemanticHidden(v bool) { b.semanticHidden.Set(v) }
 
 // ID returns the id declared in the .goi file, or "".
 func (b *NodeBase) ID() string { return b.id }

@@ -38,6 +38,8 @@ type Tree struct {
 	// accordions lists the accordions whose open share the frame steps while
 	// expanded changes; a removed one is pruned on the next step.
 	accordions []*Accordion
+	// semanticSeq assigns the stable ids an accessibility tree exposes.
+	semanticSeq int
 	// removeOnExit collects nodes whose out finished on the frame it ended, so
 	// the effect walk is not mutated while it runs.
 	removeOnExit []*NodeBase
@@ -763,6 +765,11 @@ func newNodeBase() NodeBase {
 		scrollbarColor:    newProp(nil, "scrollbarColor", DirtyPaint, uint32(0)),
 		ripple:            newProp(nil, "ripple", DirtyPaint, false),
 		focusable:         newProp(nil, "focusable", DirtyPaint, false),
+		semanticLabel:     newProp(nil, "semanticsLabel", DirtyPaint, ""),
+		semanticHint:      newProp(nil, "semanticsHint", DirtyPaint, ""),
+		semanticValue:     newProp(nil, "semanticsValue", DirtyPaint, ""),
+		semanticRole:      newProp(nil, "semanticsRole", DirtyPaint, ""),
+		semanticHidden:    newProp(nil, "semanticsHidden", DirtyPaint, false),
 		scrollShadow:      newProp(nil, "scrollShadow", DirtyPaint, false),
 		scrollShadowColor: newProp(nil, "scrollShadowColor", DirtyPaint, uint32(0)),
 		scrollSnapType:    newProp(nil, "scrollSnapType", DirtyPaint, "none"),

@@ -1,0 +1,237 @@
+package tree
+
+import "strconv"
+
+// Semantic is one node's accessible description: the role, name, hint, value
+// and state a screen reader reads. It is derived from the node's kind and
+// properties; the semantics* common properties override it.
+type Semantic struct {
+	Role     string
+	Label    string
+	Hint     string
+	Value    string
+	Disabled bool
+	ReadOnly bool
+	Checked  bool
+	Selected bool
+	Expanded bool
+	Focused  bool
+	Editable bool
+}
+
+// Semantic builds the accessible description of a node. It reports false when
+// the node has nothing to expose: a plain container, a decorative icon, or a
+// node with no name and no way to act.
+func (b *NodeBase) Semantic() (Semantic, bool) {
+	if b == nil || b.Node() == nil {
+		return Semantic{}, false
+	}
+	kind := b.Node().Kind()
+	s := Semantic{
+		Role:  b.SemanticRole(),
+		Label: b.SemanticLabel(),
+		Hint:  b.SemanticHint(),
+		Value: b.SemanticValue(),
+	}
+	if s.Role == "" {
+		s.Role = semanticRole(kind, b)
+	}
+	if s.Role == "" && s.Label == "" {
+		return Semantic{}, false
+	}
+	if s.Role == "" {
+		s.Role = "group"
+	}
+
+	if m, ok := b.Node().(interface{ M3() *Component }); ok {
+		c := m.M3()
+		s.Disabled = c.Disabled.Get()
+		s.ReadOnly = c.ReadOnly.Get()
+		s.Checked = c.Checked.Get()
+		s.Selected = c.Selected.Get()
+		s.Expanded = c.Expanded.Get()
+		s.Focused = c.Focused
+		if s.Label == "" {
+			s.Label = c.Label.Get()
+		}
+		if s.Hint == "" {
+			s.Hint = c.Placeholder.Get()
+			if s.Hint == "" {
+				s.Hint = c.Supporting.Get()
+			}
+		}
+		if s.Value == "" {
+			s.Value = semanticValue(b)
+		}
+	}
+	switch n := b.Node().(type) {
+	case *Text:
+		if s.Label == "" {
+			s.Label = n.Text.Get()
+		}
+	case *RichText:
+		if s.Label == "" {
+			s.Label = n.Text.Text.Get()
+		}
+	case *MenuButton:
+		s.Expanded = n.Open.Get()
+	case *Select:
+		s.Expanded = n.Shown.Get()
+	}
+	if kind == "Markdown" && s.Label == "" {
+		if c, ok := b.Node().(interface{ M3() *Component }); ok {
+			s.Label = c.M3().Text.Get()
+		}
+	}
+
+	switch kind {
+	case "TextField", "TextArea", "NumberField", "SearchBar", "OTPField":
+		s.Editable = true
+	}
+	// A group without a name is just structure; a separator and a progress bar
+	// still mean something, so they stay.
+	if s.Role == "group" && s.Label == "" {
+		return Semantic{}, false
+	}
+	return s, true
+}
+
+// SemanticID returns the stable id of a node in the platform accessibility
+// tree, assigning one the first time it is asked for.
+func (t *Tree) SemanticID(b *NodeBase) int {
+	if t == nil || b == nil {
+		return 0
+	}
+	if b.semanticID == 0 {
+		t.semanticSeq++
+		b.semanticID = t.semanticSeq
+	}
+	return b.semanticID
+}
+
+// semanticRole is the role a kind has when the design named none.
+func semanticRole(kind string, b *NodeBase) string {
+	switch kind {
+	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton",
+		"SegmentedButton", "Chip", "MenuButton", "Accordion":
+		return "button"
+	case "MenuItem":
+		return "menuitem"
+	case "ListItem":
+		return "listitem"
+	case "TreeItem":
+		return "treeitem"
+	case "Tab":
+		return "tab"
+	case "Checkbox":
+		return "checkbox"
+	case "RadioButton":
+		return "radio"
+	case "Switch":
+		return "switch"
+	case "Slider", "Rating":
+		return "slider"
+	case "TextField", "TextArea", "NumberField", "SearchBar", "OTPField":
+		return "textbox"
+	case "Select":
+		return "combobox"
+	case "Text":
+		switch r := b.Node().(*Text).Role.Get(); {
+		case r == "displayLarge", r == "displayMedium", r == "displaySmall",
+			r == "headlineLarge", r == "headlineMedium", r == "headlineSmall",
+			r == "titleLarge", r == "titleMedium", r == "titleSmall":
+			return "heading"
+		}
+		return "text"
+	case "RichText", "Markdown":
+		return "text"
+	case "Image", "SVG":
+		return "image"
+	case "Divider":
+		return "separator"
+	case "Dialog", "BottomSheet", "SideSheet":
+		return "dialog"
+	case "Snackbar", "Banner":
+		return "alert"
+	case "LinearProgress", "CircularProgress", "LoadingIndicator":
+		return "progressbar"
+	case "Table":
+		return "table"
+	case "TableRow":
+		return "row"
+	case "TableCell":
+		return "cell"
+	case "TableColumn":
+		return "columnheader"
+	case "Menu":
+		return "menu"
+	case "Menubar":
+		return "menubar"
+	case "Tabs":
+		return "tablist"
+	case "List":
+		return "list"
+	case "TreeView":
+		return "tree"
+	case "NavigationBar", "NavigationRail", "NavigationDrawer", "Breadcrumb", "Pagination":
+		return "navigation"
+	case "NavigationItem":
+		return "link"
+	case "Icon":
+		// A glyph is decoration unless the design names it.
+		if b.SemanticLabel() != "" {
+			return "image"
+		}
+	}
+	return ""
+}
+
+// semanticValue is what a control reads as its current value.
+func semanticValue(b *NodeBase) string {
+	switch n := b.Node().(type) {
+	case *Select:
+		return n.Selected()
+	case *Slider:
+		return formatSemanticNumber(n.Value.Get())
+	case *Rating:
+		return strconv.Itoa(n.RatingValue()) + " of " + strconv.Itoa(n.StarCount())
+	case *LinearProgress:
+		return formatSemanticNumber(n.Value.Get())
+	case *CircularProgress:
+		return formatSemanticNumber(n.Value.Get())
+	case *NumberField:
+		return n.Text.Get()
+	case *TextField:
+		if n.Obscure.Get() {
+			// A password is never read into a platform accessibility tree.
+			return ""
+		}
+		return n.Text.Get()
+	case *SearchBar:
+		return n.Text.Get()
+	case *TextArea:
+		return n.Text.Get()
+	case *OTPField:
+		return n.Value.Get()
+	case *TableCell:
+		if v := n.Value.Get(); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// formatSemanticNumber writes a control value without float noise or an
+// exponent.
+func formatSemanticNumber(v float64) string {
+	s := strconv.FormatFloat(v, 'f', 2, 64)
+	if len(s) > 0 {
+		for len(s) > 1 && s[len(s)-1] == '0' {
+			s = s[:len(s)-1]
+		}
+		if s[len(s)-1] == '.' {
+			s = s[:len(s)-1]
+		}
+	}
+	return s
+}

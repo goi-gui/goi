@@ -388,6 +388,11 @@ var common = []Prop{
 	// Unwritten follows the host: a control keeps the keyboard access it already
 	// had, and a plain element takes none.
 	{Name: "focusable", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},
+	{Name: "semanticsLabel", Type: TypeString, Dirty: DirtyPaint, Default: "", Common: true},
+	{Name: "semanticsHint", Type: TypeString, Dirty: DirtyPaint, Default: "", Common: true},
+	{Name: "semanticsValue", Type: TypeString, Dirty: DirtyPaint, Default: "", Common: true},
+	{Name: "semanticsRole", Type: TypeEnum, Dirty: DirtyPaint, Enum: componentdef.SemanticRoles, Default: "", Common: true},
+	{Name: "semanticsHidden", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},
 	{Name: "flex", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0, Common: true},
 	{Name: "alignSelf", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "", Common: true},
 	{Name: "scroll", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},

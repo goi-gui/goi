@@ -136,6 +136,7 @@ type (
 	Wrap       = tree.Wrap
 	Grid       = tree.Grid
 	SplitView  = tree.SplitView
+	Accordion  = tree.Accordion
 	TreeView   = tree.TreeView
 	TreeItem   = tree.TreeItem
 	Rectangle  = tree.Rectangle

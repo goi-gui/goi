@@ -858,6 +858,9 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // goiAwake is 1 while a design asked the screen to stay on.
     private static native int goiAwake();
 
+    // goiAnnouncement is the accessibility line ui.Announce queued, or null.
+    private static native String goiAnnouncement();
+
     // goiNetwork reports whether the phone has a connection, when the answer
     // changes.
     private static native void goiNetwork(boolean online);
@@ -962,6 +965,10 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 String note = goiNotification();
                 if (note != null) {
                     postNotification(note);
+                }
+                String announcement = goiAnnouncement();
+                if (announcement != null) {
+                    getWindow().getDecorView().announceForAccessibility(announcement);
                 }
                 String permission = goiPermissionRequest();
                 if (permission != null) {
