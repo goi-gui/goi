@@ -760,7 +760,7 @@ func (i *interactor) MouseMove(x, y float64) {
 			if visible <= 0 {
 				visible = tree.SelectMaxRows
 			}
-			if last := len(sel.Options.Get()) - visible; scroll > last {
+			if last := len(sel.Matches()) - visible; scroll > last {
 				scroll = max(last, 0)
 			}
 			if scroll != sel.Scroll {
@@ -3525,6 +3525,11 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 	if f == nil {
 		return
 	}
+	if sel, ok := f.Base().Node().(*tree.Select); ok && sel.Searchable.Get() {
+		if i.searchSelectKey(sel, k) {
+			return
+		}
+	}
 	if nf, ok := f.Base().Node().(*tree.NumberField); ok {
 		switch k {
 		case tree.KeyUp:
@@ -3643,6 +3648,11 @@ func (i *interactor) Char(r rune) {
 	if f == nil || r < 32 {
 		return
 	}
+	if sel, ok := f.Base().Node().(*tree.Select); ok && sel.Searchable.Get() &&
+		!sel.Shown.Get() && !sel.ReadOnly.Get() && !sel.Disabled.Get() {
+		i.closeOtherSelects(sel.Base().Node())
+		sel.SetOpen(true)
+	}
 	i.insert(f, string(r))
 }
 
@@ -3730,6 +3740,9 @@ func isTextField(c *tree.Component) bool {
 	switch n.Kind() {
 	case "TextField", "NumberField", "OTPField", "SearchBar", "TextArea":
 		return true
+	case "Select":
+		sel, ok := n.(*tree.Select)
+		return ok && sel.Searchable.Get()
 	}
 	return false
 }
@@ -3860,7 +3873,7 @@ func (i *interactor) closeSelectsOutside(hit tree.Node) {
 		if !ok || !s.Shown.Get() || isDescendantOf(hit, n) {
 			return
 		}
-		s.Shown.Set(false)
+		s.SetOpen(false)
 		n.Base().MarkDirty(tree.DirtyPaint)
 	})
 }
@@ -3990,7 +4003,7 @@ func (i *interactor) closeOtherSelects(keep tree.Node) {
 		if !ok || n == keep || !s.Shown.Get() {
 			return
 		}
-		s.Shown.Set(false)
+		s.SetOpen(false)
 		n.Base().MarkDirty(tree.DirtyPaint)
 	})
 }
@@ -4058,27 +4071,62 @@ func (i *interactor) selectKey(sel *tree.Select, k tree.Key, mods tree.Mods) boo
 	}
 	switch k {
 	case tree.KeyDown:
-		if sel.Active < options-1 {
-			sel.Active++
-		}
+		sel.MoveActive(1)
 		sel.EnsureVisible(rows)
 	case tree.KeyUp:
-		if sel.Active > 0 {
-			sel.Active--
-		}
+		sel.MoveActive(-1)
 		sel.EnsureVisible(rows)
 	case tree.KeyHome:
-		sel.Active = 0
+		if list := sel.Matches(); len(list) > 0 {
+			sel.Active = list[0]
+		}
 		sel.EnsureVisible(rows)
 	case tree.KeyEnd:
-		sel.Active = options - 1
+		if list := sel.Matches(); len(list) > 0 {
+			sel.Active = list[len(list)-1]
+		}
 		sel.EnsureVisible(rows)
 	case tree.KeyEnter, tree.KeySpace:
-		if sel.Multiple.Get() {
-			sel.ToggleIndex(sel.Active)
-		} else {
-			sel.SelectIndex(sel.Active)
+		sel.PickActive()
+	case tree.KeyEscape:
+		sel.SetOpen(false)
+	default:
+		return false
+	}
+	i.markDirty()
+	return true
+}
+
+// searchSelectKey drives the field of a searchable select: Down and Up open the
+// list and walk its matches, Enter picks one, Escape closes. Any other key is a
+// text edit and falls through to the field path.
+func (i *interactor) searchSelectKey(sel *tree.Select, k tree.Key) bool {
+	if sel.ReadOnly.Get() {
+		return false
+	}
+	if !sel.Shown.Get() {
+		switch k {
+		case tree.KeyDown, tree.KeyUp:
+			i.closeOtherSelects(sel.Base().Node())
+			sel.SetOpen(true)
+			i.markDirty()
+			return true
 		}
+		return false
+	}
+	rows := sel.VisibleRows
+	if rows <= 0 {
+		rows = tree.SelectMaxRows
+	}
+	switch k {
+	case tree.KeyDown:
+		sel.MoveActive(1)
+		sel.EnsureVisible(rows)
+	case tree.KeyUp:
+		sel.MoveActive(-1)
+		sel.EnsureVisible(rows)
+	case tree.KeyEnter:
+		sel.PickActive()
 	case tree.KeyEscape:
 		sel.SetOpen(false)
 	default:

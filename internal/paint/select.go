@@ -115,7 +115,17 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 
 	l.stateLayer(c, field, radii[0], col.OnSurface, clip)
 
+	// A searchable field shows what has been typed while its list is open, and
+	// the chosen value otherwise.
+	searchable := s.Searchable.Get()
+	query := s.Query()
 	value := selected
+	if searchable && (query != "" || (s.Shown.Get() && c.Focused)) {
+		value = query
+	}
+	// The typed text stays separate from the placeholder the empty box shows,
+	// so the caret and the composition measure the text, not the hint.
+	text := value
 	valueColor := fg
 	if value == "" {
 		value = placeholder
@@ -125,9 +135,58 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if !filled || label == "" {
 		valueTop = field.Y + maxf((field.H-valueH)/2, 0)
 	}
+	textClip := clip
+	shift := 0.0
+	if searchable {
+		// The value scrolls so the caret stays inside the box, the same way a
+		// text field does.
+		c.TextScroll = 0
+		if c.Focused && !l.RTL {
+			c.TextScroll = textShift(fieldCaretX(l, c, labelStyle), textW)
+		}
+		shift = c.TextScroll
+		textClip = intersect(clip, tree.Rect{X: lx, Y: valueTop, W: textW, H: valueH})
+		if s.Shown.Get() && c.Focused {
+			if a, b, ok := c.Selection(); ok {
+				x0 := lx - shift + textWidth(l, text[:a], labelStyle)
+				x1 := lx - shift + textWidth(l, text[:b], labelStyle)
+				if l.RTL {
+					x0 = lx + fieldValueCaret(l, c, labelStyle, textW, a)
+					x1 = lx + fieldValueCaret(l, c, labelStyle, textW, b)
+					if x0 > x1 {
+						x0, x1 = x1, x0
+					}
+				}
+				l.Ops = append(l.Ops, Op{
+					Kind: Fill, Shape: RoundedRect,
+					Rect:   [4]float32{float32(x0), float32(valueTop + 4), float32(x1 - x0), 20},
+					Radius: [4]float32{2, 2, 2, 2},
+					Color:  withAlpha(col.Primary, m3.SelectionOpacity),
+					Clip:   clipArr(textClip),
+				})
+			}
+		}
+	}
 	if value != "" {
 		l.textIn(value, labelStyle, valueColor,
-			tree.Rect{X: lx, Y: valueTop, W: textW, H: valueH}, align, clip)
+			tree.Rect{X: lx - shift, Y: valueTop, W: textW + shift, H: valueH}, align, textClip)
+	}
+	if searchable && c.Preedit != "" && s.Shown.Get() {
+		n := tree.FieldIndex(c.Text.Get(), minInt(c.Caret, len(c.Text.Get())), false)
+		px := lx - shift + textWidth(l, text[:minInt(n, len(text))], labelStyle)
+		l.preedit(c.Preedit, px, valueTop, labelStyle, fg, valueTop+22, textClip)
+	}
+	if searchable && s.Shown.Get() && c.Focused && c.CaretBlink {
+		caretX := lx - shift + fieldCaretX(l, c, labelStyle)
+		if l.RTL {
+			caretX = lx + fieldValueCaret(l, c, labelStyle, textW,
+				tree.FieldIndex(c.Text.Get(), minInt(c.Caret, len(c.Text.Get())), false))
+		}
+		l.Ops = append(l.Ops, Op{
+			Kind: Fill, Shape: RoundedRect,
+			Rect:  [4]float32{float32(caretX), float32(valueTop + 4), 2, 20},
+			Color: col.Primary, Clip: clipArr(clip),
+		})
 	}
 	if label != "" {
 		labelTint := hint
@@ -181,6 +240,7 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	l.fillRect(panel, col.SurfaceContainer, m3.ShapeExtraSmall, 0, 0, clip)
 	selectedIndex := int(s.SelectedIndex.Get())
 	multiple := s.Multiple.Get()
+	active := s.ActiveOption()
 	var chosen map[int]bool
 	if multiple {
 		chosen = make(map[int]bool, len(s.Indices.Get()))
@@ -188,11 +248,13 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			chosen[idx] = true
 		}
 	}
+	list := s.Matches()
 	for i := 0; i < rows; i++ {
-		idx := s.Scroll + i
-		if idx < 0 || idx >= len(s.Options.Get()) {
+		pos := s.Scroll + i
+		if pos < 0 || pos >= len(list) {
 			continue
 		}
+		idx := list[pos]
 		row := tree.Rect{
 			X: panel.X,
 			Y: panel.Y + tree.SelectPanelPad + float64(i)*tree.SelectRowHeight,
@@ -201,7 +263,7 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		}
 		// A picked single row stays tinted; with several the tint marks the
 		// row the keyboard is on.
-		if (!multiple && idx == selectedIndex) || (idx == s.Active && c.Focused) {
+		if (!multiple && idx == selectedIndex) || (idx == active && c.Focused) {
 			l.fillRect(row, col.SurfaceContainerHighest, 0, 0, 0, clip)
 		}
 		rowX, rowW, rowAlign := row.X+16, row.W-56, AlignStart

@@ -9,7 +9,8 @@ import (
 
 // A Select is a field that opens a list of options and keeps one. The options
 // are a plain string list, the way a chart's categories are, so a design can
-// write them inline and an app can replace them from Go.
+// write them inline and an app can replace them from Go. With multiple it
+// keeps several, and with searchable the typed field filters the options.
 //
 //	Select {
 //		label:         "Country"
@@ -31,6 +32,9 @@ type Select struct {
 	SelectedIndex Prop[float64]
 	// Multiple keeps several choices in Indices instead of one SelectedIndex.
 	Multiple Prop[bool]
+	// Searchable lets the field take text and narrows the list to the options
+	// that contain it.
+	Searchable Prop[bool]
 	// Indices holds the chosen options in multiple mode.
 	Indices ListProp[float64]
 	// Shown is the `open` property: whether the list is showing.
@@ -58,11 +62,12 @@ const (
 func (*Select) Kind() string { return "Select" }
 
 func (s *Select) namedProps() []NamedProp {
-	return append(s.propsExcept("Select", "options", "selectedIndex", "selectedIndices", "multiple", "open"),
+	return append(s.propsExcept("Select", "options", "selectedIndex", "selectedIndices", "multiple", "searchable", "open"),
 		ListPropOf(&s.NodeBase, "options", DirtyPaint, &s.Options),
 		NumberProp(&s.NodeBase, "selectedIndex", DirtyLayout, &s.SelectedIndex),
 		ListPropOf(&s.NodeBase, "selectedIndices", DirtyLayout, &s.Indices),
 		BoolProp(&s.NodeBase, "multiple", DirtyLayout, &s.Multiple),
+		BoolProp(&s.NodeBase, "searchable", DirtyLayout, &s.Searchable),
 		BoolProp(&s.NodeBase, "open", DirtyLayout, &s.Shown),
 	)
 }
@@ -167,12 +172,114 @@ func (s *Select) ToggleIndex(i int) bool {
 	return true
 }
 
+// Query is the text typed into a searchable field, which is what the open list
+// is narrowed by.
+func (s *Select) Query() string {
+	if s == nil || !s.Searchable.Get() {
+		return ""
+	}
+	return s.Text.Get()
+}
+
+// Matches returns the option indexes the open list shows, in order: every
+// option, or those that contain the query, case-insensitively.
+func (s *Select) Matches() []int {
+	if s == nil {
+		return nil
+	}
+	options := s.Options.Get()
+	query := strings.ToLower(strings.TrimSpace(s.Query()))
+	out := make([]int, 0, len(options))
+	for i, opt := range options {
+		if query == "" || strings.Contains(strings.ToLower(opt), query) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// activePos is the highlighted row's position in Matches. When the query
+// filtered the active option out, the first match takes its place.
+func (s *Select) activePos() int {
+	list := s.Matches()
+	for i, idx := range list {
+		if idx == s.Active {
+			return i
+		}
+	}
+	if len(list) > 0 {
+		return 0
+	}
+	return -1
+}
+
+// ActiveOption is the option the keyboard highlight is on, or -1 when the
+// filtered list is empty.
+func (s *Select) ActiveOption() int {
+	if s == nil {
+		return -1
+	}
+	list := s.Matches()
+	pos := s.activePos()
+	if pos < 0 {
+		return -1
+	}
+	return list[pos]
+}
+
+// MoveActive moves the highlighted row by delta in the filtered list.
+func (s *Select) MoveActive(delta int) {
+	if s == nil {
+		return
+	}
+	list := s.Matches()
+	pos := s.activePos()
+	if pos < 0 {
+		return
+	}
+	pos += delta
+	if pos < 0 {
+		pos = 0
+	}
+	if pos >= len(list) {
+		pos = len(list) - 1
+	}
+	s.Active = list[pos]
+}
+
+// PickActive picks or toggles the highlighted row, and reports whether there
+// was one to pick.
+func (s *Select) PickActive() bool {
+	if s == nil {
+		return false
+	}
+	list := s.Matches()
+	pos := s.activePos()
+	if pos < 0 {
+		return false
+	}
+	s.Active = list[pos]
+	if s.Multiple.Get() {
+		return s.ToggleIndex(s.Active)
+	}
+	s.SelectIndex(s.Active)
+	return true
+}
+
 // SetOpen opens or closes the list.
 func (s *Select) SetOpen(on bool) {
 	if s == nil || s.Shown.Get() == on {
 		return
 	}
 	s.Shown.Set(on)
+	// A searchable field starts each visit empty, so typing filters from the
+	// first letter instead of appending to the value it showed.
+	if s.Searchable.Get() {
+		s.Text.Set("")
+		s.Caret = 0
+		s.ClearSelection()
+		s.Scroll = 0
+	}
 	s.Active = int(s.SelectedIndex.Get())
 	if s.Multiple.Get() {
 		s.Active = 0
@@ -221,18 +328,23 @@ func (s *Select) SelectIndex(i int) {
 
 // EnsureVisible scrolls the panel so the active row is inside it.
 func (s *Select) EnsureVisible(rows int) {
+	list := s.Matches()
+	if len(list) == 0 {
+		s.Scroll = 0
+		return
+	}
 	if rows <= 0 {
 		rows = SelectMaxRows
 	}
-	options := len(s.Options.Get())
-	if s.Active < s.Scroll {
-		s.Scroll = s.Active
+	pos := s.activePos()
+	if pos < s.Scroll {
+		s.Scroll = pos
 	}
-	if s.Active >= s.Scroll+rows {
-		s.Scroll = s.Active - rows + 1
+	if pos >= s.Scroll+rows {
+		s.Scroll = pos - rows + 1
 	}
-	if s.Scroll > max(options-rows, 0) {
-		s.Scroll = max(options-rows, 0)
+	if s.Scroll > max(len(list)-rows, 0) {
+		s.Scroll = max(len(list)-rows, 0)
 	}
 	if s.Scroll < 0 {
 		s.Scroll = 0
@@ -243,7 +355,7 @@ func (s *Select) EnsureVisible(rows int) {
 // under the field, or above it when that leaves more room, and never more than
 // SelectMaxRows rows tall. viewport is the window.
 func (s *Select) Panel(field, viewport Rect) (Rect, int) {
-	options := len(s.Options.Get())
+	options := len(s.Matches())
 	if options == 0 {
 		return Rect{}, 0
 	}
@@ -303,10 +415,11 @@ func (s *Select) RowAt(panel Rect, y float64) int {
 		return -1
 	}
 	i := s.Scroll + row
-	if i < 0 || i >= len(s.Options.Get()) {
+	list := s.Matches()
+	if i < 0 || i >= len(list) {
 		return -1
 	}
-	return i
+	return list[i]
 }
 
 // newSelect is the zero value of a select: no choice, closed list.
@@ -316,6 +429,7 @@ func newSelect() *Select {
 		Options:       ListProp[string]{parse: listParse[string](schema.TypeString)},
 		SelectedIndex: newProp(nil, "selectedIndex", DirtyLayout, -1.0),
 		Multiple:      newProp(nil, "multiple", DirtyLayout, false),
+		Searchable:    newProp(nil, "searchable", DirtyLayout, false),
 		Indices:       ListProp[float64]{parse: listParse[float64](schema.TypeNumber)},
 		Shown:         newProp(nil, "open", DirtyLayout, false),
 	}

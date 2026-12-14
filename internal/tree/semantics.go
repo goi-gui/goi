@@ -77,6 +77,9 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		s.Expanded = n.Open.Get()
 	case *Select:
 		s.Expanded = n.Shown.Get()
+		if n.Searchable.Get() {
+			s.Editable = true
+		}
 	}
 	if kind == "Markdown" && s.Label == "" {
 		if c, ok := b.Node().(interface{ M3() *Component }); ok {
@@ -190,6 +193,9 @@ func semanticRole(kind string, b *NodeBase) string {
 func semanticValue(b *NodeBase) string {
 	switch n := b.Node().(type) {
 	case *Select:
+		if q := n.Query(); q != "" {
+			return q
+		}
 		return n.Selected()
 	case *Slider:
 		return formatSemanticNumber(n.Value.Get())
