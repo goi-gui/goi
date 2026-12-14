@@ -1,0 +1,10 @@
+size 320x200 theme=light
+layout
+Window @0,0 320x200
+  Column @0,0 320x200
+    Text #title @16,16 37.171875x24
+    Button #save @16,52 120x40
+display
+0 text "Hello" at=16,33.472 size=16 weight=500 italic=false family="" align=0 color=#1d1b20ff boxW=37.171875 clip=0,0,320,200
+1 fill rect=16,52,120,40 r=20/20/20/20 color=#6750a4ff border=#00000000/0 clip=0,0,320,200
+2 text "Save" at=16,76.788 size=14 weight=500 italic=false family="" align=1 color=#ffffffff boxW=120 clip=0,0,320,200

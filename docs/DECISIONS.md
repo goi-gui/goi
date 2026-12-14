@@ -3833,3 +3833,11 @@ second deadline covers an app that never draws.
   The overlay paints after the command palette and clamps its chip inside the
   window, using current theme roles. `Window.InspectAt` exposes the same hit
   test to Go with a small `NodeInfo`; no property panel or pinned selection yet.
+- **Golden tests snapshot layout and display-list commands headlessly.**
+  `ui/uitest.Build` runs parser, schema, tree, layout (embedded Roboto/Material
+  Symbols measurer), theme role resolution and paint into a deterministic text
+  snapshot; `Golden` compares/writes `testdata/<name>.golden` with `-update`.
+  Decorative loops freeze with ReducedMotion and clock zero. This is honest
+  about not being a pixel rasterizer (no GPU or software screenshot path yet),
+  but catches geometry/color/text/border/shadow/clip/transform regressions in
+  plain `go test`.
