@@ -416,6 +416,8 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	case "NumberField":
 		l.paintTextField(c, r, clip)
 		l.paintSelectionMenu(c, r, clip)
+	case "OTPField":
+		l.paintOTPField(c, r, clip)
 	case "SearchBar":
 		l.paintSearchBar(c, r, clip)
 		l.paintSelectionMenu(c, r, clip)

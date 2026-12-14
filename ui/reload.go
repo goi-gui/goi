@@ -208,7 +208,7 @@ func (a *App) swapTree(tr *tree.Tree) {
 		d.input.resetPointerState()
 		if focusID != "" {
 			if n, ok := tr.ByID(focusID); ok {
-				if k := n.Kind(); k == "TextField" || k == "NumberField" || k == "SearchBar" || k == "TextArea" {
+				if k := n.Kind(); k == "TextField" || k == "NumberField" || k == "OTPField" || k == "SearchBar" || k == "TextArea" {
 					d.input.focus = comp(n)
 				}
 			}
@@ -265,7 +265,7 @@ func carryOver(old, fresh *tree.Tree) {
 
 		// Text field contents and caret are user state, not Go state: keep them
 		// whenever the file did not change the literal.
-		if k := n.Kind(); k == "TextField" || k == "NumberField" || k == "SearchBar" {
+		if k := n.Kind(); k == "TextField" || k == "NumberField" || k == "OTPField" || k == "SearchBar" {
 			ti, oldTI := comp(n), comp(src)
 			if ti != nil && oldTI != nil {
 				if !tree.LiteralChanged(n.Base(), "text", src.Base()) {

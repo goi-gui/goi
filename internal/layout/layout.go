@@ -206,6 +206,9 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 	if nf, ok := b.Node().(*tree.NumberField); ok {
 		nf.SyncText()
 	}
+	if of, ok := b.Node().(*tree.OTPField); ok {
+		of.SyncValue()
+	}
 	kids := visibleChildren(b)
 	// A table places its own header and rows; the generic flow would treat a
 	// column as a child box.
@@ -1586,6 +1589,16 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 	}
 	if cm, ok := k.Node().(*tree.ContextMenu); ok {
 		return e.contextMenuNatural(k, cm, availW, availH)
+	}
+	if otp, ok := k.Node().(*tree.OTPField); ok {
+		w, h := otp.Natural()
+		if v := k.Width(); v >= 0 {
+			w = v
+		}
+		if v := k.Height(); v >= 0 {
+			h = v
+		}
+		return w, h
 	}
 	if cv, ok := e.componentOf(k); ok {
 		mt := e.metricsFor(k, cv)

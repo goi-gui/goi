@@ -1059,6 +1059,14 @@ func newM3Component(name string) Node {
 		}
 		ti.Max.Set(1)
 		return ti
+	case "OTPField":
+		c := &OTPField{
+			Component: newComponent(),
+			Length:    newProp(nil, "length", DirtyLayout, 6.0),
+			Value:     newProp(nil, "value", DirtyLayout, ""),
+		}
+		c.Keyboard = newProp(nil, "keyboardType", DirtyPaint, "number")
+		return c
 	case "NumberField":
 		nf := &NumberField{TextField: TextField{
 			Component: newComponent(),

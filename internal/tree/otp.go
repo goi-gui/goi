@@ -1,0 +1,131 @@
+package tree
+
+import (
+	"math"
+	"strings"
+)
+
+// OTPField is a one-time-code input: a row of single-character cells, one per
+// digit. The value is the code and the text is its display; typing fills the
+// next free cell, a press puts the caret in a cell, and Enter submits.
+type OTPField struct {
+	Component
+	// Length is how many cells the code has.
+	Length Prop[float64]
+	// Value is the code the app reads. It is written back on every edit and
+	// copied into the text on layout when the design changes it.
+	Value Prop[string]
+}
+
+// OTP geometry: a 48dp cell with an 8dp gap; a row that does not fit shrinks
+// its cells instead of running past the field.
+const (
+	OTPCellSize = 48.0
+	OTPCellMaxH = 56.0
+	OTPGap      = 8.0
+	OTPMaxCells = 12
+)
+
+// Kind implements Node.
+func (*OTPField) Kind() string { return "OTPField" }
+
+func (c *OTPField) namedProps() []NamedProp {
+	return append(c.propsExcept("OTPField", "length", "value"),
+		NumberProp(&c.NodeBase, "length", DirtyLayout, &c.Length),
+		StringProp(&c.NodeBase, "value", &c.Value))
+}
+
+// CellCount is the number of cells, clamped to a sane row.
+func (c *OTPField) CellCount() int {
+	n := int(c.Length.Get() + 0.5)
+	if n < 1 {
+		n = 1
+	}
+	if n > OTPMaxCells {
+		n = OTPMaxCells
+	}
+	return n
+}
+
+// Code keeps only the digits of s and cuts it to the cell count.
+func (c *OTPField) Code(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' && b.Len() < c.CellCount() {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// Cells places the row inside a painted field box: cells are at most 48dp
+// square and 8dp apart, and the whole run is centred.
+func (c *OTPField) Cells(r Rect) []Rect {
+	n := c.CellCount()
+	gap := OTPGap
+	size := OTPCellSize
+	if need := float64(n)*size + float64(n-1)*gap; need > r.W {
+		size = (r.W - float64(n-1)*gap) / float64(n)
+		size = maxf(size, 16)
+	}
+	runW := float64(n)*size + float64(n-1)*gap
+	h := math.Min(size, math.Min(r.H, OTPCellMaxH))
+	x := r.X + maxf((r.W-runW)/2, 0)
+	y := r.Y + (r.H-h)/2
+	out := make([]Rect, n)
+	for i := range out {
+		out[i] = Rect{X: x + float64(i)*(size+gap), Y: y, W: size, H: h}
+	}
+	return out
+}
+
+// CellAt returns the cell under a window point, or -1.
+func (c *OTPField) CellAt(r Rect, x float64) int {
+	for i, cell := range c.Cells(r) {
+		if x >= cell.X && x < cell.Right() {
+			return i
+		}
+	}
+	return -1
+}
+
+// ActiveCell is the cell the caret is in. Focus puts the caret after the code,
+// so the first empty cell takes the outline, and a press moves it to the cell
+// under the pointer even when the code is full.
+func (c *OTPField) ActiveCell() int {
+	n := c.CellCount()
+	i := c.Caret
+	if i < 0 {
+		return 0
+	}
+	if i >= n {
+		return n - 1
+	}
+	return i
+}
+
+// Natural is the row's size: cells and gaps, plus the supporting line.
+func (c *OTPField) Natural() (w, h float64) {
+	n := c.CellCount()
+	w = float64(n)*OTPCellSize + float64(n-1)*OTPGap
+	h = OTPCellMaxH
+	if c.Supporting.Get() != "" {
+		h += 20
+	}
+	return w, h
+}
+
+// SyncValue writes the design's value into the text, unless the reader is
+// typing. It also cuts a code the length shrank under.
+func (c *OTPField) SyncValue() {
+	if c.Focused {
+		return
+	}
+	want := c.Code(c.Value.Get())
+	if c.Text.Get() != want {
+		c.Text.Set(want)
+	}
+	if c.Value.Get() != want {
+		c.Value.Set(want)
+	}
+}

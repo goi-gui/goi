@@ -422,7 +422,7 @@ func readOnly(c *tree.Component) bool { return c != nil && c.ReadOnly.Get() }
 func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
-		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField", "NumberField",
+		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField", "NumberField", "OTPField",
 		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "MenuButton", "Tab", "Card", "NavigationItem",
 		"DatePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
@@ -1301,6 +1301,16 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	if field != nil {
 		i.setKbd(field.Base().Node())
 		i.setFocus(field)
+		if of, ok := field.Base().Node().(*tree.OTPField); ok && button == 0 {
+			r := paint.TextFieldBox(absoluteRect(of), field.Supporting.Get() != "")
+			if cell := of.CellAt(r, x); cell >= 0 {
+				field.Caret = minInt(cell, len(of.Text.Get()))
+			}
+			field.ResetCaretBlink()
+			field.Base().MarkDirty(tree.DirtyPaint)
+			i.markDirty()
+			return
+		}
 		if button == 0 {
 			i.textField = field
 			i.selecting = true
@@ -3662,7 +3672,7 @@ func isTextField(c *tree.Component) bool {
 		return cp.HexActive
 	}
 	switch n.Kind() {
-	case "TextField", "NumberField", "SearchBar", "TextArea":
+	case "TextField", "NumberField", "OTPField", "SearchBar", "TextArea":
 		return true
 	}
 	return false
@@ -3716,6 +3726,15 @@ func (i *interactor) imeSync() {
 	kind := i.keyboardType(f)
 	n := i.focusNode(f)
 	if n == nil {
+		return
+	}
+	if of, ok := f.Base().Node().(*tree.OTPField); ok {
+		box := paint.TextFieldBox(absoluteRect(n), f.Supporting.Get() != "")
+		cells := of.Cells(box)
+		if len(cells) > 0 {
+			cell := cells[of.ActiveCell()]
+			d.win.SetTextInput(true, cell.X+cell.W/2, cell.Y+cell.H/2, 2, 20, "number")
+		}
 		return
 	}
 	if isMultiline(f) {
@@ -4342,6 +4361,9 @@ func (i *interactor) setFocus(c *tree.Component) {
 	}
 	i.focus = c
 	if c != nil {
+		if of, ok := c.Base().Node().(*tree.OTPField); ok {
+			c.Caret = len(of.Text.Get())
+		}
 		c.Focused = true
 		c.ResetCaretBlink()
 		c.Base().SetStateFocused(true)
@@ -4642,7 +4664,7 @@ func (i *interactor) commitNumber(nf *tree.NumberField) {
 func fieldAt(n tree.Node) *tree.Component {
 	for n != nil {
 		switch n.Kind() {
-		case "TextField", "NumberField", "SearchBar", "TextArea":
+		case "TextField", "NumberField", "OTPField", "SearchBar", "TextArea":
 			return comp(n)
 		}
 		if n.Base().Click.Len() > 0 {
@@ -4766,6 +4788,9 @@ func (i *interactor) applyEdit(f *tree.Component, s string, caret int) {
 		return
 	}
 	f.Text.Set(s)
+	if of, ok := f.Base().Node().(*tree.OTPField); ok {
+		of.Value.Set(s)
+	}
 	f.Caret = caret
 	f.ClearSelection()
 	f.ResetCaretBlink()
@@ -4949,7 +4974,7 @@ func fieldTextStart(n tree.Node) float64 {
 // 52dp search inset.
 func fieldTextBox(n tree.Node) tree.Rect {
 	box := absoluteRect(n)
-	if c := comp(n); c != nil && (n.Kind() == "TextField" || n.Kind() == "NumberField") {
+	if c := comp(n); c != nil && (n.Kind() == "TextField" || n.Kind() == "NumberField" || n.Kind() == "OTPField") {
 		box = paint.TextFieldBox(box, c.Supporting.Get() != "")
 	}
 	if n.Kind() == "ColorPicker" {
@@ -4972,6 +4997,13 @@ func fieldTextBox(n tree.Node) tree.Rect {
 	}
 	if n.Kind() == "NumberField" {
 		w -= tree.NumberStepperWidth
+	}
+	if otp, ok := n.(*tree.OTPField); ok {
+		cells := otp.Cells(box)
+		if len(cells) > 0 {
+			cell := cells[otp.ActiveCell()]
+			return tree.Rect{X: cell.X, Y: cell.Y, W: cell.W, H: cell.H}
+		}
 	}
 	return tree.Rect{X: x, Y: box.Y, W: w, H: box.H}
 }
@@ -5316,7 +5348,17 @@ func (i *interactor) insert(f *tree.Component, text string) {
 		a, b = x, y
 	}
 	ns, caret := s[:a]+text+s[b:], a+len(text)
-	if tf := textField(f); tf != nil {
+	if of, ok := f.Base().Node().(*tree.OTPField); ok {
+		if utf8.RuneCountInString(text) == 1 && b == a && a < len(s) {
+			_, size := utf8.DecodeRuneInString(s[a:])
+			b = a + size
+		}
+		ns, caret = tree.InputInsert("0123456789", "", s, a, b, text)
+		ns = of.Code(ns)
+		if caret > len(ns) {
+			caret = len(ns)
+		}
+	} else if tf := textField(f); tf != nil {
 		ns, caret = tree.InputInsert(tf.Type.Get(), tf.Mask.Get(), s, a, b, text)
 	} else if colorPickerOf(f) != nil {
 		ns, caret = tree.InputInsert(colorHexRunes, "", s, a, b, text)

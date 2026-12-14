@@ -45,6 +45,7 @@ var Kinds = []Kind{
 	// Text input.
 	{"TextField", false},
 	{"NumberField", false},
+	{"OTPField", false},
 	{"SearchBar", false},
 	{"TextArea", false},
 	{"Select", false},
@@ -136,6 +137,7 @@ var props = map[string][]string{
 	"Rating":           {"value", "stars", "readOnly", "disabled"},
 	"TextField":        {"label", "text", "placeholder", "supporting", "error", "leadingIcon", "leadingIconColor", "leadingIconSize", "leadingIconWidth", "leadingIconHeight", "trailingIcon", "trailingIconColor", "trailingIconSize", "trailingIconWidth", "trailingIconHeight", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "keyboardType", "autoFocus"},
 	"NumberField":      {"label", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "value", "min", "max", "step", "autoFocus"},
+	"OTPField":         {"length", "value", "supporting", "error", "disabled", "readOnly", "autoFocus"},
 	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Tooltip":          {"text"},
 	"Card":             {"label", "supporting", "variant", "disabled"},
@@ -307,6 +309,7 @@ var kindDefaults = map[string]map[string]any{
 	"Tabs":        {"variant": "secondary"},
 	"Popover":     {"align": "start"},
 	"NumberField": {"step": 1.0},
+	"OTPField":    {"length": 6.0},
 	"Breadcrumb":  {"spacing": 32.0},
 	// A skeleton's variant picks the way it says "loading"; shimmer is the
 	// band that sweeps, pulse breathes the block.
@@ -371,6 +374,10 @@ func TypeOfFor(kind, name string) PropType {
 	if kind == "TableCell" && name == "value" {
 		return Scalar
 	}
+	// A select or slider value is a number; an OTP field's is the code string.
+	if kind == "OTPField" && name == "value" {
+		return String
+	}
 	// A Mermaid chart's `data` is source text; a Geom's is coordinate pairs.
 	if kind == "Mermaid" && name == "data" {
 		return String
@@ -391,7 +398,7 @@ func TypeOf(name string) PropType {
 		"grid", "axis", "legend", "values", "stacked", "horizontal", "smooth", "points",
 		"disablePan", "disableZoom", "reverseTileColors":
 		return Bool
-	case "value", "end", "center", "min", "max", "step", "spacing", "gap", "size", "hourFormat", "separatorSize",
+	case "value", "end", "center", "min", "max", "step", "length", "spacing", "gap", "size", "hourFormat", "separatorSize",
 		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink",
 		"innerRadius", "startAngle", "thickness", "zoom",
 		"barRadius", "barGap", "barBorderThickness", "fontSize", "scrollback",
