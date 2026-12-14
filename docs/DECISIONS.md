@@ -3897,3 +3897,12 @@ second deadline covers an app that never draws.
   behind markers and each item draws either a small dot or a tinted icon circle
   plus ellipsized text lines. Item color/error drive the marker tint; lineColor
   overrides the rail; RTL mirrors the rail to the trailing side.
+- **TransferList is a self-painted dual list over an index list.** `options`
+  holds the labels and `selectedIndices` lists the target pane's option indexes,
+  normalized and kept in option order in both panes. Geometry lives in
+  `tree.TransferLayoutOf` so paint and input share the pane, row and button
+  rectangles; the component keeps one cursor per pane and scroll offsets that
+  paint and input clamp to the visible row count. Arrow buttons move only the
+  highlighted row (keyboard Enter/Space does the same); moving emits Select with
+  the moved option's index. The panes mirror sides, icons and text alignment in
+  RTL.

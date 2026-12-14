@@ -1812,6 +1812,9 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 	if _, ok := k.Node().(*tree.Stepper); ok {
 		return e.stepperNatural(k, availW, availH)
 	}
+	if tl, ok := k.Node().(*tree.TransferList); ok {
+		return e.transferListNatural(k, tl, availW)
+	}
 	if _, ok := k.Node().(*tree.Timeline); ok {
 		return e.timelineNatural(k, availW)
 	}
@@ -2608,6 +2611,33 @@ func (e *Engine) timelineChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 		e.children(k, w, ih)
 		y += ih
 	}
+}
+
+// transferListNatural measures a dual-list selector: it fills the offered
+// width and reserves a header plus up to five rows by default, unless the
+// design declares a height.
+func (e *Engine) transferListNatural(k *tree.NodeBase, tl *tree.TransferList, availW float64) (float64, float64) {
+	pe, be := k.PaddingEdges(), k.BorderEdges()
+	insetH := pe.Top + pe.Bottom + be.Top + be.Bottom
+	w := availW
+	if v := k.Width(); v >= 0 {
+		w = v
+	}
+	if availW <= 0 && k.Width() < 0 {
+		w = 360
+	}
+	rows := len(tl.Options.Get())
+	if rows < 1 {
+		rows = 1
+	}
+	if rows > tree.TransferDefaultRows {
+		rows = tree.TransferDefaultRows
+	}
+	h := tree.TransferHeader + float64(rows)*tree.TransferRow
+	if v := k.Height(); v >= 0 {
+		h = v
+	}
+	return w, h + insetH
 }
 
 // stepperNatural measures a Stepper: horizontal steps share one height, while

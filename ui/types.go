@@ -209,6 +209,7 @@ type (
 	Banner           = tree.Banner
 	Rating           = tree.Rating
 	Pagination       = tree.Pagination
+	TransferList     = tree.TransferList
 	Stepper          = tree.Stepper
 	Step             = tree.Step
 	Timeline         = tree.Timeline

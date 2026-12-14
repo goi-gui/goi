@@ -445,6 +445,8 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.paintAccordion(c, r, clip)
 	case "Pagination":
 		l.paintPagination(c, r, clip)
+	case "TransferList":
+		l.paintTransferList(c, r, clip)
 	case "Stepper":
 		l.paintStepper(c, r, clip)
 	case "Step":

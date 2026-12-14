@@ -1,6 +1,9 @@
 package tree
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // Semantic is one node's accessible description: the role, name, hint, value
 // and state a screen reader reads. It is derived from the node's kind and
@@ -94,6 +97,10 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 	case *TimelineItem:
 		if s.Value == "" {
 			s.Value = n.Time.Get()
+		}
+	case *TransferList:
+		if s.Value == "" {
+			s.Value = strings.Join(n.SelectedValues(), ", ")
 		}
 	}
 	if kind == "Markdown" && s.Label == "" {
@@ -193,6 +200,8 @@ func semanticRole(kind string, b *NodeBase) string {
 		return "list"
 	case "TimelineItem":
 		return "listitem"
+	case "TransferList":
+		return "listbox"
 	case "Menubar":
 		return "menubar"
 	case "Tabs":

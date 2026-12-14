@@ -50,6 +50,7 @@ var Kinds = []Kind{
 	{"TextArea", false},
 	{"RichTextEditor", false},
 	{"Select", false},
+	{"TransferList", false},
 	// Containment.
 	{"Card", true},
 	{"Accordion", true},
@@ -195,6 +196,7 @@ var props = map[string][]string{
 	"TextArea":         {"label", "text", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "keyboardType", "autoFocus", "autofill"},
 	"RichTextEditor":   {"text", "placeholder", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Select":           {"label", "placeholder", "options", "selectedIndex", "selectedIndices", "multiple", "searchable", "open", "supporting", "error", "variant", "disabled", "readOnly", "leadingIcon", "filledIcon", "filledLeadingIcon"},
+	"TransferList":     {"options", "selectedIndices", "sourceLabel", "targetLabel"},
 	"Code":             {"text", "language", "variant", "showCopy", "editable"},
 	"Terminal":         {"fontSize", "scrollback", "foreground"},
 	"WebView":          {"src", "html", "baseURL", "userAgent", "zoom", "devtools"},
@@ -328,8 +330,9 @@ var kindDefaults = map[string]map[string]any{
 	"Breadcrumb":     {"spacing": 32.0},
 	// A skeleton's variant picks the way it says "loading"; shimmer is the
 	// band that sweeps, pulse breathes the block.
-	"Skeleton": {"variant": "shimmer"},
-	"Stepper":  {"active": 0.0, "orientation": "horizontal", "linear": true},
+	"Skeleton":     {"variant": "shimmer"},
+	"Stepper":      {"active": 0.0, "orientation": "horizontal", "linear": true},
+	"TransferList": {"sourceLabel": "Available", "targetLabel": "Selected"},
 }
 
 // slots lists the child slots a built-in component declares, by bare name. A

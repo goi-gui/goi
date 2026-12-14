@@ -466,7 +466,7 @@ func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField", "NumberField", "OTPField",
-		"SearchBar", "Select", "Pagination", "Rating", "Stepper", "Step", "TreeItem", "ListItem", "MenuItem", "MenuButton", "CommandPalette", "Accordion", "Tab", "Card", "NavigationItem",
+		"SearchBar", "Select", "TransferList", "Pagination", "Rating", "Stepper", "Step", "TreeItem", "ListItem", "MenuItem", "MenuButton", "CommandPalette", "Accordion", "Tab", "Card", "NavigationItem",
 		"DatePicker", "DateRangePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
@@ -1873,6 +1873,10 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 				}
 			}
 		}
+	case "TransferList":
+		if tl, ok := n.(*tree.TransferList); ok && !readOnly(c) {
+			i.transferActivate(n, tl, x, y)
+		}
 	case "Step":
 		if step, ok := n.(*tree.Step); ok {
 			if st, idx := step.ParentStepper(); st != nil {
@@ -3051,6 +3055,40 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 		i.markDirty()
 		return
 	}
+	// A wheel over a transfer list's pane scrolls that pane's rows; at an end
+	// it falls through so the page behind keeps moving.
+	if tl := transferListAt(i.hit(i.cursorX, i.cursorY)); tl != nil &&
+		!tl.Disabled.Get() && !tl.ReadOnly.Get() {
+		r := absoluteRect(tl)
+		lay := tree.TransferLayoutOf(r, i.windowRTL())
+		step := int(math.Round(panY / tree.TransferRow))
+		if step == 0 {
+			if panY > 0 {
+				step = 1
+			} else if panY < 0 {
+				step = -1
+			}
+		}
+		if step != 0 {
+			if lay.SourcePane.Contains(i.cursorX, i.cursorY) {
+				before := tl.SourceScroll
+				tl.SourceScroll += step
+				tl.ClampScroll(lay.Rows)
+				if tl.SourceScroll != before {
+					i.markDirty()
+					return
+				}
+			} else if lay.TargetPane.Contains(i.cursorX, i.cursorY) {
+				before := tl.TargetScroll
+				tl.TargetScroll += step
+				tl.ClampScroll(lay.Rows)
+				if tl.TargetScroll != before {
+					i.markDirty()
+					return
+				}
+			}
+		}
+	}
 	// The wheel zooms the map under the pointer, around the point under it,
 	// instead of scrolling the page behind it. A notch away from the user zooms
 	// in, which is the reverse of the usual scroll direction.
@@ -3801,6 +3839,9 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 			return
 		}
 		if pg, ok := i.kbd.(*tree.Pagination); ok && i.paginationKey(pg, k) {
+			return
+		}
+		if tl, ok := i.kbd.(*tree.TransferList); ok && i.transferKey(i.kbd, tl, k) {
 			return
 		}
 		if rt, ok := i.kbd.(*tree.Rating); ok && !rt.ReadOnly.Get() {
@@ -5036,6 +5077,239 @@ func (i *interactor) accessibilityAction(n tree.Node, action, text string) {
 		i.applyEdit(c, text, len(text))
 		i.imeSync()
 	}
+}
+
+// transferListAt returns the TransferList at or above a hit node, if any.
+func transferListAt(n tree.Node) *tree.TransferList {
+	for ; n != nil; n = n.Base().Parent() {
+		if tl, ok := n.(*tree.TransferList); ok {
+			return tl
+		}
+	}
+	return nil
+}
+
+// transferPosition finds an option index in a pane's display order, or -1.
+func transferPosition(items []int, index int) int {
+	for i, v := range items {
+		if v == index {
+			return i
+		}
+	}
+	return -1
+}
+
+// transferEnsure scrolls a pane just enough to show row pos within rows.
+func transferEnsure(scroll *int, pos, rows, total int) {
+	if rows < 1 {
+		rows = 1
+	}
+	maxScroll := total - rows
+	if maxScroll < 0 {
+		maxScroll = 0
+	}
+	if pos < *scroll {
+		*scroll = pos
+	}
+	if pos >= *scroll+rows {
+		*scroll = pos - rows + 1
+	}
+	if *scroll > maxScroll {
+		*scroll = maxScroll
+	}
+	if *scroll < 0 {
+		*scroll = 0
+	}
+}
+
+// transferActivate handles a press on a pane row or one of the arrow buttons.
+func (i *interactor) transferActivate(n tree.Node, tl *tree.TransferList, x, y float64) {
+	if tl.ReadOnly.Get() {
+		return
+	}
+	r := absoluteRect(n)
+	lay := tree.TransferLayoutOf(r, i.windowRTL())
+	if lay.MoveToTarget.Contains(x, y) {
+		i.transferMove(tl, true, lay)
+		return
+	}
+	if lay.MoveToSource.Contains(x, y) {
+		i.transferMove(tl, false, lay)
+		return
+	}
+	if lay.SourcePane.Contains(x, y) {
+		tl.ActivePane = 0
+		if y >= lay.SourceBody.Y && y < lay.SourceBody.Y+lay.SourceBody.H {
+			row := int((y-lay.SourceBody.Y)/tree.TransferRow) + tl.SourceScroll
+			items := tl.SourceIndices()
+			if row >= 0 && row < len(items) {
+				tl.SourceCursor = items[row]
+			}
+		}
+		i.markDirty()
+		return
+	}
+	if lay.TargetPane.Contains(x, y) {
+		tl.ActivePane = 1
+		if y >= lay.TargetBody.Y && y < lay.TargetBody.Y+lay.TargetBody.H {
+			row := int((y-lay.TargetBody.Y)/tree.TransferRow) + tl.TargetScroll
+			items := tl.TargetIndices()
+			if row >= 0 && row < len(items) {
+				tl.TargetCursor = items[row]
+			}
+		}
+		i.markDirty()
+	}
+}
+
+// transferMove moves the highlighted row across the panes, then places the
+// cursors on the next row the same pane and on the moved row in the other.
+func (i *interactor) transferMove(tl *tree.TransferList, fromSource bool, lay tree.TransferLayout) bool {
+	if tl.Disabled.Get() || tl.ReadOnly.Get() {
+		return false
+	}
+	rows := lay.Rows
+	moved := false
+	if fromSource {
+		if !tl.CanMoveToTarget() {
+			return false
+		}
+		idx := tl.SourceCursor
+		pos := transferPosition(tl.SourceIndices(), idx)
+		if !tl.MoveToTarget(idx) {
+			return false
+		}
+		moved = true
+		src := tl.SourceIndices()
+		if len(src) == 0 {
+			tl.SourceCursor, tl.SourceScroll = -1, 0
+		} else {
+			if pos < 0 || pos >= len(src) {
+				pos = len(src) - 1
+			}
+			tl.SourceCursor = src[pos]
+			transferEnsure(&tl.SourceScroll, pos, rows, len(src))
+		}
+		dst := tl.TargetIndices()
+		tl.TargetCursor = idx
+		if p := transferPosition(dst, idx); p >= 0 {
+			transferEnsure(&tl.TargetScroll, p, rows, len(dst))
+		}
+	} else {
+		if !tl.CanMoveToSource() {
+			return false
+		}
+		idx := tl.TargetCursor
+		pos := transferPosition(tl.TargetIndices(), idx)
+		if !tl.MoveToSource(idx) {
+			return false
+		}
+		moved = true
+		dst := tl.TargetIndices()
+		if len(dst) == 0 {
+			tl.TargetCursor, tl.TargetScroll = -1, 0
+		} else {
+			if pos < 0 || pos >= len(dst) {
+				pos = len(dst) - 1
+			}
+			tl.TargetCursor = dst[pos]
+			transferEnsure(&tl.TargetScroll, pos, rows, len(dst))
+		}
+		src := tl.SourceIndices()
+		tl.SourceCursor = idx
+		if p := transferPosition(src, idx); p >= 0 {
+			transferEnsure(&tl.SourceScroll, p, rows, len(src))
+		}
+	}
+	tl.ClampScroll(rows)
+	if moved {
+		i.markDirty()
+	}
+	return moved
+}
+
+// transferKey drives a focused transfer list: Up/Down move in the active pane,
+// Left/Right switch panes, Home/End jump, Enter/Space transfer the cursor row.
+func (i *interactor) transferKey(n tree.Node, tl *tree.TransferList, k tree.Key) bool {
+	if tl.Disabled.Get() || tl.ReadOnly.Get() {
+		return false
+	}
+	r := absoluteRect(n)
+	lay := tree.TransferLayoutOf(r, i.windowRTL())
+	rows := lay.Rows
+	source := tl.ActivePane == 0
+	items := tl.SourceIndices()
+	cursor := tl.SourceCursor
+	if !source {
+		items = tl.TargetIndices()
+		cursor = tl.TargetCursor
+	}
+	switch k {
+	case tree.KeyUp, tree.KeyDown, tree.KeyHome, tree.KeyEnd:
+		if len(items) == 0 {
+			return true
+		}
+		pos := transferPosition(items, cursor)
+		switch k {
+		case tree.KeyUp:
+			if pos < 0 {
+				pos = 0
+			} else {
+				pos--
+			}
+		case tree.KeyDown:
+			if pos < 0 {
+				pos = 0
+			} else {
+				pos++
+			}
+		case tree.KeyHome:
+			pos = 0
+		case tree.KeyEnd:
+			pos = len(items) - 1
+		}
+		if pos < 0 {
+			pos = 0
+		}
+		if pos >= len(items) {
+			pos = len(items) - 1
+		}
+		if source {
+			tl.SourceCursor = items[pos]
+			transferEnsure(&tl.SourceScroll, pos, rows, len(items))
+		} else {
+			tl.TargetCursor = items[pos]
+			transferEnsure(&tl.TargetScroll, pos, rows, len(items))
+		}
+		i.markDirty()
+		return true
+	case tree.KeyLeft, tree.KeyRight:
+		toTarget := tree.KeyRight
+		if i.windowRTL() {
+			toTarget = tree.KeyLeft
+		}
+		if k == toTarget {
+			tl.ActivePane = 1
+			dst := tl.TargetIndices()
+			if transferPosition(dst, tl.TargetCursor) < 0 && len(dst) > 0 {
+				tl.TargetCursor = dst[0]
+				transferEnsure(&tl.TargetScroll, 0, rows, len(dst))
+			}
+		} else {
+			tl.ActivePane = 0
+			src := tl.SourceIndices()
+			if transferPosition(src, tl.SourceCursor) < 0 && len(src) > 0 {
+				tl.SourceCursor = src[0]
+				transferEnsure(&tl.SourceScroll, 0, rows, len(src))
+			}
+		}
+		i.markDirty()
+		return true
+	case tree.KeyEnter, tree.KeySpace:
+		i.transferMove(tl, source, lay)
+		return true
+	}
+	return false
 }
 
 // selectTreeItem makes one row the selected row of its tree, clearing the
