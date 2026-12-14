@@ -466,7 +466,7 @@ func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField", "NumberField", "OTPField",
-		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "MenuButton", "CommandPalette", "Accordion", "Tab", "Card", "NavigationItem",
+		"SearchBar", "Select", "Pagination", "Rating", "Stepper", "Step", "TreeItem", "ListItem", "MenuItem", "MenuButton", "CommandPalette", "Accordion", "Tab", "Card", "NavigationItem",
 		"DatePicker", "DateRangePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
@@ -493,6 +493,13 @@ func (i *interactor) activatable(n tree.Node, x, y float64) bool {
 		}
 		r := absoluteRect(n)
 		return y >= r.Y && y < r.Y+acc.HeaderHeight()
+	}
+	if step, ok := n.(*tree.Step); ok {
+		st, idx := step.ParentStepper()
+		if st == nil {
+			return false
+		}
+		return st.StepClickable(idx, step.Disabled.Get())
 	}
 	if ti, ok := n.(*tree.TreeItem); ok {
 		if ti.Disabled.Get() {
@@ -1864,6 +1871,12 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 				default:
 					pg.SetPage(btn.Index)
 				}
+			}
+		}
+	case "Step":
+		if step, ok := n.(*tree.Step); ok {
+			if st, idx := step.ParentStepper(); st != nil {
+				st.SelectStep(idx, step.Disabled.Get())
 			}
 		}
 	}

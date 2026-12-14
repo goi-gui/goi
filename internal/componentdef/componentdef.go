@@ -82,6 +82,8 @@ var Kinds = []Kind{
 	{"NavigationItem", false},
 	{"Breadcrumb", true},
 	{"Pagination", false},
+	{"Stepper", true},
+	{"Step", false},
 	{"Tabs", true},
 	{"Tab", false},
 	// Status and progress.
@@ -171,6 +173,8 @@ var props = map[string][]string{
 	"NavigationItem":   {"label", "leadingIcon", "filledIcon", "filledLeadingIcon", "disabled", "selected", "labelColor", "selectedLabelColor", "iconColor", "selectedIconColor", "selectedContainerColor"},
 	"Breadcrumb":       {"separator", "separatorColor", "separatorSize"},
 	"Pagination":       {"page", "pages"},
+	"Stepper":          {"active", "orientation", "linear"},
+	"Step":             {"label", "supporting", "error", "disabled"},
 	"Tabs":             {"variant"},
 	"Tab":              {"label", "leadingIcon", "filledIcon", "filledLeadingIcon", "disabled", "selected"},
 	"LinearProgress":   {"variant", "value", "min", "max", "thickness"},
@@ -321,6 +325,7 @@ var kindDefaults = map[string]map[string]any{
 	// A skeleton's variant picks the way it says "loading"; shimmer is the
 	// band that sweeps, pulse breathes the block.
 	"Skeleton": {"variant": "shimmer"},
+	"Stepper":  {"active": 0.0, "orientation": "horizontal", "linear": true},
 }
 
 // slots lists the child slots a built-in component declares, by bare name. A
@@ -405,13 +410,13 @@ func TypeOfFor(kind, name string) PropType {
 func TypeOf(name string) PropType {
 	switch name {
 	case "disabled", "readOnly", "checked", "selected", "expanded", "show", "showCopy", "showTooltip", "animated", "obscureText", "autoFocus", "resizable", "wrap", "truncate", "devtools", "error", "open", "multiple", "searchable", "editable",
-		"filledIcon", "filledLeadingIcon", "filledTrailingIcon",
+		"filledIcon", "filledLeadingIcon", "filledTrailingIcon", "linear",
 		"sortable", "numeric", "striped", "showHeader", "stickyHeader", "sortAscending",
 		"grid", "axis", "legend", "values", "stacked", "horizontal", "smooth", "points",
 		"disablePan", "disableZoom", "reverseTileColors":
 		return Bool
 	case "value", "end", "center", "min", "max", "step", "length", "spacing", "gap", "size", "hourFormat", "separatorSize",
-		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink", "frozenColumns",
+		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink", "frozenColumns", "active",
 		"innerRadius", "startAngle", "thickness", "zoom",
 		"barRadius", "barGap", "barBorderThickness", "fontSize", "scrollback",
 		"leadingIconSize", "leadingIconWidth", "leadingIconHeight",
@@ -482,7 +487,7 @@ func EnumValuesFor(kind, name string) []string {
 			return v
 		}
 	}
-	if name == "orientation" && kind == "Slider" {
+	if name == "orientation" && (kind == "Slider" || kind == "Stepper") {
 		return orientationValues
 	}
 	if name == "selectable" && kind == "Table" {

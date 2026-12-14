@@ -87,6 +87,10 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		if n.Searchable.Get() {
 			s.Editable = true
 		}
+	case *Step:
+		if st, idx := n.ParentStepper(); st != nil {
+			s.Selected = idx == st.Current()
+		}
 	}
 	if kind == "Markdown" && s.Label == "" {
 		if c, ok := b.Node().(interface{ M3() *Component }); ok {
@@ -177,6 +181,10 @@ func semanticRole(kind string, b *NodeBase) string {
 		return "columnheader"
 	case "Menu":
 		return "menu"
+	case "Stepper":
+		return "list"
+	case "Step":
+		return "listitem"
 	case "Menubar":
 		return "menubar"
 	case "Tabs":

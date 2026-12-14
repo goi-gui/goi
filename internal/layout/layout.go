@@ -295,6 +295,8 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 			e.buttonChildren(b, kids, cw, ch, insetL, insetT)
 		case "ButtonGroup", "Row", "Toolbar", "Breadcrumb":
 			e.linear(b, kids, cw, ch, insetL, true, insetT)
+		case "Stepper":
+			e.stepperChildren(b, kids, cw, ch, insetL, insetT)
 		case "TreeItem":
 			e.treeItemChildren(b, kids, w, h, insetL, insetT)
 		case "Accordion":
@@ -1805,6 +1807,21 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 	if ti, ok := k.Node().(*tree.TreeItem); ok {
 		return e.treeItemNatural(k, ti, availW)
 	}
+	if _, ok := k.Node().(*tree.Stepper); ok {
+		return e.stepperNatural(k, availW, availH)
+	}
+	if st, ok := k.Node().(*tree.Step); ok {
+		pe, be := k.PaddingEdges(), k.BorderEdges()
+		w, h := 120.0, st.BoxHeight(false)
+		if v := k.Width(); v >= 0 {
+			w = v
+		}
+		if v := k.Height(); v >= 0 {
+			h = v
+		}
+		return w + pe.Left + pe.Right + be.Left + be.Right,
+			h + pe.Top + pe.Bottom + be.Top + be.Bottom
+	}
 	if k.Node().Kind() == "Popover" {
 		return e.popoverNatural(k, availW, availH)
 	}
@@ -2530,6 +2547,103 @@ func (e *Engine) contextMenuChildren(b *tree.NodeBase, cm *tree.ContextMenu, kid
 }
 
 // containerNatural is the auto size of Column, Row and Stack.
+// stepperNatural measures a Stepper: horizontal steps share one height, while
+// vertical steps stack their own heights. A Stepper fills the width offered,
+// like a chart or a bar.
+func (e *Engine) stepperNatural(k *tree.NodeBase, availW, availH float64) (float64, float64) {
+	st, ok := k.Node().(*tree.Stepper)
+	if !ok {
+		return 0, 0
+	}
+	pe, be := k.PaddingEdges(), k.BorderEdges()
+	insetH := pe.Top + pe.Bottom + be.Top + be.Bottom
+	n := 0
+	maxH, sumH := 0.0, 0.0
+	for _, kid := range visibleChildren(k) {
+		s, ok := kid.Node().(*tree.Step)
+		if !ok {
+			continue
+		}
+		n++
+		h := s.BoxHeight(st.Vertical())
+		if v := kid.Height(); v >= 0 {
+			h = v
+		}
+		if h > maxH {
+			maxH = h
+		}
+		sumH += h
+	}
+	w := availW
+	if v := k.Width(); v >= 0 {
+		w = v
+	}
+	if availW <= 0 && k.Width() < 0 {
+		if st.Vertical() {
+			w = 180
+		} else {
+			w = float64(max(n, 1)) * 120
+		}
+	}
+	h := maxH
+	if st.Vertical() {
+		h = sumH
+	}
+	return w, h + insetH
+}
+
+// stepperChildren places steps: equal-width columns horizontally, full-width
+// rows vertically. The step content paints its own indicator and label.
+func (e *Engine) stepperChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, offsetX, offsetY float64) {
+	st, ok := b.Node().(*tree.Stepper)
+	if !ok {
+		return
+	}
+	steps := make([]*tree.NodeBase, 0, len(kids))
+	for _, k := range kids {
+		if _, ok := k.Node().(*tree.Step); ok {
+			steps = append(steps, k)
+		}
+	}
+	if len(steps) == 0 {
+		return
+	}
+	if st.Vertical() {
+		y := offsetY
+		for _, k := range steps {
+			s := k.Node().(*tree.Step)
+			sh := s.BoxHeight(true)
+			if v := k.Height(); v >= 0 {
+				sh = v
+			}
+			k.SetBounds(tree.Rect{X: offsetX, Y: y, W: w, H: sh})
+			e.children(k, w, sh)
+			y += sh
+		}
+		return
+	}
+	colW := w / float64(len(steps))
+	maxH := 0.0
+	for _, k := range steps {
+		s := k.Node().(*tree.Step)
+		sh := s.BoxHeight(false)
+		if v := k.Height(); v >= 0 {
+			sh = v
+		}
+		if sh > maxH {
+			maxH = sh
+		}
+	}
+	for i, k := range steps {
+		x := offsetX + float64(i)*colW
+		if e.rtl {
+			x = offsetX + w - float64(i+1)*colW
+		}
+		k.SetBounds(tree.Rect{X: x, Y: offsetY, W: colW, H: maxH})
+		e.children(k, colW, maxH)
+	}
+}
+
 func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (float64, float64) {
 	kids := visibleChildren(k)
 	spacing := containerOf(k).Spacing.Get()

@@ -3885,3 +3885,10 @@ second deadline covers an app that never draws.
   window pointer and SDL cursors/metal views are per-window or freed at
   shutdown. Window.Close closes one window, the app exits on the last close or
   App.Quit; child windows skip hot reload; Android/browser report unsupported.
+- **Stepper is a container of Step children with one-dimensional placement.**
+  A Stepper fills its width, giving horizontal children equal columns and
+  vertical children stacked rows sized from label/supporting lines; paint draws
+  connectors behind the discs and each Step draws number/check/error disc, label
+  and supporting text with theme roles and RTL mirroring. Linear mode only lets
+  presses reach steps up to Active; selecting sets Active and emits Select.
+  Step has no children and is documented inside the Stepper page.

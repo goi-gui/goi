@@ -1094,6 +1094,10 @@ func newM3Component(name string) Node {
 		}
 	case "Pagination":
 		return newPagination()
+	case "Stepper":
+		return newStepper()
+	case "Step":
+		return &Step{Component: newComponent()}
 	case "Chip":
 		return &Chip{Component: newComponent()}
 	case "Badge":

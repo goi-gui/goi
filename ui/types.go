@@ -209,6 +209,8 @@ type (
 	Banner           = tree.Banner
 	Rating           = tree.Rating
 	Pagination       = tree.Pagination
+	Stepper          = tree.Stepper
+	Step             = tree.Step
 	TopAppBar        = tree.TopAppBar
 	NavigationBar    = tree.NavigationBar
 	NavigationRail   = tree.NavigationRail
