@@ -4053,3 +4053,15 @@ second deadline covers an app that never draws.
   Image.SetImage, which now reuses the existing bitmap buffer and bumps Gen when
   the new image has the same size, so 30fps previews update one image-atlas
   region instead of packing a new one each frame.
+
+- **Background tasks are a foreground-service keepalive, not a job scheduler.**
+  ui.StartBackground/Update/Stop track task records in platform state and
+  publish a JSON summary (newest task title/body plus active count) through the
+  generated JNI export. MainActivity's poll starts/stops GoiTaskService, a
+  DATA_SYNC foreground service with an ongoing low-importance notification that
+  polls the summary every 500ms and updates only on change (or when notification
+  permission becomes available). Android 13+ notification permission is asked on
+  first task start; denial leaves the service running with a hidden notification.
+  Desktop/browser keep the same API as a no-op handle. Tasks do not survive
+  process death; workers remain ordinary Go goroutines and Android 12+ start
+  restrictions / data-sync limits still apply.
