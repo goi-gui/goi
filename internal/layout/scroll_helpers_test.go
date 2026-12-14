@@ -187,3 +187,30 @@ func TestScrollMethodsFromADesign(t *testing.T) {
 		t.Fatal(tr.Err())
 	}
 }
+
+// TestScrollToNestedChild: an element inside a nested container is measured
+// from the scrollable's content origin, not from its immediate parent.
+func TestScrollToNestedChild(t *testing.T) {
+	tr := build(t, `Window {
+		Column {
+			id:     page
+			height: 100
+			scroll: true
+			Rectangle { height: 50 }
+			Column {
+				Rectangle { height: 250 }
+				Text { id: deep height: 40 text: "deep" }
+			}
+			Rectangle { height: 160 }
+		}
+	}`)
+	New(nil).Layout(tr.Root, 400, 300)
+	n, _ := tr.ByID("page")
+	page := n.Base()
+	if !page.ScrollToChild("deep") {
+		t.Fatal("the nested child was not found")
+	}
+	if got := page.ScrollOffset(); got != 300 {
+		t.Fatalf("nested child offset = %v, want 300", got)
+	}
+}

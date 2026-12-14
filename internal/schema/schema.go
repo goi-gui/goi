@@ -271,6 +271,7 @@ var eventDefs = []EventDef{
 	{Name: "onScrollToStart"},
 	{Name: "onDismiss", Payload: []syntax.Field{stringParam("direction")}},
 	{Name: "onRefresh"},
+	{Name: "onSubmitForm", Payload: []syntax.Field{boolParam("valid")}},
 	{Name: "onToggle", Payload: []syntax.Field{boolParam("value")}, Component: true},
 	{Name: "onChange", Payload: []syntax.Field{numberParam("value")}, Component: true},
 	{Name: "onEdit", Payload: []syntax.Field{stringParam("value")}, Component: true},
@@ -555,6 +556,12 @@ var elements = func() []Element {
 		)},
 		{Name: "DropTarget", Children: true, Attrs: withCommon(
 			Prop{Name: "accepts", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"any", "files", "all"}, Default: "any"},
+		)},
+		{Name: "Form", Children: true, Attrs: withCommon(
+			Prop{Name: "spacing", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
+			Prop{Name: "gap", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
+			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "stretch"},
+			Prop{Name: "mainAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"}, Default: "start"},
 		)},
 		{Name: "Dismissible", Children: true, Attrs: withCommon(
 			Prop{Name: "direction", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"horizontal", "vertical", "left", "right", "up", "down"}, Default: "horizontal"},
@@ -876,6 +883,9 @@ var elements = func() []Element {
 		case "DropTarget":
 			out[i].Events = append(out[i].Events,
 				"onDragEnter", "onDragLeave", "onDrop", "onDropFile")
+			continue
+		case "Form":
+			out[i].Events = append(out[i].Events, "onSubmitForm")
 			continue
 		case "Dismissible":
 			out[i].Events = append(out[i].Events, "onDismiss")

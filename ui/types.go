@@ -198,6 +198,7 @@ type (
 	CommandPalette   = tree.CommandPalette
 	Command          = tree.Command
 	Dismissible      = tree.Dismissible
+	Form             = tree.Form
 	RefreshIndicator = tree.RefreshIndicator
 	ContextMenu      = tree.ContextMenu
 	Popover          = tree.Popover

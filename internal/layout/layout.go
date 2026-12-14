@@ -183,7 +183,7 @@ func (e *Engine) growAutoHeight(b *tree.NodeBase, h float64) {
 		return
 	}
 	switch b.Node().Kind() {
-	case "Column", "Row", "Flex", "Wrap", "Grid", "TreeView", "Stack", "ClipRRect", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator":
+	case "Column", "Row", "Flex", "Wrap", "Grid", "TreeView", "Stack", "ClipRRect", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator", "Form":
 	default:
 		return
 	}
@@ -2002,6 +2002,8 @@ func containerOf(b *tree.NodeBase) *tree.Container {
 		return &n.Container
 	case *tree.Dismissible:
 		return &n.Container
+	case *tree.Form:
+		return &n.Container
 	case *tree.RefreshIndicator:
 		return &n.Container
 	case *tree.Hero:
@@ -2043,6 +2045,8 @@ func containerKind(b *tree.NodeBase) (*tree.Container, bool) {
 	case *tree.GestureDetector:
 		return &n.Container, true
 	case *tree.Dismissible:
+		return &n.Container, true
+	case *tree.Form:
 		return &n.Container, true
 	case *tree.RefreshIndicator:
 		return &n.Container, true
@@ -2593,7 +2597,7 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 func isContainer(k *tree.NodeBase) bool {
 	switch k.Node().Kind() {
 	case "Window", "Column", "Row", "Flex", "TreeView", "ContextMenu", "Menubar", "TitleBar", "Stack", "Positioned", "Wrap", "Grid",
-		"AspectRatio", "GestureDetector", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator",
+		"AspectRatio", "GestureDetector", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator", "Form",
 		"Card", "Dialog", "BottomSheet", "SideSheet", "List", "Menu",
 		"NavigationDrawer", "NavigationBar", "NavigationRail", "Tabs",
 		"ButtonGroup", "Carousel":

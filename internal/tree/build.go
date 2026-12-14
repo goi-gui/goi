@@ -845,7 +845,7 @@ func newNode(name string) Node {
 			Fullscreen:      newProp(nil, "fullscreen", DirtyPaint, false),
 			BarIcons:        newProp(nil, "barIcons", DirtyPaint, "auto"),
 		}
-	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "ContextMenu", "Router", "Route", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator":
+	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "ContextMenu", "Router", "Route", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator", "Form":
 		c := Container{
 			NodeBase:   b(),
 			Spacing:    newProp(nil, "spacing", DirtyLayout, 0.0),
@@ -928,6 +928,9 @@ func newNode(name string) Node {
 				Direction: newProp(nil, "direction", DirtyLayout, "horizontal"),
 				Disabled:  newProp(nil, "disabled", DirtyPaint, false),
 			}
+		case "Form":
+			c.CrossAlign = newProp(nil, "crossAxisAlign", DirtyLayout, "stretch")
+			return &Form{Container: c}
 		case "RefreshIndicator":
 			return &RefreshIndicator{
 				Container:  c,

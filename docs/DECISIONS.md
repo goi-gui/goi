@@ -3720,3 +3720,14 @@ second deadline covers an app that never draws.
   that could not scroll further at the top of a scrollable child; it consumes
   the excess pull (the edge glow stays out of the way), fires after 64dp and
   keeps a spinner frame loop while `refreshing` is true.
+- **Forms validate by field id and borrow the field's own error line.**
+  `Form.SetValidator` registers a function against a descendant id; submit
+  reads the field's current value, writes the returned message into the shared
+  `error` and `supporting` cells, and remembers the line it replaced so editing
+  or `Reset` restores it. Validation order is registration order, and
+  `FirstInvalid` names the first failure for focus. Enter in a single-line field
+  inside a form takes the form path; `Window.SubmitForm` gives a button the same
+  focus-and-reveal behaviour. The event is `onSubmitForm` because `onSubmit`
+  already carries a text field's value. Fixing the reveal exposed that
+  `ScrollToChild` measured a nested field from its immediate parent; it now sums
+  the bounds up to the scrollable.

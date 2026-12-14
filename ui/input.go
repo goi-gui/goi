@@ -1648,6 +1648,7 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 	// A handler may open or close a command palette; move keyboard focus before
 	// the next event, so the platform text input is on for the first character.
 	defer i.syncPaletteFocus()
+	i.clearFormError(n)
 	// A link takes the click before the node's own handler: a run is what the
 	// reader pointed at, and the paragraph around it is not the target.
 	if link, ok := i.linkAt(n, x, y); ok {
@@ -3690,7 +3691,7 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 			return
 		case tree.KeyEnter:
 			i.commitNumber(nf)
-			f.Submit.Emit(f.Text.Get())
+			i.submitField(f)
 			return
 		}
 	}
@@ -3757,7 +3758,7 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		} else if cp := colorPickerOf(f); cp != nil {
 			i.colorOK(cp)
 		} else {
-			f.Submit.Emit(f.Text.Get())
+			i.submitField(f)
 		}
 	case tree.KeyEscape:
 		if cp := colorPickerOf(f); cp != nil {
@@ -4105,6 +4106,62 @@ func (i *interactor) fireContextMenu() {
 	}
 	i.menuLong = true
 	i.openContextMenu(cm, i.menuDownX, i.menuDownY)
+}
+
+// formAt returns the nearest Form at or above n.
+func formAt(n tree.Node) *tree.Form {
+	for ; n != nil; n = n.Base().Parent() {
+		if f, ok := n.(*tree.Form); ok {
+			return f
+		}
+	}
+	return nil
+}
+
+// clearFormError drops a field's validation error once the reader edits it,
+// restoring the supporting line the field had before the form wrote the error.
+func (i *interactor) clearFormError(n tree.Node) {
+	if f := formAt(n); f != nil {
+		if id := n.Base().ID(); id != "" {
+			f.ClearError(id)
+		}
+	}
+}
+
+// submitField reports a field's Enter: inside a form it validates the whole
+// form, otherwise it is the field's own onSubmit value event.
+func (i *interactor) submitField(f *tree.Component) {
+	if f == nil {
+		return
+	}
+	if form := formAt(f.Base().Node()); form != nil {
+		i.submitForm(form)
+		return
+	}
+	f.Submit.Emit(f.Text.Get())
+}
+
+// submitForm validates a form, focuses and reveals the first failing field,
+// and returns whether the form passed.
+func (i *interactor) submitForm(form *tree.Form) bool {
+	valid := form.Submit()
+	if !valid {
+		if id := form.FirstInvalid(); id != "" && i.tree != nil {
+			if n, ok := i.tree.ByID(id); ok {
+				i.setKbd(n)
+				if c := comp(n); c != nil && isTextField(c) {
+					i.setFocus(c)
+				}
+				for p := n.Base().Parent(); p != nil; p = p.Base().Parent() {
+					if p.Base().ScrollAxis() != tree.AxisNone {
+						p.Base().ScrollToChild(id, tree.ScrollCenter)
+					}
+				}
+			}
+		}
+	}
+	i.markDirty()
+	return valid
 }
 
 // scrollsVertically reports whether a node's own scroll axis includes Y.
@@ -5491,6 +5548,7 @@ func (i *interactor) applyEdit(f *tree.Component, s string, caret int) {
 	if readOnly(f) {
 		return
 	}
+	i.clearFormError(f.Base().Node())
 	f.Text.Set(s)
 	if of, ok := f.Base().Node().(*tree.OTPField); ok {
 		of.Value.Set(s)

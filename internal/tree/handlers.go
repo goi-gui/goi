@@ -493,6 +493,12 @@ func (t *Tree) bindEvent(b *NodeBase, name string, p *syntax.Property) error {
 		case "onMouseLeave":
 			g.MouseLeave.On(func(MouseEvent) { fire(nil) })
 		}
+	case "onSubmitForm":
+		f, ok := b.node.(*Form)
+		if !ok {
+			return fmt.Errorf("%s does not have %s", b.node.Kind(), name)
+		}
+		f.Submitted.On(func(valid bool) { fire([]any{valid}) })
 	case "onDismiss":
 		d, ok := b.node.(*Dismissible)
 		if !ok {

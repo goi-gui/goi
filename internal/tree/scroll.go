@@ -115,7 +115,7 @@ func (b *NodeBase) ClipsChildren() bool {
 	}
 	switch b.Node().Kind() {
 	case "Column", "Row", "Flex", "TitleBar", "Positioned", "Wrap", "Grid", "Toolbar",
-		"ButtonGroup", "Popover":
+		"ButtonGroup", "Popover", "Form":
 		return false
 	}
 	return true
@@ -625,11 +625,15 @@ func (b *NodeBase) holds(k *NodeBase) bool {
 // before scrolling.
 func (b *NodeBase) alignOffset(axis Axis, k *NodeBase, align ScrollAlign) float64 {
 	be := b.BorderEdges()
-	start, size := k.bounds.Y, k.bounds.H
-	viewStart, view := b.bounds.Y+be.Top, b.bounds.H-be.Top-be.Bottom
+	// A descendant's bounds are relative to its parent, so walk up to the
+	// scrollable: a field inside a Form inside a page was otherwise measured
+	// from the Form's origin and scrolled the page to its top.
+	x, y := relativeOrigin(b, k)
+	start, size := y, k.bounds.H
+	viewStart, view := be.Top, b.bounds.H-be.Top-be.Bottom
 	if axis == AxisX {
-		start, size = k.bounds.X, k.bounds.W
-		viewStart, view = b.bounds.X+be.Left, b.bounds.W-be.Left-be.Right
+		start, size = x, k.bounds.W
+		viewStart, view = be.Left, b.bounds.W-be.Left-be.Right
 	}
 	switch align {
 	case ScrollCenter:
@@ -639,6 +643,16 @@ func (b *NodeBase) alignOffset(axis Axis, k *NodeBase, align ScrollAlign) float6
 	default:
 		return start - viewStart
 	}
+}
+
+// relativeOrigin returns where k sits in b's content box, summing the bounds
+// of every node between them.
+func relativeOrigin(b, k *NodeBase) (x, y float64) {
+	for n := k; n != nil && n != b; n = n.parent {
+		x += n.bounds.X
+		y += n.bounds.Y
+	}
+	return x, y
 }
 
 // scrollAnimation is one smooth scroll. It is written every frame by
