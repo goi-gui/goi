@@ -254,6 +254,9 @@ func (l *List) ripple(c *tree.Component, r tree.Rect, radius float64, color uint
 // box needs. A design that wrote `ripple: false` keeps a component from drawing
 // the press feedback it would otherwise show.
 func (l *List) rippleNode(b *tree.NodeBase, r tree.Rect, radius float64, color uint32, clip tree.Rect) {
+	if l.ReducedMotion {
+		return
+	}
 	if b.RippleSet() && !b.WantsRipple() {
 		return
 	}
@@ -2602,6 +2605,10 @@ func (l *List) paintNavIndicator(c *tree.Component, nav string, clip tree.Rect) 
 	if !c.NavActive || c.NavFrom == nil || c.NavTo == nil {
 		return
 	}
+	if l.ReducedMotion {
+		c.NavActive = false
+		return
+	}
 	mode := c.Animation.Get()
 	if mode == "" {
 		mode = "slide"
@@ -2885,6 +2892,9 @@ func waveStroke(thickness, boxH float64) float64 {
 // wavePhase is how far a wave has travelled: one wavelength every 1.6s, which
 // reads as a slow flow rather than a twitch.
 func (l *List) wavePhase() float64 {
+	if l.ReducedMotion {
+		return 0
+	}
 	return l.Clock.Seconds() / 1.6 * 2 * math.Pi
 }
 
@@ -2897,7 +2907,7 @@ func (l *List) paintWavyBar(tr tree.Rect, frac, stroke float64, clip tree.Rect) 
 	if frac <= 0 {
 		return
 	}
-	l.Animating = true
+	l.Animating = !l.ReducedMotion
 	w := tr.W * frac
 	if w < 2 {
 		return
@@ -3000,7 +3010,7 @@ func (l *List) paintWavyRing(r tree.Rect, frac, thickness float64, clip tree.Rec
 	if size <= 0 || frac <= 0 {
 		return
 	}
-	l.Animating = true
+	l.Animating = !l.ReducedMotion
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	const waves = 7.0
 	stroke := strokeOr(thickness, 5)
@@ -3074,7 +3084,7 @@ func (l *List) paintLoadingIndicator(c *tree.Component, r tree.Rect, clip tree.R
 			col = v
 		}
 	}
-	l.Animating = true
+	l.Animating = !l.ReducedMotion
 	l.Ops = append(l.Ops, Op{
 		Kind: Fill, Shape: Loading, Rect: rectArr(r),
 		Color: col,
@@ -3101,6 +3111,10 @@ func (l *List) paintSkeleton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 	rad := l.shapeRadius(c.Base(), r)
 	radii := componentRadii(c.Base(), rad)
+	if l.ReducedMotion {
+		l.fillShape(r, base, nil, radii, 0, 0, clip)
+		return
+	}
 	if sk.Animated.Get() && variant(c, "shimmer") == "pulse" {
 		// Pulse breathes the whole block instead of sweeping a band across it:
 		// it settles towards the surface behind it and comes back, so a card
@@ -3170,6 +3184,9 @@ const loadingMorphDur = 4.55
 // the four-lobed rounded square: a cosine breath, so the two shapes trade places
 // once a cycle without a jump at the seam.
 func (l *List) loadingSquare() float64 {
+	if l.ReducedMotion {
+		return 0
+	}
 	s := l.Clock.Seconds() / loadingMorphDur * 2 * math.Pi
 	return 0.5 - 0.5*math.Cos(s)
 }
@@ -3185,6 +3202,9 @@ func (l *List) loadingSquash() float64 {
 // depth runs about twice as fast as its shape morph, which is what makes a
 // turning shape read as breathing rather than as a slow pulse.
 func (l *List) loadingDepth() float64 {
+	if l.ReducedMotion {
+		return 0.7
+	}
 	s := l.Clock.Seconds() / (loadingMorphDur / 2) * 2 * math.Pi
 	return 0.85 - 0.15*math.Cos(s)
 }
@@ -3192,6 +3212,9 @@ func (l *List) loadingDepth() float64 {
 // loadingTurn is the shape's rotation: 900 degrees every six seconds, which is
 // the speed the M3 indicator turns at.
 func (l *List) loadingTurn() float64 {
+	if l.ReducedMotion {
+		return 0
+	}
 	return l.Clock.Seconds() * (900.0 / 6.0) * math.Pi / 180
 }
 

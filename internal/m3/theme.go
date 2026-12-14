@@ -10,6 +10,9 @@ type Theme struct {
 	Dark   bool
 	Colors Colors
 	Type   TypeScale
+	// Contrast is the level the scheme was built with: 0 is the Material 3
+	// baseline, 1 the high-contrast variant.
+	Contrast float64
 }
 
 // Colors are the Material 3 color roles, as 0xRRGGBBAA.

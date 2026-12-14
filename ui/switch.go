@@ -46,6 +46,11 @@ func (i *interactor) tickSwitches(dt float64) bool {
 		if c.TogglePos == target {
 			return
 		}
+		if i.tree.ReducedMotion() {
+			c.TogglePos = target
+			c.Base().MarkDirty(tree.DirtyPaint)
+			return
+		}
 		c.TogglePos = easeToward(c.TogglePos, target, dt)
 		if math.Abs(c.TogglePos-target) < switchSettled {
 			c.TogglePos = target

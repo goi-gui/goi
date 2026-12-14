@@ -45,6 +45,13 @@ func (i *interactor) tickFieldLabels(dt float64) bool {
 			return
 		}
 		pos := c.LabelFloat
+		if i.tree.ReducedMotion() {
+			if pos != target {
+				c.LabelFloat = target
+				c.Base().MarkDirty(tree.DirtyPaint)
+			}
+			return
+		}
 		if math.Abs(target-pos) <= fieldLabelSettled {
 			if pos != target {
 				c.LabelFloat = target

@@ -116,3 +116,22 @@ func TestFromSeedPrimaryMatchesTheMaterialBaseline(t *testing.T) {
 		t.Fatalf("pink seed primary #%08x is nearly grey (spread %d)", pink, spread)
 	}
 }
+
+// TestFromSeedContrast pushes text and outlines further from the surface.
+func TestFromSeedContrastRaisesTheRatio(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		base := FromSeed(0x006B5FFF, dark)
+		high := FromSeedContrast(0x006B5FFF, dark, 1)
+		if high.Contrast != 1 {
+			t.Fatalf("dark=%v contrast = %v", dark, high.Contrast)
+		}
+		if got, want := contrast(high.Colors.OnSurface, high.Colors.Surface),
+			contrast(base.Colors.OnSurface, base.Colors.Surface); got <= want {
+			t.Fatalf("dark=%v onSurface ratio %.2f, want above %.2f", dark, got, want)
+		}
+		if got, want := contrast(high.Colors.Outline, high.Colors.Surface),
+			contrast(base.Colors.Outline, base.Colors.Surface); got <= want {
+			t.Fatalf("dark=%v outline ratio %.2f, want above %.2f", dark, got, want)
+		}
+	}
+}

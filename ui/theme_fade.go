@@ -30,6 +30,10 @@ func (a *App) displayTheme(w *Window) *m3.Theme {
 			from = a.themeTo
 		}
 		a.themeFrom, a.themeTo = from, target
+		if a.reducedMotion {
+			a.themeFading, a.themeWipe, a.themeDisplay = false, false, target
+			return target
+		}
 		switch {
 		case tt.Name == "crossfade" && tt.Dur > 0:
 			a.themeStart, a.themeDur, a.themeFading = time.Now(), tt.Dur, true

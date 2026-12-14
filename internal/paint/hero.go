@@ -10,6 +10,9 @@ import (
 // while its tag is in flight, and turns the new Hero's painted subtree into the
 // flight copy: the same content at the interpolated box, over the page.
 func (l *List) heroFinish(b *tree.NodeBase, r tree.Rect, from int) {
+	if l.ReducedMotion {
+		return
+	}
 	h, ok := b.Node().(*tree.Hero)
 	if !ok || h.Tag.Get() == "" {
 		return

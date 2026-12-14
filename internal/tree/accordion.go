@@ -44,6 +44,16 @@ func (t *Tree) AdvanceAccordions(dt float64) bool {
 		if a.Expanded.Get() {
 			target = 1
 		}
+		if t.ReducedMotion() {
+			if a.Progress != target {
+				a.Progress = target
+				a.animating = false
+				a.Base().MarkDirty(DirtyLayout)
+				running = true
+			}
+			a.posed = true
+			continue
+		}
 		if !a.posed {
 			a.posed = true
 			a.Progress = target

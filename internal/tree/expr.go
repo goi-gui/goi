@@ -452,6 +452,18 @@ func (t *Tree) TextScale() float64 {
 	return t.textScale
 }
 
+// ReducedMotion reports whether the app asked for reduced motion. The frame
+// loop, the effect steps and the decorative painters read it.
+func (t *Tree) ReducedMotion() bool { return t != nil && t.reducedMotion }
+
+// SetReducedMotion records the app or platform preference and, when it turns
+// on, is what makes the next animation step land on its end state.
+func (t *Tree) SetReducedMotion(on bool) {
+	if t != nil {
+		t.reducedMotion = on
+	}
+}
+
 // SetTextScale records the system font-size setting.
 func (t *Tree) SetTextScale(v float64) {
 	if v > 0 {
@@ -1369,6 +1381,8 @@ func (c *evalCtx) evalRef(r *syntax.Ref) (any, bool) {
 			return c.tree.Root.Keyboard(), true
 		case "textScale":
 			return c.tree.TextScale(), true
+		case "reduceMotion":
+			return c.tree.ReducedMotion(), true
 		}
 		return nil, false
 	case "window":

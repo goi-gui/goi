@@ -228,6 +228,9 @@ type List struct {
 	// Clock is how long the window has been drawing, which is what moves a wave
 	// on a wavy progress bar. A test sets it to look at a frame of its choosing.
 	Clock time.Duration
+	// ReducedMotion freezes decorative loops and skips motion: waves stop, the
+	// shimmer and loading shapes hold still, and a page's hero does not fly.
+	ReducedMotion bool
 	// Scale is the device pixel ratio, so a curve can be sampled finely enough
 	// for the pixels it lands on. 0 and 1 mean one device pixel per unit.
 	Scale float32

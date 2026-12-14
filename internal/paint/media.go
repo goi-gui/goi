@@ -189,7 +189,10 @@ func (l *List) videoSpinner(m *tree.Media, r tree.Rect, clip tree.Rect) {
 		color = videoBarInk
 	}
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	phase := l.Clock.Seconds() * 2 * math.Pi / 1.1
+	phase := 0.0
+	if !l.ReducedMotion {
+		phase = l.Clock.Seconds() * 2 * math.Pi / 1.1
+	}
 	// A dark plate under the ring keeps white readable on a pale placeholder
 	// and on a bright frame alike.
 	plate := d * 1.7
@@ -216,7 +219,7 @@ func (l *List) videoSpinner(m *tree.Media, r tree.Rect, clip tree.Rect) {
 			}
 			prev, started = p, true
 		}
-		l.Animating = true
+		l.Animating = !l.ReducedMotion
 		return
 	}
 	l.Ops = append(l.Ops, Op{

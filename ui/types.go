@@ -89,6 +89,17 @@ func NewThemeFromSeed(color uint32, isDark bool) *Theme {
 	return m3.FromSeed(color, isDark)
 }
 
+// NewThemeFromSeedContrast is NewThemeFromSeed with a contrast level: 0 is the
+// Material 3 baseline, 1 is the high-contrast variant that pushes text,
+// outlines and filled roles further from the surface. Values are clamped to
+// 0..1. Define the result under the same name to switch a design to it; the
+// scheme's colours crossfade like any other theme change.
+//
+//	win.DefineTheme(ui.NewThemeFromSeedContrast(ui.Opaque(0x006B5F), false, 1))
+func NewThemeFromSeedContrast(color uint32, isDark bool, contrast float64) *Theme {
+	return m3.FromSeedContrast(color, isDark, contrast)
+}
+
 // Opaque reads a colour written as 0xRRGGBB as 0xRRGGBBAA, with full alpha:
 //
 //	light := ui.NewThemeFromSeed(ui.Opaque(0x014896), false)

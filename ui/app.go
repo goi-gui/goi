@@ -11,6 +11,7 @@ import (
 	"github.com/goi-gui/goi/internal/img"
 	"github.com/goi-gui/goi/internal/m3"
 	"github.com/goi-gui/goi/internal/mermaid"
+	"github.com/goi-gui/goi/internal/platform"
 	"github.com/goi-gui/goi/internal/svg"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -41,6 +42,10 @@ type App struct {
 	// paused is set while the app is in the background: the surface is gone,
 	// so the loop waits for the return instead of drawing into nothing.
 	paused bool
+	// reducedMotion is the one animation switch; reducedMotionSet marks an app
+	// choice that must win over the platform preference.
+	reducedMotion    bool
+	reducedMotionSet bool
 	// themeFrom/to/display keep a scheme change: a different target starts the
 	// effect named by `themeTransition`, and the timestamps drive it.
 	themeFrom    *m3.Theme
@@ -214,7 +219,7 @@ type driver interface {
 
 // NewApp creates an app with the platform driver for this OS.
 func NewApp() (*App, error) {
-	a := &App{vsync: true, debugUI: debugUI()}
+	a := &App{vsync: true, debugUI: debugUI(), reducedMotion: platform.ReducedMotion()}
 	logg().Debug(logCtx, "ui: starting")
 	if err := a.initPlatform(); err != nil {
 		logg().Error(logCtx, "ui: platform init failed", "error", err)
@@ -565,6 +570,26 @@ func (a *App) Quit() {
 }
 
 // markDirty is the tree's hook: a change means the next frame must run.
+// SetReducedMotion turns motion into hard cuts: page transitions, in/out
+// effects, property transitions, accordions, flips, tweens, switches and the
+// decorative loading loops all land on their end state. The platform
+// preference is the default; this explicit choice wins over it.
+func (a *App) SetReducedMotion(on bool) {
+	if a == nil {
+		return
+	}
+	a.reducedMotion, a.reducedMotionSet = on, true
+	if a.win != nil && a.win.tree != nil {
+		a.win.tree.SetReducedMotion(on)
+	}
+	a.markDirty(0)
+}
+
+// ReducedMotion reports the switch.
+func (a *App) ReducedMotion() bool {
+	return a != nil && a.reducedMotion
+}
+
 func (a *App) markDirty(tree.DirtyKind) {
 	a11yMu.Lock()
 	a11yDirty = true

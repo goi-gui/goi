@@ -55,6 +55,13 @@ func (t *Tree) StartFlip() bool {
 	if len(t.flipPending) == 0 {
 		return false
 	}
+	if t.ReducedMotion() {
+		for _, b := range t.flipPending {
+			b.fs.pending = false
+		}
+		t.flipPending = t.flipPending[:0]
+		return false
+	}
 	started := false
 	for _, b := range t.flipPending {
 		b.fs.pending = false
@@ -86,6 +93,15 @@ func (t *Tree) StartFlip() bool {
 // layout, so the offset is measured from the slot the fill gave the row.
 func (t *Tree) AdvanceFlip(dt float64) bool {
 	if len(t.flipActive) == 0 {
+		return false
+	}
+	if t.ReducedMotion() {
+		for _, b := range t.flipActive {
+			b.fs.active, b.fs.listed = false, false
+			b.fs.dx, b.fs.dy = 0, 0
+			b.mark(DirtyPaint)
+		}
+		t.flipActive = t.flipActive[:0]
 		return false
 	}
 	elapsed := time.Duration(dt * float64(time.Second))

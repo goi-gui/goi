@@ -63,6 +63,14 @@ func (w *Window) DefineTheme(t *Theme) {
 	w.app.markDirty(tree.DirtyPaint)
 }
 
+// SetReducedMotion turns motion into hard cuts. It is the window's shorthand
+// for App.SetReducedMotion.
+func (w *Window) SetReducedMotion(on bool) {
+	if w != nil && w.app != nil {
+		w.app.SetReducedMotion(on)
+	}
+}
+
 // noteMissingFonts checks the effective family of every node. A family the app
 // did not register (and not the built-in Roboto) draws with Roboto and gets one
 // warning, so a typo is visible instead of silent.

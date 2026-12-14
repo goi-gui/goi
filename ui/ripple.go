@@ -19,7 +19,7 @@ type ripple struct {
 
 // startRipple begins the press feedback at a window position.
 func (i *interactor) startRipple(n tree.Node, x, y float64) {
-	if n == nil {
+	if n == nil || (i.tree != nil && i.tree.ReducedMotion()) {
 		return
 	}
 	b := n.Base()

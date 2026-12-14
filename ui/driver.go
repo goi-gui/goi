@@ -469,6 +469,10 @@ func (a *App) frame() {
 	// because a design's conditional may read them. They come from the resolved
 	// scheme only, so they need no expression pass first.
 	a.win.tree.SetMode(modeFor(themeFor(a.win)))
+	if !a.reducedMotionSet {
+		a.reducedMotion = platform.ReducedMotion()
+	}
+	a.win.tree.SetReducedMotion(a.reducedMotion)
 	// A phone's font-size setting reaches a design as `app.textScale`; the
 	// framework's own text keeps its sizes.
 	a.win.tree.SetTextScale(platform.TextScale())
@@ -593,6 +597,7 @@ func (a *App) frame() {
 	d.list.ShowFPS = a.showFPS
 	d.list.FPS = d.fps
 	d.list.Clock = a.clock
+	d.list.ReducedMotion = a.reducedMotion
 	d.list.Scale = maxScale(d.pendingScale)
 	if a.showFPS {
 		// The overlay measures paint rate, so it keeps painting to have

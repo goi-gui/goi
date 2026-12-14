@@ -182,7 +182,7 @@ func (r *Router) Sync() {
 	}
 	kind := r.transitionFor(match)
 	dur := r.Duration.Get()
-	if kind == "" || kind == "none" || dur <= 0 {
+	if kind == "" || kind == "none" || dur <= 0 || (r.TreeRef() != nil && r.TreeRef().ReducedMotion()) {
 		r.instant()
 		return
 	}

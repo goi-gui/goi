@@ -690,6 +690,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -827,6 +828,24 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         goiFontScale(newConfig.fontScale);
     }
 
+    // onResume reads the system's remove-animations setting, which the user
+    // can change while the app is in the background.
+    @Override
+    public void onResume() {
+        super.onResume();
+        goiReducedMotion(reduceMotionEnabled());
+    }
+
+    // reduceMotionEnabled is Android's "Remove animations" switch: either
+    // animator scale at zero means the user asked for a still interface.
+    private boolean reduceMotionEnabled() {
+        float animator = Settings.Global.getFloat(getContentResolver(),
+                Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        float transition = Settings.Global.getFloat(getContentResolver(),
+                Settings.Global.TRANSITION_ANIMATION_SCALE, 1f);
+        return animator == 0f || transition == 0f;
+    }
+
     private static native void goiBack();
 
     private static native void goiImeHidden();
@@ -885,6 +904,9 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
 
     // goiA11yAction carries a screen-reader action back to Go.
     private static native void goiA11yAction(int id, String action, String text);
+
+    // goiReducedMotion carries Android's remove-animations setting to Go.
+    private static native void goiReducedMotion(boolean on);
 
     // goiNetwork reports whether the phone has a connection, when the answer
     // changes.

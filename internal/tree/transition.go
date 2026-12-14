@@ -606,6 +606,11 @@ func (t *Tree) AdvanceTransitions(dt float64) bool {
 		return false
 	}
 	elapsed := time.Duration(dt * float64(time.Second))
+	if t.ReducedMotion() {
+		// Any delay and duration have passed; the same loop writes the end
+		// values and clears the state in this frame.
+		elapsed = 24 * time.Hour
+	}
 	changed := false
 	for _, b := range t.transitionNodes {
 		if b.advanceScroll(elapsed) {

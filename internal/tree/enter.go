@@ -335,6 +335,26 @@ func (t *Tree) AdvanceSpace(dt float64) bool {
 		return false
 	}
 	running := false
+	if t.ReducedMotion() {
+		for _, b := range t.enterExitNodes {
+			ee := &b.ee
+			if !ee.spaceActive && !ee.spaceWait {
+				continue
+			}
+			ee.spaceWait, ee.spaceActive = false, false
+			if ee.spaceGrow {
+				ee.space = 1
+			} else {
+				ee.space = 0
+			}
+			b.mark(DirtyLayout)
+			running = true
+			if !ee.spaceGrow {
+				b.finishExit(t)
+			}
+		}
+		return running
+	}
 	elapsed := time.Duration(dt * float64(time.Second))
 	for _, b := range t.enterExitNodes {
 		ee := &b.ee
@@ -409,6 +429,22 @@ func (t *Tree) SyncEnterExit() bool {
 	for _, b := range t.enterExitNodes {
 		vis := b.visible.Get()
 		ee := &b.ee
+		if t.ReducedMotion() {
+			if !ee.synced {
+				ee.synced, ee.lastVisible = true, vis
+				continue
+			}
+			if vis == ee.lastVisible && !ee.active && !ee.leaving && !ee.spaceActive && !ee.spaceWait {
+				continue
+			}
+			ee.lastVisible = vis
+			b.resetPaint()
+			ee.active, ee.entering, ee.leaving, ee.pendingIn = false, false, false, false
+			ee.spaceActive, ee.spaceWait, ee.space = false, false, 1
+			b.mark(DirtyLayout)
+			changed = true
+			continue
+		}
 		if !ee.synced {
 			ee.synced = true
 			ee.lastVisible = vis
@@ -557,6 +593,20 @@ func (t *Tree) AdvanceEnterExit(dt float64) bool {
 	}
 	changed := false
 	elapsed := time.Duration(dt * float64(time.Second))
+	if t.ReducedMotion() {
+		for _, b := range t.enterExitNodes {
+			ee := &b.ee
+			if !ee.active && !ee.leaving && !ee.pendingIn {
+				continue
+			}
+			b.resetPaint()
+			ee.active, ee.entering, ee.leaving, ee.pendingIn = false, false, false, false
+			ee.spaceActive, ee.spaceWait, ee.space = false, false, 1
+			b.mark(DirtyLayout)
+			changed = true
+		}
+		return changed
+	}
 	for _, b := range t.enterExitNodes {
 		ee := &b.ee
 		if ee.pendingIn {

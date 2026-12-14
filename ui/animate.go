@@ -128,6 +128,21 @@ func (a *App) running(t *Tween) bool {
 }
 
 // advance moves t one frame forward, starting its next step when this one ends.
+// finish runs every remaining step at its end, which is what reduced motion
+// does instead of waiting for time to pass.
+func (t *Tween) finish() {
+	if t == nil || t.done {
+		return
+	}
+	for t.i < len(t.steps) {
+		if s := t.steps[t.i]; s.fn != nil {
+			s.fn(s.ease(1))
+		}
+		t.i++
+	}
+	t.done = true
+}
+
 func (t *Tween) advance(now time.Time) {
 	for !t.done && t.i < len(t.steps) {
 		s := t.steps[t.i]
@@ -155,6 +170,13 @@ func (t *Tween) advance(now time.Time) {
 // before the frame check, so a tween keeps the loop from sleeping.
 func (a *App) tickTweens() bool {
 	if len(a.tweens) == 0 {
+		return false
+	}
+	if a.reducedMotion {
+		for _, t := range a.tweens {
+			t.finish()
+		}
+		a.tweens = a.tweens[:0]
 		return false
 	}
 	now := time.Now()

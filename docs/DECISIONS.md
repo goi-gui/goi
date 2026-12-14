@@ -3637,3 +3637,19 @@ second deadline covers an app that never draws.
   history; inner Back/Forward/CanBack are the root's. A leaving page keeps its
   inner router frozen instead of re-matching in the background, and only the
   root fires `Changed`.
+- **Reduced motion is one tree flag that every framework animation reads.**
+  Enabling it makes property transitions, enter/exit effects, accordions,
+  keyed flips, tweens, switch handles, floating labels, theme fades, press
+  ripples and page transitions land on their end state in one frame, and the
+  decorative paint loops (waves, shimmer, loading shapes, nav indicator, hero
+  flights) hold still instead of asking for frames. Android seeds the flag from
+  `ANIMATOR_DURATION_SCALE`/`TRANSITION_ANIMATION_SCALE` on resume; the desktop
+  reads `GOI_REDUCED_MOTION`; `App.SetReducedMotion` is the explicit switch and
+  wins over the platform. Scrolling physics and media/SVG content keep their own
+  timing.
+- **High contrast is a level on the seed scheme, not a second palette.**
+  `NewThemeFromSeedContrast(seed, dark, level)` keeps the hue and role names and
+  pushes foreground, outline and filled tones apart, clamped to 0..1. Defining
+  the high-contrast scheme under the same name as the standard one lets the
+  design keep its `theme:` and the change crossfade like any scheme (or snap
+  under reduced motion).
