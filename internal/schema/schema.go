@@ -700,6 +700,13 @@ var elements = func() []Element {
 			Prop{Name: "colors", Type: TypeList, Elem: TypeColor, Dirty: DirtyPaint},
 			Prop{Name: "color", Type: TypeColor, Dirty: DirtyPaint, Default: uint32(0)},
 		)},
+		// SankeyLink is one flow of a SankeyChart, detached into its data on
+		// build like ChartSeries.
+		{Name: "SankeyLink", Attrs: withCommon(
+			Prop{Name: "from", Type: TypeString, Dirty: DirtyLayout, Default: ""},
+			Prop{Name: "to", Type: TypeString, Dirty: DirtyLayout, Default: ""},
+			Prop{Name: "value", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
+		)},
 	}
 	// Media players. They are not Material components: their chrome is a control
 	// bar, not a shape from the type scale, so the properties are declared here
@@ -819,7 +826,7 @@ var elements = func() []Element {
 		}
 		// A chart's children are its series: data written in the design rather
 		// than handed over from Go.
-		out = append(out, Element{Name: k.Name, Children: k.Container || componentdef.Chart(k.Name), Attrs: withCommon(attrs...)})
+		out = append(out, Element{Name: k.Name, Children: k.Container || componentdef.Chart(k.Name) || k.Name == "SankeyChart", Attrs: withCommon(attrs...)})
 	}
 	// These containers scroll as soon as their content overflows. The property
 	// stays writable, so a design that wants the old overflow can say

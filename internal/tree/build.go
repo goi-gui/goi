@@ -1375,6 +1375,10 @@ func newM3Component(name string) Node {
 		return &FunnelChart{Chart: newChart()}
 	case "TreemapChart":
 		return &TreemapChart{Chart: newChart()}
+	case "SankeyChart":
+		return newSankeyChart()
+	case "SankeyLink":
+		return newSankeyLink()
 	}
 	return nil
 }

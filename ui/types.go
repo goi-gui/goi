@@ -250,6 +250,9 @@ type (
 	HeatmapChart     = tree.HeatmapChart
 	FunnelChart      = tree.FunnelChart
 	TreemapChart     = tree.TreemapChart
+	SankeyChart      = tree.SankeyChart
+	SankeyLink       = tree.SankeyLink
+	SankeyLinkData   = tree.SankeyLinkData
 	ChartData        = tree.ChartData
 	Series           = tree.Series
 	ChartSeries      = tree.ChartSeries

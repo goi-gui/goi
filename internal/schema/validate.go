@@ -486,6 +486,17 @@ func (v *validator) walk(e *syntax.Element, parent string) {
 	if e.Name == "ChartSeries" && !isChart(parent) {
 		v.add(e.NameAt, e.NameAt+syntax.Pos(len(e.Name)), "ChartSeries must be a direct child of a chart", "")
 	}
+	if e.Name == "SankeyLink" && parent != "SankeyChart" {
+		v.add(e.NameAt, e.NameAt+syntax.Pos(len(e.Name)), "SankeyLink must be a direct child of a SankeyChart", "")
+	}
+	if e.Name == "SankeyChart" {
+		for _, m := range e.Members {
+			if x, ok := m.(*syntax.Element); ok && x.Name != "SankeyLink" {
+				v.add(x.NameAt, x.NameAt+syntax.Pos(len(x.Name)),
+					"SankeyChart children are its links, so each one is a SankeyLink", "")
+			}
+		}
+	}
 	if isChart(e.Name) {
 		for _, m := range e.Members {
 			if x, ok := m.(*syntax.Element); ok && x.Name != "ChartSeries" {

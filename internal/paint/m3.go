@@ -490,6 +490,8 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if ch, ok := c.Node().(interface{ ChartCore() *tree.Chart }); ok {
 			l.paintChart(ch.ChartCore(), r, clip)
 		}
+	case "SankeyChart":
+		l.paintSankey(c, r, clip)
 	case "Map":
 		if m, ok := c.Node().(*tree.Map); ok {
 			l.paintMap(m, r, clip)

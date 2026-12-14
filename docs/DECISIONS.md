@@ -3965,3 +3965,13 @@ second deadline covers an app that never draws.
   Bind clears tray handlers. Android and browser stubs return
   ErrTrayUnsupported. SDL tray menus support checkable buttons and submenus but
   not separators, so TrayItem has no Separator field.
+- **SankeyChart uses SankeyLink authoring children detached into Data.**
+  schema allows SankeyChart/SankeyLink only in that relationship, and the tree
+  adopts links on build (SetLinks replaces data for Go). Layout builds a node
+  index in first-appearance order, assigns longest-path levels with Kahn's
+  algorithm, scales columns with one global unit so link thickness matches
+  across columns, and routes forward links as cubic bands between source-right
+  and target-left stacks. Paint draws bands as vertical strips, node bars and
+  label pills (surface veil for middle columns), and hover tooltips; SankeyHit
+  checks nodes then links (Data index), with node clicks emitting Select and
+  link clicks LinkSelect. Cyclic/back links are ignored rather than drawn.

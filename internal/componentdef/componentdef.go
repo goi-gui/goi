@@ -117,6 +117,7 @@ var Kinds = []Kind{
 	{"HeatmapChart", false},
 	{"FunnelChart", false},
 	{"TreemapChart", false},
+	{"SankeyChart", false},
 }
 
 var byName = func() map[string]Kind {
@@ -227,6 +228,7 @@ var props = map[string][]string{
 	"HeatmapChart":     {"grid", "axis", "values", "categories", "textColor", "gridColor", "min", "max"},
 	"FunnelChart":      {"values", "categories", "textColor"},
 	"TreemapChart":     {"grid", "values", "categories", "textColor"},
+	"SankeyChart":      {"textColor", "values"},
 }
 
 // Chart reports whether kind draws a chart, which is what tells a zero `max`

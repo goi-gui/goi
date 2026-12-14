@@ -469,7 +469,7 @@ func interactive(n tree.Node) bool {
 		"SearchBar", "Select", "TransferList", "Pagination", "Rating", "Stepper", "Step", "TreeItem", "ListItem", "MenuItem", "MenuButton", "CommandPalette", "Accordion", "Tab", "Card", "NavigationItem",
 		"DatePicker", "DateRangePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
-		"GaugeChart", "CandlestickChart", "HeatmapChart", "FunnelChart", "TreemapChart", "Audio", "Video":
+		"GaugeChart", "CandlestickChart", "HeatmapChart", "FunnelChart", "TreemapChart", "SankeyChart", "Audio", "Video":
 		return true
 	}
 	return false
@@ -1799,6 +1799,8 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 	case "LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart", "GaugeChart",
 		"CandlestickChart", "HeatmapChart", "FunnelChart", "TreemapChart":
 		i.selectChartPoint(n, x, y)
+	case "SankeyChart":
+		i.selectSankeyPoint(n, x, y)
 	case "NavigationItem":
 		i.activateDestination(n, c)
 	case "DatePicker":
@@ -2068,6 +2070,20 @@ func (i *interactor) updateChartHover(x, y float64) {
 		return
 	}
 	i.tree.Walk(func(n tree.Node) {
+		if sk, ok := n.(*tree.SankeyChart); ok {
+			r := absoluteRect(n)
+			node, link := -1, -1
+			if hitRect(r, x, y) {
+				node, link = paint.SankeyHit(sk, r, x, y)
+			}
+			if node == sk.HoverNode && link == sk.HoverLink {
+				return
+			}
+			sk.HoverNode, sk.HoverLink = node, link
+			sk.Base().MarkDirty(tree.DirtyPaint)
+			i.markDirty()
+			return
+		}
 		c := chartCore(n)
 		if c == nil {
 			return
@@ -2108,6 +2124,30 @@ func (i *interactor) selectChartPoint(n tree.Node, x, y float64) {
 	c.SelectedSeries, c.SelectedIndex = series, index
 	c.Select.Emit(index)
 	c.Base().MarkDirty(tree.DirtyPaint)
+}
+
+// selectSankeyPoint records the node or link under a click and emits the
+// matching event: OnSelect with the node index, or LinkSelect with the link's
+// Data index.
+func (i *interactor) selectSankeyPoint(n tree.Node, x, y float64) {
+	sk, ok := n.(*tree.SankeyChart)
+	if !ok {
+		return
+	}
+	node, link := paint.SankeyHit(sk, absoluteRect(n), x, y)
+	if node >= 0 {
+		sk.SelectedNode, sk.SelectedLink = node, -1
+		sk.Select.Emit(node)
+		sk.Base().MarkDirty(tree.DirtyPaint)
+		i.markDirty()
+		return
+	}
+	if link >= 0 {
+		sk.SelectedLink, sk.SelectedNode = link, -1
+		sk.LinkSelect.Emit(link)
+		sk.Base().MarkDirty(tree.DirtyPaint)
+		i.markDirty()
+	}
 }
 
 // pressTextNode places a selectable Text's selection. A second click inside the
