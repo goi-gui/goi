@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/goi-gui/goi/internal/layout"
+	"github.com/goi-gui/goi/internal/paint"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -109,5 +110,31 @@ func TestRTLRatingFillsFromTheRight(t *testing.T) {
 	clickAt(in, rightmost, r.Y+tree.RatingStar/2)
 	if got := rt.RatingValue(); got != 1 {
 		t.Fatalf("rightmost star set %d, want 1", got)
+	}
+}
+
+// TestRTLOTPStartsOnTheRight: the first cell is the rightmost, and typing fills
+// the row from there.
+func TestRTLOTPStartsOnTheRight(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	direction: rtl
+	Column {
+		OTPField { id: code width: 240 length: 4 }
+	}
+}`, 320, 200)
+	n, _ := win.tree.ByID("code")
+	of := n.(*tree.OTPField)
+	box := paint.TextFieldBox(absoluteRect(of), false)
+	cells := of.CellsDir(box, true)
+	if len(cells) != 4 {
+		t.Fatalf("cells = %d", len(cells))
+	}
+	if cells[0].X <= cells[3].X {
+		t.Fatalf("first cell %+v is not right of the last %+v", cells[0], cells[3])
+	}
+	clickAt(in, cells[0].X+cells[0].W/2, cells[0].Y+cells[0].H/2)
+	in.Char('1')
+	if got := of.Value.Get(); got != "1" {
+		t.Fatalf("value = %q, want 1", got)
 	}
 }

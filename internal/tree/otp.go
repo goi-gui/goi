@@ -61,6 +61,12 @@ func (c *OTPField) Code(s string) string {
 // Cells places the row inside a painted field box: cells are at most 48dp
 // square and 8dp apart, and the whole run is centred.
 func (c *OTPField) Cells(r Rect) []Rect {
+	return c.CellsDir(r, false)
+}
+
+// CellsDir is Cells in a window direction: a right-to-left row puts the first
+// cell on the right, so typing fills it from there.
+func (c *OTPField) CellsDir(r Rect, rtl bool) []Rect {
 	n := c.CellCount()
 	gap := OTPGap
 	size := OTPCellSize
@@ -75,13 +81,21 @@ func (c *OTPField) Cells(r Rect) []Rect {
 	out := make([]Rect, n)
 	for i := range out {
 		out[i] = Rect{X: x + float64(i)*(size+gap), Y: y, W: size, H: h}
+		if rtl {
+			out[i].X = r.X + r.W - (out[i].X - r.X) - out[i].W
+		}
 	}
 	return out
 }
 
 // CellAt returns the cell under a window point, or -1.
 func (c *OTPField) CellAt(r Rect, x float64) int {
-	for i, cell := range c.Cells(r) {
+	return c.CellAtDir(r, x, false)
+}
+
+// CellAtDir is CellAt in a window direction.
+func (c *OTPField) CellAtDir(r Rect, x float64, rtl bool) int {
+	for i, cell := range c.CellsDir(r, rtl) {
 		if x >= cell.X && x < cell.Right() {
 			return i
 		}

@@ -29,7 +29,7 @@ func (l *List) paintOTPField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	radii := [4]float64{8, 8, 8, 8}
 	text := of.Text.Get()
 	active := of.ActiveCell()
-	cells := of.Cells(box)
+	cells := of.CellsDir(box, l.RTL)
 	for i, cell := range cells {
 		bw := 1.0
 		bc := border

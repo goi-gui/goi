@@ -1307,7 +1307,7 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		i.setFocus(field)
 		if of, ok := field.Base().Node().(*tree.OTPField); ok && button == 0 {
 			r := paint.TextFieldBox(absoluteRect(of), field.Supporting.Get() != "")
-			if cell := of.CellAt(r, x); cell >= 0 {
+			if cell := of.CellAtDir(r, x, i.windowRTL()); cell >= 0 {
 				field.Caret = minInt(cell, len(of.Text.Get()))
 			}
 			field.ResetCaretBlink()
@@ -3742,7 +3742,7 @@ func (i *interactor) imeSync() {
 	}
 	if of, ok := f.Base().Node().(*tree.OTPField); ok {
 		box := paint.TextFieldBox(absoluteRect(n), f.Supporting.Get() != "")
-		cells := of.Cells(box)
+		cells := of.CellsDir(box, i.windowRTL())
 		if len(cells) > 0 {
 			cell := cells[of.ActiveCell()]
 			d.win.SetTextInput(true, cell.X+cell.W/2, cell.Y+cell.H/2, 2, 20, "number")
@@ -5057,7 +5057,7 @@ func fieldTextBox(n tree.Node) tree.Rect {
 		w -= tree.NumberStepperWidth
 	}
 	if otp, ok := n.(*tree.OTPField); ok {
-		cells := otp.Cells(box)
+		cells := otp.CellsDir(box, rtlNode(n))
 		if len(cells) > 0 {
 			cell := cells[otp.ActiveCell()]
 			return tree.Rect{X: cell.X, Y: cell.Y, W: cell.W, H: cell.H}
