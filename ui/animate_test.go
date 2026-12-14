@@ -109,3 +109,12 @@ func TestTweenStopEndsTheChain(t *testing.T) {
 		t.Fatal("a stopped chain ran its next step")
 	}
 }
+
+func TestSpringEasing(t *testing.T) {
+	if Spring(0) != 0 || Spring(1) != 1 {
+		t.Fatalf("endpoints = %v, %v", Spring(0), Spring(1))
+	}
+	if got := Spring(0.3); got <= 1 {
+		t.Fatalf("Spring(0.3) = %v, want an overshoot", got)
+	}
+}

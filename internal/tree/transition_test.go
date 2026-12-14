@@ -488,3 +488,23 @@ Window {
 		t.Fatalf("final spacing = %v", s)
 	}
 }
+
+// TestSpringTiming: the spring curve starts at 0, overshoots 1 partway and
+// lands exactly on 1 at the end.
+func TestSpringTiming(t *testing.T) {
+	if got := timingCurve("spring", 0); got != 0 {
+		t.Fatalf("spring at 0 = %v", got)
+	}
+	if got := timingCurve("spring", 1); got != 1 {
+		t.Fatalf("spring at 1 = %v", got)
+	}
+	over := false
+	for i := 1; i < 100; i++ {
+		if timingCurve("spring", float64(i)/100) > 1.01 {
+			over = true
+		}
+	}
+	if !over {
+		t.Fatal("spring never overshot 1")
+	}
+}

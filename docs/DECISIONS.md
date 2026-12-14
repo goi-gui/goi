@@ -3787,3 +3787,9 @@ second deadline covers an app that never draws.
   height needs more room. Normal grid layout, natural height and the span-aware
   width estimate all read the same placement. Masonry keeps its shorter-column
   packing and ignores spans.
+- **Spring is a timing function, not a separate scheduler.** `SpringCurve`
+  evaluates an underdamped harmonic oscillator over the transition's
+  normalized duration (zeta 0.55, omega 10), forced to exact 0/1 at the ends,
+  and is exposed as the `spring` timing keyword for transitions and enter/exit
+  effects and as `ui.Spring` for tweens. Retargeting keeps the existing
+  transition interruption rule, so a spring reverses from the current value.

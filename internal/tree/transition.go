@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"math"
 	"time"
 
 	"github.com/goi-gui/goi/internal/csscolor"
@@ -688,9 +689,28 @@ func timingCurve(timing string, p float64) float64 {
 		return cubicBezier(0, 0, 0.58, 1, p)
 	case "ease-in-out":
 		return cubicBezier(0.42, 0, 0.58, 1, p)
+	case "spring":
+		return springCurve(p)
 	}
 	return 1 - (1-p)*(1-p)*(1-p)
 }
+
+// SpringCurve is the damped harmonic oscillator behind the `spring` timing
+// function and ui.Spring: a quick launch, a small overshoot and a settle at 1.
+func SpringCurve(p float64) float64 {
+	if p <= 0 {
+		return 0
+	}
+	if p >= 1 {
+		return 1
+	}
+	const zeta, omega = 0.55, 10.0
+	wd := omega * math.Sqrt(1-zeta*zeta)
+	bracket := math.Cos(wd*p) + (zeta*omega/wd)*math.Sin(wd*p)
+	return 1 - math.Exp(-zeta*omega*p)*bracket
+}
+
+func springCurve(p float64) float64 { return SpringCurve(p) }
 
 // cubicBezier evaluates a CSS cubic-bezier curve at x=p. The curve is defined
 // with endpoints (0,0) and (1,1); bisection finds the t whose x is p, which

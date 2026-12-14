@@ -1229,6 +1229,7 @@ var timingFunctions = map[string]bool{
 	"ease-in":     true,
 	"ease-out":    true,
 	"ease-in-out": true,
+	"spring":      true,
 }
 
 // parseTransition reads `width 500ms ease-out 100ms, height 500ms`: a property,

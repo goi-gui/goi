@@ -3652,7 +3652,7 @@ func (v *validator) checkEffect(element, prop string, eff *syntax.Effect) {
 		case "easing":
 			id, ok := en.Value.(*syntax.Ident)
 			if !ok || !effectTiming[id.Val] {
-				v.add(keyAt, keyEnd, what+": easing must be linear, ease, ease-in, ease-out or ease-in-out", "")
+				v.add(keyAt, keyEnd, what+": easing must be linear, ease, ease-in, ease-out, ease-in-out or spring", "")
 			}
 		case "opacity":
 			n, ok := en.Value.(*syntax.Number)
@@ -3685,4 +3685,5 @@ func (v *validator) checkEffect(element, prop string, eff *syntax.Effect) {
 // effectTiming is the timing-function set an effect's easing accepts.
 var effectTiming = map[string]bool{
 	"linear": true, "ease": true, "ease-in": true, "ease-out": true, "ease-in-out": true,
+	"spring": true,
 }

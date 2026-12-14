@@ -1,6 +1,10 @@
 package ui
 
-import "time"
+import (
+	"time"
+
+	"github.com/goi-gui/goi/internal/tree"
+)
 
 // Easing maps linear progress in [0,1] to a shaped one.
 type Easing func(float64) float64
@@ -10,6 +14,10 @@ func Linear(t float64) float64 { return t }
 
 // Standard is the M3 "standard" curve: a fast start with a soft landing.
 func Standard(t float64) float64 { return 1 - (1-t)*(1-t)*(1-t) }
+
+// Spring is a damped oscillator: a fast launch, a slight overshoot and a
+// settle at 1. Use it with App.Tween or App.Animate for bouncy motion.
+func Spring(t float64) float64 { return tree.SpringCurve(t) }
 
 // Emphasized is slower at both ends, for a large change such as a page.
 func Emphasized(t float64) float64 {
