@@ -2,6 +2,7 @@ package tree
 
 import (
 	"image"
+	"image/draw"
 	"time"
 
 	"github.com/goi-gui/goi/internal/componentdef"
@@ -673,10 +674,20 @@ func (i *Image) SetImage(src image.Image) {
 	if src == nil {
 		i.Data = nil
 	} else {
-		if d := i.CrossfadeSrc.Get(); d > 0 && i.Data != nil {
+		d := i.CrossfadeSrc.Get()
+		if d > 0 && i.Data != nil {
 			i.Fade.Begin(i.Data, d)
+			i.Data = img.FromImage(src)
+		} else if i.Data != nil && sameImageSize(i.Data, src) {
+			// A camera or chart that updates at a fixed size reuses the same
+			// pixels, so the image atlas updates one region instead of packing a
+			// new one every frame.
+			rgba := image.RGBA{Pix: i.Data.Pix, Stride: i.Data.W * 4, Rect: image.Rect(0, 0, i.Data.W, i.Data.H)}
+			draw.Draw(&rgba, rgba.Rect, src, src.Bounds().Min, draw.Src)
+			i.Data.Gen++
+		} else {
+			i.Data = img.FromImage(src)
 		}
-		i.Data = img.FromImage(src)
 	}
 	i.Anim = nil
 	i.Frame, i.AnimTime, i.AnimDone = 0, 0, false
@@ -685,6 +696,11 @@ func (i *Image) SetImage(src image.Image) {
 	i.LoadErr = nil
 	i.Loading = false
 	i.Base().MarkDirty(DirtyPaint)
+}
+
+func sameImageSize(d *img.Data, src image.Image) bool {
+	bd := src.Bounds()
+	return d != nil && d.W == bd.Dx() && d.H == bd.Dy()
 }
 
 func (i *Image) namedProps() []NamedProp {

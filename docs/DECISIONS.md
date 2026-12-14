@@ -4042,3 +4042,14 @@ second deadline covers an app that never draws.
   text remains raster, not selectable, and no system print dialog is opened.
   Headless rendering now uses the same offscreen backdrop/wipe passes as the
   window and reads the finished target back, so blur and wipes are captured too.
+
+- **Camera frames use SDL's camera subsystem and existing Image nodes.** platform
+  initializes SDL_INIT_CAMERA lazily, lists SDL camera IDs with facing direction,
+  opens with an RGBA32 640x480@30 spec (falling back to the native spec and
+  converting surfaces in Read), copies RGBA rows out of the SDL surface into a
+  fresh image per call, and reports denied/no-frame errors. Android's SDL
+  backend uses Camera2 NDK and shows the camera permission dialog itself once
+  CAMERA is declared; no custom Java camera layer is needed. Preview uses
+  Image.SetImage, which now reuses the existing bitmap buffer and bumps Gen when
+  the new image has the same size, so 30fps previews update one image-atlas
+  region instead of packing a new one each frame.
