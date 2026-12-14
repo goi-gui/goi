@@ -137,6 +137,8 @@ type (
 	Grid       = tree.Grid
 	SplitView  = tree.SplitView
 	Accordion  = tree.Accordion
+	Router     = tree.Router
+	Route      = tree.Route
 	TreeView   = tree.TreeView
 	TreeItem   = tree.TreeItem
 	Rectangle  = tree.Rectangle

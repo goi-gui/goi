@@ -3613,3 +3613,11 @@ second deadline covers an app that never draws.
   drags left. Carousels are deliberately excluded from that shift until their
   card layout is mirrored; they keep the LTR offsets. The table's horizontal
   offset uses the same shift.
+- **Navigation is a path router, not a stack of pages.** `Router` matches its
+  `path` against `Route` children, first match wins, and `Push`/`Replace`/`Back`
+  own the history. The location is a property so the design can bind it; the
+  matched route is the only visible child, so layout, paint and the
+  accessibility tree follow without a second tree. Parameters and the query are
+  read from Go (`Param`, `Query`) because the design language has no call
+  expression. The phone's back button steps the first visible router with an
+  earlier entry before it closes the window.

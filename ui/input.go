@@ -3394,9 +3394,34 @@ func (i *interactor) back() {
 		i.cancelDrag()
 		return
 	}
+	if i.routerBack() {
+		return
+	}
 	if i.app.win != nil {
 		i.app.win.Close()
 	}
+}
+
+// routerBack walks the visible routers and steps the first one that has a
+// history entry, so the phone's back button leaves a page before the app.
+func (i *interactor) routerBack() bool {
+	var router *tree.Router
+	if i.tree != nil {
+		i.tree.WalkVisible(func(n tree.Node) {
+			if router != nil {
+				return
+			}
+			if r, ok := n.(*tree.Router); ok && r.CanBack() {
+				router = r
+			}
+		})
+	}
+	if router == nil {
+		return false
+	}
+	router.Back()
+	i.markDirty()
+	return true
 }
 
 // blurField drops a focused field after the platform took the keyboard away. The

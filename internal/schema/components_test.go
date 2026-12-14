@@ -19,6 +19,15 @@ func TestEveryComponentValidates(t *testing.T) {
 	}
 }
 
+// TestRouteNeedsRouter: a route's path only means something against a router,
+// so the checker rejects it anywhere else.
+func TestRouteNeedsRouter(t *testing.T) {
+	src := `Window { Column { Route { path: "/" } } }`
+	if _, diag := validate(t, src); diag.Empty() {
+		t.Fatal("a Route outside a Router was accepted")
+	}
+}
+
 // TestTableNarrowsVariants keeps the checker honest about the styles the table
 // painter implements: the shared union accepts many words, the table only three.
 func TestTableNarrowsVariants(t *testing.T) {

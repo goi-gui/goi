@@ -228,6 +228,10 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 		e.contextMenuChildren(b, cm, kids, w, h)
 		return
 	}
+	if r, ok := b.Node().(*tree.Router); ok {
+		e.routerChildren(b, r, w, h)
+		return
+	}
 	// A cell's content is one aligned run inside its inset box.
 	if b.Node().Kind() == "TableCell" {
 		e.cellChildren(b, visibleChildren(b), w, h)
@@ -1687,6 +1691,9 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 		}
 		return w, h
 	}
+	if r, ok := k.Node().(*tree.Router); ok {
+		r.Sync()
+	}
 	if k.Node().Kind() == "FABMenu" {
 		return e.fabMenuNatural(k, availW, availH)
 	}
@@ -2290,6 +2297,27 @@ func (e *Engine) menuButtonChildren(b *tree.NodeBase, mb *tree.MenuButton, w, h 
 	}
 	panel.SetBounds(tree.Rect{X: x, Y: b.Bounds().H + tree.MenuGap, W: pw, H: ph})
 	e.children(panel, pw, ph)
+}
+
+// routerChildren shows the matched Route and gives it the router's content
+// box. The routes themselves lay their page out as a Column.
+func (e *Engine) routerChildren(b *tree.NodeBase, r *tree.Router, w, h float64) {
+	r.Sync()
+	pe, be := b.PaddingEdges(), b.BorderEdges()
+	box := tree.Rect{
+		X: pe.Left + be.Left,
+		Y: pe.Top + be.Top,
+		W: maxf(w-pe.Left-pe.Right-be.Left-be.Right, 0),
+		H: maxf(h-pe.Top-pe.Bottom-be.Top-be.Bottom, 0),
+	}
+	for _, k := range b.Kids() {
+		if !k.Visible() {
+			continue
+		}
+		k.SetBounds(box)
+		e.children(k, box.W, box.H)
+		return
+	}
 }
 
 // contextMenuNatural is the wrapper's content: the menu floats and takes no

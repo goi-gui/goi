@@ -827,7 +827,7 @@ func newNode(name string) Node {
 			Fullscreen:      newProp(nil, "fullscreen", DirtyPaint, false),
 			BarIcons:        newProp(nil, "barIcons", DirtyPaint, "auto"),
 		}
-	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "ContextMenu", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
+	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "ContextMenu", "Router", "Route", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
 		c := Container{
 			NodeBase:   b(),
 			Spacing:    newProp(nil, "spacing", DirtyLayout, 0.0),
@@ -860,6 +860,16 @@ func newNode(name string) Node {
 		case "TreeView":
 			c.CrossAlign = newProp(nil, "crossAxisAlign", DirtyLayout, "stretch")
 			return &TreeView{Container: c}
+		case "Router":
+			return &Router{
+				Container: c,
+				Path:      newProp(nil, "path", DirtyLayout, "/"),
+			}
+		case "Route":
+			return &Route{
+				Container: c,
+				Path:      newProp(nil, "path", DirtyLayout, "*"),
+			}
 		case "ContextMenu":
 			return &ContextMenu{
 				Container: c,

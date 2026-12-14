@@ -566,6 +566,16 @@ var elements = func() []Element {
 			Prop{Name: "mainAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"}, Default: "start"},
 			Prop{Name: "open", Type: TypeBool, Dirty: DirtyLayout, Default: false},
 		)},
+		{Name: "Router", Children: true, Attrs: withCommon(
+			Prop{Name: "path", Type: TypeString, Dirty: DirtyLayout, Default: "/"},
+		)},
+		{Name: "Route", Children: true, Attrs: withCommon(
+			Prop{Name: "path", Type: TypeString, Dirty: DirtyLayout, Default: "*"},
+			Prop{Name: "spacing", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
+			Prop{Name: "gap", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
+			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
+			Prop{Name: "mainAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"}, Default: "start"},
+		)},
 		{Name: "TreeView", Children: true, Attrs: withCommon(
 			Prop{Name: "spacing", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
 			Prop{Name: "gap", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
