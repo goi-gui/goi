@@ -531,6 +531,16 @@ func runEnv() []string {
 // dist/<os>-<arch>/<name>. The design is copied into the package and embedded,
 // so the binary is self-contained and does not watch files.
 func buildProject(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer) (string, error) {
+	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, true)
+}
+
+// buildProjectForServe builds without writing the production PWA sidecars: the
+// dev server serves its own page and hot-reload stream and must not clobber them.
+func buildProjectForServe(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer) (string, error) {
+	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, false)
+}
+
+func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer, webExport bool) (string, error) {
 	if targetOS == "" {
 		targetOS = runtime.GOOS
 	}
@@ -575,6 +585,11 @@ func buildProject(dir, targetOS, targetArch string, goRun runFunc, stdout, stder
 	env = envWith(env, "GOARCH", targetArch)
 	if err := goRun(dir, args, stdout, stderr, env); err != nil {
 		return "", err
+	}
+	if webExport && targetOS == "js" && targetArch == "wasm" {
+		if err := generateWebExport(dir, cfg, out); err != nil {
+			return "", err
+		}
 	}
 	return out, nil
 }

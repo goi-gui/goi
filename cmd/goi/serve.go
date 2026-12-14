@@ -69,7 +69,7 @@ func serveProject(dir string, goRun runFunc, stdout, stderr io.Writer, host stri
 	if err != nil {
 		return err
 	}
-	out, err := buildProject(dir, "js", "wasm", goRun, stdout, stderr)
+	out, err := buildProjectForServe(dir, "js", "wasm", goRun, stdout, stderr)
 	if err != nil {
 		return err
 	}
@@ -467,7 +467,7 @@ func (s *devServer) buildLoop() {
 }
 
 func (s *devServer) rebuild() {
-	out, err := buildProject(s.projectDir, "js", "wasm", s.goRun, s.stdout, s.stderr)
+	out, err := buildProjectForServe(s.projectDir, "js", "wasm", s.goRun, s.stdout, s.stderr)
 	if err != nil {
 		fmt.Fprintln(s.stderr, "goi: build failed:", err)
 		s.hub.broadcast(hmrMessage{Type: "error", Message: "build failed; see the goi serve terminal"})

@@ -3930,3 +3930,12 @@ second deadline covers an app that never draws.
   Rows and TreeCellLead keep layout, paint and input geometry in sync. TreeTable
   does not add sorting/filtering/editing; its scope is hierarchy, expansion,
   selection, scrolling and sticky headers.
+- **Browser builds write an installable offline PWA shell beside the wasm.**
+  `goi build --os js --arch wasm` now also writes index.html, wasm_exec.js,
+  manifest.webmanifest, resized 192/512 icons (from `goi.yaml` icon or a
+  generated fallback), and service-worker.js; `buildProjectForServe` skips these
+  sidecars so the dev server keeps its own HMR page. The service worker
+  precaches the app shell, serves navigations network-first with cached
+  index.html fallback and other same-origin GETs cache-first, and names the
+  cache from a SHA-256 of the wasm, manifest and icons so rebuilds replace old
+  caches.
