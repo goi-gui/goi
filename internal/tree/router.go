@@ -29,13 +29,12 @@ const DefaultPageTransitionDuration = 300 * time.Millisecond
 //		Route { path: "/settings" Settings {} }
 //	}
 //
+// A window has one Router. It needs no id: Go finds it with Window.Router, and
+// a design's setup and inline handlers call it as `router.push("/users")`.
+//
 // When the active Route changes, the Router plays its transition: both pages
 // are laid out in the same box, the old one leaves and the new one arrives.
 // The direction follows the history, so Back mirrors a Push.
-//
-// A Router inside the active Route of another Router matches the rest of the
-// location: the outer route's `*` capture goes to the inner one. A push on the
-// inner router composes with the outer prefix and lands on the root's history.
 type Router struct {
 	Container
 	// Path is the current location, query included. Writing it shows the route
@@ -47,27 +46,19 @@ type Router struct {
 	// Duration is how long a page transition runs.
 	Duration Prop[time.Duration]
 	// Changed fires after Push, Replace, Back, Forward or Reset with the new
-	// path. A nested router does not fire it; the root's event is the app's
-	// navigation event.
+	// path.
 	Changed Event[string]
 
 	history []string
 	index   int
 	params  map[string]string
 	query   map[string]string
-	// rest is the * capture of the active match, and active the Route it
-	// showed. Both are what a nested Router reads.
-	rest   string
-	active *Route
-	// base is the absolute prefix this router's own locations append to; it is
-	// empty for the outermost router. matchPrefix is the absolute prefix its
-	// nested routers append to, i.e. the match without its * capture.
-	base        string
-	matchPrefix string
-	nested      bool
-	started     bool
-	// seenIndex and lastIndex give the direction of a move: a root history
-	// index that went down is a Back, and the page transition mirrors.
+	// active is the Route the last sync showed; started keeps the first sync
+	// from animating.
+	active  *Route
+	started bool
+	// seenIndex and lastIndex give the direction of a move: a history index
+	// that went down is a Back, and the page transition mirrors.
 	seenIndex bool
 	lastIndex int
 }
@@ -123,45 +114,34 @@ func (r *Router) Sync() {
 	if r == nil || !r.shown() {
 		return
 	}
-	loc, query, base, ok := r.location()
-	if !ok {
-		return
-	}
-	r.query, r.base = query, base
-	path, _ := splitLocation(loc)
+	loc := cleanLocation(r.Path.Get())
+	path, raw := splitLocation(loc)
 	if path == "" {
 		path = "/"
 	}
+	r.query = parseQuery(raw)
 	var match *Route
 	var params map[string]string
-	rest := ""
 	for _, child := range r.Kids() {
 		route, ok := child.Node().(*Route)
 		if !ok {
 			continue
 		}
-		p, rr, ok := matchRoute(route.Path.Get(), path)
+		p, ok := matchRoute(route.Path.Get(), path)
 		if !ok {
 			continue
 		}
-		match, params, rest = route, p, rr
+		match, params = route, p
 		break
 	}
-	r.params, r.rest = params, rest
-	abs := path
-	if r.nested {
-		abs = joinPath(r.base, path)
-	}
-	r.matchPrefix = trimRest(abs, rest)
+	r.params = params
 
-	// The direction comes from the root's history, so an inner router mirrors a
-	// Back even though the history itself is only on the root.
+	// The direction comes from the history, so Back mirrors a Push.
 	dir := 1
-	root := r.root()
-	if r.seenIndex && root.index < r.lastIndex {
+	if r.seenIndex && r.index < r.lastIndex {
 		dir = -1
 	}
-	r.seenIndex, r.lastIndex = true, root.index
+	r.seenIndex, r.lastIndex = true, r.index
 
 	// The first sync only picks the page: the routes all start visible and
 	// nothing should animate on the frame the window opens.
@@ -244,8 +224,8 @@ func (r *Router) transitionFor(route *Route) string {
 	return r.Transition.Get()
 }
 
-// shown reports whether the router and its ancestors are visible. A leaving
-// page keeps its last route instead of matching again.
+// shown reports whether the router and its ancestors are visible. A router in
+// a hidden page keeps its state instead of matching again.
 func (r *Router) shown() bool {
 	for n := Node(r); n != nil; n = n.Base().Parent() {
 		if !n.Base().Visible() {
@@ -255,44 +235,12 @@ func (r *Router) shown() bool {
 	return true
 }
 
-// location returns the location this router matches. A router inside the
-// active Route of another router inherits the remainder of the outer match;
-// one that was inherited and is now in a leaving page keeps its state.
-func (r *Router) location() (loc string, query map[string]string, base string, ok bool) {
-	parent := r.parentRouter()
-	if parent == nil {
-		loc = cleanLocation(r.Path.Get())
-		_, raw := splitLocation(loc)
-		return loc, parseQuery(raw), "", true
-	}
-	if parent.active != nil && isAncestor(parent.active, r) {
-		r.nested = true
-		loc = "/" + strings.Trim(parent.rest, "/")
-		if loc == "" {
-			loc = "/"
-		}
-		return loc, parent.query, parent.matchPrefix, true
-	}
-	if r.nested {
-		// The outer page is leaving. The inner router keeps what it showed.
-		return "", nil, "", false
-	}
-	loc = cleanLocation(r.Path.Get())
-	_, raw := splitLocation(loc)
-	return loc, parseQuery(raw), "", true
-}
-
 // Push records a new location and shows its route.
 func (r *Router) Push(loc string) {
 	if r == nil {
 		return
 	}
-	root, full := r.target(loc)
-	if root != r {
-		root.Push(full)
-		return
-	}
-	loc = full
+	loc = cleanLocation(loc)
 	if loc == r.Path.Get() {
 		return
 	}
@@ -314,12 +262,7 @@ func (r *Router) Replace(loc string) {
 	if r == nil {
 		return
 	}
-	root, full := r.target(loc)
-	if root != r {
-		root.Replace(full)
-		return
-	}
-	loc = full
+	loc = cleanLocation(loc)
 	if len(r.history) == 0 {
 		r.history = []string{r.Path.Get()}
 		r.index = 0
@@ -332,13 +275,7 @@ func (r *Router) Replace(loc string) {
 
 // Back returns to the previous location and reports whether it moved.
 func (r *Router) Back() bool {
-	if r == nil {
-		return false
-	}
-	if root := r.root(); root != r {
-		return root.Back()
-	}
-	if r.index <= 0 || r.index >= len(r.history) {
+	if r == nil || r.index <= 0 || r.index >= len(r.history) {
 		return false
 	}
 	r.index--
@@ -351,13 +288,7 @@ func (r *Router) Back() bool {
 
 // Forward returns to the location Back left, and reports whether it moved.
 func (r *Router) Forward() bool {
-	if r == nil {
-		return false
-	}
-	if root := r.root(); root != r {
-		return root.Forward()
-	}
-	if r.index+1 >= len(r.history) {
+	if r == nil || r.index+1 >= len(r.history) {
 		return false
 	}
 	r.index++
@@ -373,12 +304,7 @@ func (r *Router) Reset(loc string) {
 	if r == nil {
 		return
 	}
-	root, full := r.target(loc)
-	if root != r {
-		root.Reset(full)
-		return
-	}
-	loc = full
+	loc = cleanLocation(loc)
 	r.history = []string{loc}
 	r.index = 0
 	r.Path.Set(loc)
@@ -388,24 +314,12 @@ func (r *Router) Reset(loc string) {
 
 // CanBack reports whether Back has somewhere to go.
 func (r *Router) CanBack() bool {
-	if r == nil {
-		return false
-	}
-	if root := r.root(); root != r {
-		return root.CanBack()
-	}
-	return r.index > 0 && r.index < len(r.history)
+	return r != nil && r.index > 0 && r.index < len(r.history)
 }
 
 // CanForward reports whether Forward has somewhere to go.
 func (r *Router) CanForward() bool {
-	if r == nil {
-		return false
-	}
-	if root := r.root(); root != r {
-		return root.CanForward()
-	}
-	return r.index+1 < len(r.history)
+	return r != nil && r.index+1 < len(r.history)
 }
 
 // Param returns a :name captured by the active route, or "".
@@ -431,9 +345,6 @@ func (r *Router) OpenURL(raw string) bool {
 	if r == nil {
 		return false
 	}
-	if root := r.root(); root != r {
-		return root.OpenURL(raw)
-	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return false
@@ -450,71 +361,14 @@ func (r *Router) OpenURL(raw string) bool {
 	return true
 }
 
-// target composes a location with this router's outer prefix and returns the
-// router that owns the history. The outermost router takes the location as it
-// is; a nested one appends to its parent's matched prefix.
-func (r *Router) target(loc string) (*Router, string) {
-	root := r.root()
-	if root == r {
-		return root, cleanLocation(loc)
-	}
-	base := r.base
-	if base == "" {
-		if parent := r.parentRouter(); parent != nil {
-			// A source that navigates before the frame's router pass still
-			// composes with the outer match, not the raw inner path.
-			parent.Sync()
-			base = parent.matchPrefix
-		}
-	}
-	path, query := splitLocation(cleanLocation(loc))
-	full := joinPath(base, path)
-	if query != "" {
-		full += "?" + query
-	}
-	return root, full
-}
-
-// syncAll syncs every visible router, so a nested router has its new params
-// before the Changed handlers run.
+// syncAll syncs the window's Router, so its new params are ready before the
+// Changed handlers run.
 func (r *Router) syncAll() {
 	if t := r.TreeRef(); t != nil {
 		t.SyncRouters()
 		return
 	}
 	r.Sync()
-}
-
-// parentRouter is the nearest router above this one, if any.
-func (r *Router) parentRouter() *Router {
-	for n := r.Base().Parent(); n != nil; n = n.Base().Parent() {
-		if parent, ok := n.(*Router); ok {
-			return parent
-		}
-	}
-	return nil
-}
-
-// root is the outermost router: the one that owns the history.
-func (r *Router) root() *Router {
-	root := r
-	for {
-		parent := root.parentRouter()
-		if parent == nil {
-			return root
-		}
-		root = parent
-	}
-}
-
-// isAncestor reports whether route is above r in the tree.
-func isAncestor(route *Route, r *Router) bool {
-	for n := Node(r); n != nil; n = n.Base().Parent() {
-		if n.Base() == route.Base() {
-			return true
-		}
-	}
-	return false
 }
 
 // pageEffects turns a transition name and a direction into the effects the
@@ -540,8 +394,7 @@ func pageEffects(kind string, dir int, dur time.Duration) (in, out Effect) {
 			in = full
 			in.Kind, in.Axis, in.Sign = "slide", "y", 1
 			// The page underneath stays put while the new one rises over it,
-			// so it is held at the identity until the move ends. A scale to the
-			// same size keeps it painted without a visible change.
+			// so it is held at the identity until the move ends.
 			out = Effect{Kind: "scale", Duration: dur, Start: 1, Opacity: 1}
 		} else {
 			out = full
@@ -600,33 +453,7 @@ func cleanLocation(loc string) string {
 	return path
 }
 
-// joinPath appends a nested location to its outer prefix. A root location
-// leaves the prefix alone, so a section index is /settings rather than
-// /settings/.
-func joinPath(base, path string) string {
-	if base == "" {
-		return path
-	}
-	if path == "" || path == "/" {
-		return base
-	}
-	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(path, "/")
-}
-
-// trimRest removes the * capture from an absolute path, leaving the prefix its
-// nested routers append to.
-func trimRest(path, rest string) string {
-	if rest == "" {
-		return path
-	}
-	suffix := "/" + strings.Trim(rest, "/")
-	if strings.HasSuffix(path, suffix) {
-		return strings.TrimSuffix(path, suffix)
-	}
-	return path
-}
-
-// parseQuery turns a raw query into the map Param's sibling reads.
+// parseQuery turns a raw query into the map Query reads.
 func parseQuery(raw string) map[string]string {
 	if raw == "" {
 		return nil
@@ -644,13 +471,14 @@ func parseQuery(raw string) map[string]string {
 	return out
 }
 
-// matchRoute matches a route pattern against a path. It returns the :name
-// captures and the rest a trailing * takes when the whole path fits.
-func matchRoute(pattern, path string) (map[string]string, string, bool) {
+// matchRoute matches a route pattern against a path and returns the :name
+// captures when the whole path fits. A trailing * takes the remaining
+// segments.
+func matchRoute(pattern, path string) (map[string]string, bool) {
 	pattern = strings.Trim(pattern, "/")
 	path = strings.Trim(path, "/")
 	if pattern == "" {
-		return nil, "", path == ""
+		return nil, path == ""
 	}
 	ps := strings.Split(pattern, "/")
 	xs := []string{}
@@ -658,28 +486,20 @@ func matchRoute(pattern, path string) (map[string]string, string, bool) {
 		xs = strings.Split(path, "/")
 	}
 	params := map[string]string{}
-	i := 0
-	for ; i < len(ps); i++ {
-		seg := ps[i]
+	for i, seg := range ps {
 		if seg == "*" {
-			if i >= len(xs) {
-				return params, "", true
-			}
-			return params, strings.Join(xs[i:], "/"), true
+			return params, true
 		}
 		if i >= len(xs) {
-			return nil, "", false
+			return nil, false
 		}
 		if strings.HasPrefix(seg, ":") && len(seg) > 1 {
 			params[seg[1:]] = xs[i]
 			continue
 		}
 		if seg != xs[i] {
-			return nil, "", false
+			return nil, false
 		}
 	}
-	if i != len(xs) {
-		return nil, "", false
-	}
-	return params, "", true
+	return params, len(ps) == len(xs)
 }

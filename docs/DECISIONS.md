@@ -3661,3 +3661,9 @@ second deadline covers an app that never draws.
   keeps its id proxy (`settingsTabs.push(...)`) and composes the outer prefix.
   The router proxy is emitted inside the generated setup factory, like the
   window proxy, so no mutable package global is shared across interpreted files.
+- **Nested routers were removed; a window has exactly one Router.** The
+  inherited `*` remainder, prefix composition and frozen leaving-page state
+  made two navigation models to explain and test. A Router is one page matcher
+  with one history; another can be reached as a flat route instead. The checker
+  and the loader reject a second Router, and the setup `router` handle plus
+  `Window.Router()` keep addressing it without an id.

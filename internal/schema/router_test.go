@@ -2,17 +2,17 @@ package schema
 
 import "testing"
 
-// TestOneRootRouter: a window has one root Router; a nested one is part of the
-// outer page, not a second root.
-func TestOneRootRouter(t *testing.T) {
+// TestOneRouter: a window has one Router. A second one, nested or beside the
+// first, would make the router handle ambiguous.
+func TestOneRouter(t *testing.T) {
 	two := `Window {
 	Column {
 		Router { Route { path: "/" } }
-		Router { Route { path: "/" } }
+		Router { Route { path: "/b" } }
 	}
 }`
 	if _, diag := validate(t, two); diag.Empty() {
-		t.Fatal("two root routers were accepted")
+		t.Fatal("two routers were accepted")
 	}
 
 	nested := `Window {
@@ -23,8 +23,17 @@ func TestOneRootRouter(t *testing.T) {
 		}
 	}
 }`
-	if _, diag := validate(t, nested); !diag.Empty() {
-		t.Fatalf("a nested router was rejected: %v", diag)
+	if _, diag := validate(t, nested); diag.Empty() {
+		t.Fatal("a nested router was accepted")
+	}
+
+	one := `Window {
+	Router {
+		Route { path: "/" }
+	}
+}`
+	if _, diag := validate(t, one); !diag.Empty() {
+		t.Fatalf("one router was rejected: %v", diag)
 	}
 }
 

@@ -752,10 +752,6 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 		t.storeErr(fmt.Errorf("goi: no element with id %q", id))
 		return
 	}
-	if router, ok := n.(*Router); ok {
-		t.callRouterMethod(router, method, args)
-		return
-	}
 	if sel, ok := n.(*Select); ok {
 		switch method {
 		case "open":

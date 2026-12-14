@@ -268,7 +268,7 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 	if err != nil {
 		return nil, fmt.Errorf("goi: %s: %w", name, err)
 	}
-	if roots := tr.RootRouters(); len(roots) > 1 {
+	if roots := tr.Routers(); len(roots) > 1 {
 		return nil, fmt.Errorf("goi: %s: a window can have one root Router; nest the others inside a Route", name)
 	}
 	noteSetups(setupB, tr)

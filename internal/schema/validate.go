@@ -58,8 +58,8 @@ func validateFile(f *syntax.File, entry bool) (*Result, syntax.Diagnostics) {
 	v.checkStores()
 	v.checkProps()
 	v.walk(f.Root, "")
-	if at, ok := v.secondRootRouter(f.Root); ok {
-		v.add(at, at+syntax.Pos(len("Router")), "a window can have one root Router; nest another inside a Route", "")
+	if at, ok := v.secondRouter(f.Root); ok {
+		v.add(at, at+syntax.Pos(len("Router")), "a window can have one Router", "")
 	}
 	if v.diag.Empty() {
 		v.walkRefs(f.Root)
@@ -70,10 +70,9 @@ func validateFile(f *syntax.File, entry bool) (*Result, syntax.Diagnostics) {
 	return &Result{IDs: v.ids}, nil
 }
 
-// secondRootRouter reports the second Router that has no Router above it. A
-// nested Router belongs to its outer page; two roots make the window's single
-// `router` handle ambiguous.
-func (v *validator) secondRootRouter(root *syntax.Element) (syntax.Pos, bool) {
+// secondRouter reports the second Router in the file. A window has one Router,
+// which the `router` handle and Window.Router address.
+func (v *validator) secondRouter(root *syntax.Element) (syntax.Pos, bool) {
 	first, second := syntax.Pos(-1), syntax.Pos(-1)
 	add := func(at syntax.Pos) {
 		switch {
@@ -87,22 +86,11 @@ func (v *validator) secondRootRouter(root *syntax.Element) (syntax.Pos, bool) {
 		add(root.NameAt)
 	}
 	for e := range v.parentOf {
-		if e.Name != "Router" || v.routerAncestor(e) {
-			continue
+		if e.Name == "Router" {
+			add(e.NameAt)
 		}
-		add(e.NameAt)
 	}
 	return second, second >= 0
-}
-
-// routerAncestor reports whether any element above e is a Router.
-func (v *validator) routerAncestor(e *syntax.Element) bool {
-	for p := v.parentOf[e]; p != nil; p = v.parentOf[p] {
-		if p.Name == "Router" {
-			return true
-		}
-	}
-	return false
 }
 
 // ValidateStore checks a `*.store.goi` file: exactly one store, its fields and
@@ -2938,7 +2926,7 @@ func MethodTakesArgs(name string) bool { return nodeMethodTakesArgs(name) }
 func nodeMethodTakesArgs(name string) bool {
 	switch name {
 	case "play", "pause", "stop", "toggle", "expand", "clear", "toggleFullscreen",
-		"fullscreen", "windowed", "back", "forward":
+		"fullscreen", "windowed":
 		return false
 	}
 	return true
@@ -2978,14 +2966,6 @@ func (v *validator) checkNodeMethodTarget(e *syntax.Element, pname string, at, e
 		case "TextField", "SearchBar", "TextArea":
 		default:
 			v.add(at, end, fmt.Sprintf("%s.%s: only a text input has clear", e.Name, pname), "")
-		}
-	case "push", "replace", "reset", "openURL":
-		if target.Name != "Router" {
-			v.add(at, end, fmt.Sprintf("%s.%s: only a Router has %s", e.Name, pname, method), "")
-		}
-	case "back", "forward":
-		if target.Name != "Router" {
-			v.add(at, end, fmt.Sprintf("%s.%s: only a Router has %s", e.Name, pname, method), "")
 		}
 	case "setObscureText":
 		if def.Prop("obscureText") == nil {

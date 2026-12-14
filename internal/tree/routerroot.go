@@ -2,34 +2,32 @@ package tree
 
 import "fmt"
 
-// RootRouter is the outermost Router in the tree: the window's one Router. A
-// nested Router has a parent Router and is not a root. A window that declares
-// more than one root Router is rejected at load.
-func (t *Tree) RootRouter() *Router {
+// Router is the window's Router, or nil when the design has none. A window may
+// declare one Router; the checker and the loader reject a second.
+func (t *Tree) Router() *Router {
 	if t == nil {
 		return nil
 	}
-	var root *Router
+	var found *Router
 	t.Walk(func(n Node) {
-		if root != nil {
+		if found != nil {
 			return
 		}
-		if r, ok := n.(*Router); ok && r.parentRouter() == nil {
-			root = r
+		if r, ok := n.(*Router); ok {
+			found = r
 		}
 	})
-	return root
+	return found
 }
 
-// RootRouters returns every Router with no Router above it. A valid window has
-// at most one; the check runs when the design loads and in the checker.
-func (t *Tree) RootRouters() []*Router {
+// Routers returns every Router in the tree. A valid window has at most one.
+func (t *Tree) Routers() []*Router {
 	if t == nil {
 		return nil
 	}
 	out := make([]*Router, 0, 1)
 	t.Walk(func(n Node) {
-		if r, ok := n.(*Router); ok && r.parentRouter() == nil {
+		if r, ok := n.(*Router); ok {
 			out = append(out, r)
 		}
 	})
@@ -42,7 +40,7 @@ func (t *Tree) CallRouterMethod(method string, args []any) {
 	if t == nil {
 		return
 	}
-	r := t.RootRouter()
+	r := t.Router()
 	if r == nil {
 		t.storeErr(fmt.Errorf("goi: this window has no Router"))
 		return
@@ -50,8 +48,7 @@ func (t *Tree) CallRouterMethod(method string, args []any) {
 	t.callRouterMethod(r, method, args)
 }
 
-// callRouterMethod is the shared body for the root handle and an id handle, so
-// a nested Router can be driven by its id too.
+// callRouterMethod is the body the setup handle and a direct event share.
 func (t *Tree) callRouterMethod(r *Router, method string, args []any) {
 	if r == nil {
 		return

@@ -40,7 +40,7 @@ Window {
 		t.Fatal("no button")
 	}
 	btn.Base().Click.Emit(tree.ClickEvent{})
-	if got := tr.RootRouter().Path.Get(); got != "/b" {
+	if got := tr.Router().Path.Get(); got != "/b" {
 		t.Fatalf("path = %q, want /b", got)
 	}
 }
@@ -73,46 +73,7 @@ func TestRouterPushFromInline(t *testing.T) {
 	if err := tr.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if got := tr.RootRouter().Path.Get(); got != "/b" {
+	if got := tr.Router().Path.Get(); got != "/b" {
 		t.Fatalf("path = %q, want /b", got)
-	}
-}
-
-// TestNestedRouterByID: a nested router still answers through its own id, and
-// its push composes the outer prefix.
-func TestNestedRouterByID(t *testing.T) {
-	f := parse(t, `Window {
-	Router {
-		id:   pages
-		path: "/settings/a"
-
-		Route {
-			path: "/settings/*"
-
-			Router {
-				id:   tabs
-				path: "/"
-
-				Route { path: "/a" Text { text: "A" } }
-				Route { path: "/b" Text { text: "B" } }
-			}
-		}
-
-		Button { id: go label: "b" onClick: func() { tabs.push("/b") } }
-	}
-}`)
-	r, err := NewFile(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr, err := tree.Build(f, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.Bind(tr)
-	btn, _ := tr.ByID("go")
-	btn.Base().Click.Emit(tree.ClickEvent{})
-	if got := tr.RootRouter().Path.Get(); got != "/settings/b" {
-		t.Fatalf("path = %q, want /settings/b", got)
 	}
 }

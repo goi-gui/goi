@@ -77,7 +77,7 @@ func (w *Window) Router() *Router {
 	if w == nil || w.tree == nil {
 		return nil
 	}
-	return w.tree.RootRouter()
+	return w.tree.Router()
 }
 
 // noteMissingFonts checks the effective family of every node. A family the app
