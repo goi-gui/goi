@@ -45,6 +45,10 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"static native void goiMediaCommand(String action, long position);",
 		"private static native String goiScheduledNotification();",
 		"handleScheduledNotification(scheduled);",
+		"new org.libsdl.app.GoiTextEdit(this)",
+		"private static native String goiAutofill();",
+		"setGoiAutofill(autofill)",
+		"public static void goiAutofillAction(int id, String action, String text)",
 		"scheduleNotificationAlarm(",
 		"cancelScheduledNotification(",
 		"GoiAlarmReceiver.class",
@@ -98,6 +102,23 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	edit, err := os.ReadFile(filepath.Join(project.dir, "app", "src", "main", "java",
+		"org", "libsdl", "app", "GoiTextEdit.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"class GoiTextEdit extends SDLDummyEdit",
+		"void setGoiAutofill(String json)",
+		"public void onProvideAutofillStructure(ViewStructure structure, int flags)",
+		"public void autofill(AutofillValue value)",
+		`"emailAddress"`, `"password"`, `"smsOTP"`,
+		"com.example.counter.MainActivity.goiAutofillAction(",
+	} {
+		if !strings.Contains(string(edit), want) {
+			t.Errorf("the autofill edit does not carry %q", want)
+		}
+	}
 	receiver, err := os.ReadFile(filepath.Join(project.dir, "app", "src", "main", "java",
 		"com", "example", "counter", "GoiAlarmReceiver.java"))
 	if err != nil {
@@ -150,6 +171,8 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"ui.SetMediaCommand(",
 		"Java_com_example_counter_MainActivity_goiScheduledNotification",
 		"ui.TakeScheduledNotification()",
+		"Java_com_example_counter_MainActivity_goiAutofill",
+		"ui.TextAutofill()",
 		"Java_com_example_counter_MainActivity_goiPermissionRequest",
 		"Java_com_example_counter_MainActivity_goiPermissionResult",
 		"Java_com_example_counter_MainActivity_goiFileRequest",

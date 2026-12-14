@@ -138,10 +138,10 @@ var props = map[string][]string{
 	"Switch":           {"label", "labelColor", "role", "fontSize", "weight", "fontWeight", "fontStyle", "align", "wrap", "truncate", "maxLines", "decoration", "decorationStyle", "decorationThickness", "decorationColor", "disabled", "readOnly", "checked", "icon", "iconOn", "iconOff", "filledIcon"},
 	"Slider":           {"variant", "orientation", "disabled", "readOnly", "value", "end", "center", "min", "max", "step", "showTooltip", "leadingIcon", "trailingIcon", "filledLeadingIcon", "filledTrailingIcon"},
 	"Rating":           {"value", "stars", "readOnly", "disabled"},
-	"TextField":        {"label", "text", "placeholder", "supporting", "error", "leadingIcon", "leadingIconColor", "leadingIconSize", "leadingIconWidth", "leadingIconHeight", "trailingIcon", "trailingIconColor", "trailingIconSize", "trailingIconWidth", "trailingIconHeight", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "keyboardType", "autoFocus"},
-	"NumberField":      {"label", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "value", "min", "max", "step", "autoFocus"},
-	"OTPField":         {"length", "value", "supporting", "error", "disabled", "readOnly", "autoFocus"},
-	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "keyboardType", "autoFocus"},
+	"TextField":        {"label", "text", "placeholder", "supporting", "error", "leadingIcon", "leadingIconColor", "leadingIconSize", "leadingIconWidth", "leadingIconHeight", "trailingIcon", "trailingIconColor", "trailingIconSize", "trailingIconWidth", "trailingIconHeight", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "variant", "color", "disabled", "readOnly", "type", "mask", "obscureText", "keyboardType", "autoFocus", "autofill"},
+	"NumberField":      {"label", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "value", "min", "max", "step", "autoFocus", "autofill"},
+	"OTPField":         {"length", "value", "supporting", "error", "disabled", "readOnly", "autoFocus", "autofill"},
+	"SearchBar":        {"label", "text", "placeholder", "trailingIcon", "filledIcon", "filledTrailingIcon", "disabled", "readOnly", "keyboardType", "autoFocus", "autofill"},
 	"Tooltip":          {"text"},
 	"Card":             {"label", "supporting", "variant", "disabled"},
 	"Accordion":        {"label", "supporting", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "expanded", "disabled"},
@@ -184,7 +184,7 @@ var props = map[string][]string{
 	"Carousel":         {"shrink"},
 	"CarouselItem":     {"label", "supporting", "labelColor", "supportingColor"},
 	"Toolbar":          {},
-	"TextArea":         {"label", "text", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "keyboardType", "autoFocus"},
+	"TextArea":         {"label", "text", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "keyboardType", "autoFocus", "autofill"},
 	"RichTextEditor":   {"text", "placeholder", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Select":           {"label", "placeholder", "options", "selectedIndex", "selectedIndices", "multiple", "searchable", "open", "supporting", "error", "variant", "disabled", "readOnly", "leadingIcon", "filledIcon", "filledLeadingIcon"},
 	"Code":             {"text", "language", "variant", "showCopy", "editable"},
@@ -421,7 +421,7 @@ func TypeOf(name string) PropType {
 		"page", "pages", "stars":
 		return Number
 	case "variant", "orientation", "animation", "crossAxisAlign", "mainAxisAlign", "align", "selectable",
-		"role", "fontStyle", "decorationStyle", "keyboardType":
+		"role", "fontStyle", "decorationStyle", "keyboardType", "autofill":
 		return Enum
 	case "textColor", "gridColor", "color", "lineColor", "fillColor", "highlight", "barBorderColor",
 		"leadingIconColor", "trailingIconColor", "labelColor", "supportingColor",
@@ -516,6 +516,13 @@ var (
 		"text", "multiline", "number", "phone", "datetime",
 		"emailAddress", "url", "visiblePassword", "name", "streetAddress",
 	}
+	// autofillValues are the credential hints a password manager understands.
+	// Empty is automatic (password for an obscured field); off disables it.
+	autofillValues = []string{
+		"off", "name", "username", "newUsername", "email", "phone",
+		"password", "newPassword", "oneTimeCode", "address", "postalCode",
+		"creditCardNumber", "creditCardSecurityCode", "creditCardExpiration",
+	}
 	decorationStyleValues = []string{"solid", "wavy", "dotted", "double", "dashed"}
 	navAnimationValues    = []string{"slide", "fade", "none"}
 	variantUnion          = []string{
@@ -544,6 +551,8 @@ func EnumValues(name string) []string {
 		return decorationStyleValues
 	case "keyboardType":
 		return keyboardTypeValues
+	case "autofill":
+		return autofillValues
 	}
 	return variantUnion
 }

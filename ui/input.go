@@ -4067,6 +4067,15 @@ func (i *interactor) imeSync() {
 	if !ok || d == nil || d.win == nil {
 		return
 	}
+	if f := i.focus; f != nil && isTextField(f) {
+		if n := i.focusNode(f); n != nil {
+			i.syncAutofill(f, n)
+		} else {
+			platform.SetTextAutofill(nil)
+		}
+	} else {
+		platform.SetTextAutofill(nil)
+	}
 	// A terminal has no Component text cell, but it still needs the platform's
 	// text input: SDL delivers ordinary characters through that path, and
 	// without it only the special keys would reach the shell.
@@ -4170,6 +4179,32 @@ func (i *interactor) imeSync() {
 	}
 	y := box.Y + box.H/2 - 10
 	d.win.SetTextInput(true, x, y, 2, 20, kind)
+}
+
+// syncAutofill publishes the focused field's hint, label, value and bounds for
+// the platform autofill service. An obscured field defaults to the password
+// hint; `autofill: off` (or an empty hint on a visible field) clears it.
+func (i *interactor) syncAutofill(f *tree.Component, n tree.Node) {
+	hint := f.Autofill.Get()
+	if hint == "" && f.Obscured() {
+		hint = "password"
+	}
+	if hint == "" || hint == "off" {
+		platform.SetTextAutofill(nil)
+		return
+	}
+	label := f.Label.Get()
+	if label == "" {
+		label = f.Placeholder.Get()
+	}
+	r := absoluteRect(n)
+	platform.SetTextAutofill(&platform.AutofillInfo{
+		Hint:  hint,
+		Label: label,
+		Value: f.Text.Get(),
+		ID:    i.tree.SemanticID(n.Base()),
+		X:     r.X, Y: r.Y, W: r.W, H: r.H,
+	})
 }
 
 // keyboardType is the on-screen keyboard a focused field asks for.

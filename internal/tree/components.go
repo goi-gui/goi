@@ -84,6 +84,11 @@ type Component struct {
 	// Only the text inputs list it. It shapes the keyboard; `type` filters what
 	// the field accepts, and the two are independent.
 	Keyboard Prop[string]
+	// Autofill is the credential hint a password manager reads (`username`,
+	// `password`, `newPassword`, `email`, `oneTimeCode`, ...). Empty means
+	// automatic (password for an obscured field); `off` disables it. Only the
+	// editable text inputs list it.
+	Autofill Prop[string]
 
 	// Numeric value (slider, progress, stepper).
 	Value Prop[float64]
@@ -200,6 +205,7 @@ func newComponent() Component {
 		Expanded:   newProp(nil, "expanded", DirtyLayout, false),
 		AutoFocus:  newProp(nil, "autoFocus", DirtyPaint, false),
 		Keyboard:   newProp(nil, "keyboardType", DirtyPaint, "text"),
+		Autofill:   newProp(nil, "autofill", DirtyPaint, ""),
 		Value:      newProp(nil, "value", DirtyPaint, 0.0),
 		Min:        newProp(nil, "min", DirtyPaint, 0.0),
 		Max:        newProp(nil, "max", DirtyPaint, 1.0),
@@ -317,6 +323,8 @@ func (c *Component) one(kind, name string) NamedProp {
 		return BoolProp(b, "autoFocus", DirtyPaint, &c.AutoFocus)
 	case "keyboardType":
 		return EnumProp(b, "keyboardType", DirtyPaint, &c.Keyboard, componentdef.EnumValuesFor(kind, "keyboardType"))
+	case "autofill":
+		return EnumProp(b, "autofill", DirtyPaint, &c.Autofill, componentdef.EnumValuesFor(kind, "autofill"))
 	case "value":
 		return NumberProp(b, "value", DirtyPaint, &c.Value)
 	case "min":

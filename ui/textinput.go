@@ -9,6 +9,11 @@ import "github.com/goi-gui/goi/internal/platform"
 // call it.
 func TextInputType() int { return platform.TextInputType() }
 
+// TextAutofill returns the focused field's autofill description as JSON, or ""
+// when the field has no autofill hint. The generated Android entry hands it to
+// the activity; an app has no reason to call it.
+func TextAutofill() string { return platform.TextAutofill() }
+
 // keyboardTypeFor is the keyboard a focused field asks the platform for: the
 // design's own choice, except that a hidden value takes the password keyboard
 // and a text area the multiline one, which is what their content means when the

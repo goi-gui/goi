@@ -3841,3 +3841,12 @@ second deadline covers an app that never draws.
   about not being a pixel rasterizer (no GPU or software screenshot path yet),
   but catches geometry/color/text/border/shadow/clip/transform regressions in
   plain `go test`.
+- **Autofill is a per-field hint on the focused platform text view.** Editable
+  components gain an `autofill` enum; `imeSync` publishes the focused field's
+  hint, label, value, semantic id and bounds as JSON through platform state.
+  The generated Android activity replaces SDL's hidden keyboard view with a
+  subclass (`org.libsdl.app.GoiTextEdit`) before SDL creates it, so Android's
+  AutofillManager sees one real text view at a time with hints, label, value and
+  bounds, and fills it via the accessibility setText action. Obscured fields
+  default to `password`; `off` disables. Desktop has no standard custom-window
+  autofill hook, so apps use SecureStore prefill/save there.
