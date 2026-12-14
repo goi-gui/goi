@@ -199,6 +199,23 @@ type android struct {
 	// Scheme is the URL scheme the app answers links on, without ://. Empty
 	// uses the last part of the app id, so com.example.auth answers auth://.
 	Scheme string `yaml:"scheme"`
+	// Shortcuts are launcher long-press shortcuts (up to five). Each opens the
+	// activity with its URL; ui.TakeOpenURL reads it in Bind or onNewIntent.
+	Shortcuts []androidShortcut `yaml:"shortcuts"`
+	// Widget adds a small home-screen widget that launches the app.
+	Widget bool `yaml:"widget"`
+	// WidgetLabel and WidgetText override the widget's two lines; empty uses
+	// the app name and "Tap to open".
+	WidgetLabel string `yaml:"widgetLabel"`
+	WidgetText  string `yaml:"widgetText"`
+}
+
+// androidShortcut is one launcher shortcut entry in goi.yaml.
+type androidShortcut struct {
+	ID          string `yaml:"id"`
+	Label       string `yaml:"label"`
+	Description string `yaml:"description"`
+	URL         string `yaml:"url"`
 }
 
 // commandRunner runs one go command in dir. It is a value so tests can record

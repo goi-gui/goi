@@ -94,7 +94,10 @@ func ensureAndroidResources(dir string, cfg config, project androidProject) erro
 		return fmt.Errorf("android.scheme: %q is not a URL scheme; use lowercase letters, digits, +, - or .",
 			scheme)
 	}
-	return patchAndroidManifest(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"), permissions, orientation, scheme)
+	if err := patchAndroidManifest(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"), permissions, orientation, scheme); err != nil {
+		return err
+	}
+	return ensureAndroidExtras(cfg, project)
 }
 
 // refreshGeneratedActivity replaces an activity goi wrote, so a project that

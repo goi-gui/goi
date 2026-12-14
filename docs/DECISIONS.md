@@ -4006,3 +4006,14 @@ second deadline covers an app that never draws.
   tests updated for the corrected mixed-direction click behavior in RTL windows.
   Emoji/font-fallback segments and RichTextEditor per-run styles still use the
   plain text metric for caret mapping.
+
+- **Android launcher shortcuts and the home widget are generated Android
+  resources, not runtime Go APIs.** goi.yaml's `android.shortcuts` (max five,
+  validated id/label/url with `<scheme>://shortcuts/<id>` default) produces
+  `res/xml/shortcuts.xml` with `ACTION_VIEW` intents that target the generated
+  `MainActivity`, so taps reuse `onNewIntent` and `ui.TakeOpenURL`. `widget`
+  adds a `GoiWidgetProvider` plus a static two-line layout that launches
+  `MainActivity` on tap; no live widget updates or background process are
+  attempted. Generated files carry the standard generated marker so reruns
+  refresh them, hand-edited files are kept, and clearing the yaml settings
+  removes generated files and marker-delimited manifest blocks idempotently.
