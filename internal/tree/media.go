@@ -180,12 +180,28 @@ func mediaProps(m *Media) []NamedProp {
 // Audio plays a sound file. With `controls: true` it draws a compact bar with a
 // play button and a scrubber; with the property off it keeps its box and stays
 // silent on screen, which is what a design that draws its own transport wants.
-type Audio struct{ Media }
+type Audio struct {
+	Media
+	// Session publishes this player to the OS media session: Android shows it
+	// on the lock screen and in the media notification. One Audio is chosen;
+	// a playing one wins over a paused one.
+	Session Prop[bool]
+	// Title and Artist are the metadata the session shows. An empty title
+	// falls back to the file name.
+	Title  Prop[string]
+	Artist Prop[string]
+}
 
 // Kind implements Node.
 func (*Audio) Kind() string { return "Audio" }
 
-func (a *Audio) namedProps() []NamedProp { return mediaProps(&a.Media) }
+func (a *Audio) namedProps() []NamedProp {
+	return append(mediaProps(&a.Media),
+		BoolProp(&a.NodeBase, "mediaSession", DirtyPaint, &a.Session),
+		StringProp(&a.NodeBase, "title", &a.Title),
+		StringProp(&a.NodeBase, "artist", &a.Artist),
+	)
+}
 
 // Video draws a decoded video frame with an optional control bar.
 type Video struct {

@@ -158,6 +158,11 @@ type mediaPlayer struct {
 	wake func()
 }
 
+// mediaSessionTick is how often a published audio player wakes the loop to
+// advance its clock and repaint its bar. The device pulls the sound; this is
+// the UI and session cadence.
+const mediaSessionTick = 250 * time.Millisecond
+
 // loadMedia starts a player for every Audio and Video in a freshly built tree,
 // the way loadImages does. Only a node that should play gets a decoder; the
 // rest wait for Play, which keeps a page of paused players free.
@@ -885,10 +890,16 @@ func (a *App) pauseAllMedia() []tree.Node {
 	var paused []tree.Node
 	a.win.tree.Walk(func(n tree.Node) {
 		m, ok := tree.MediaNode(n)
-		if ok && m.Playing && !m.Paused {
-			a.pauseMedia(n)
-			paused = append(paused, n)
+		if !ok || !m.Playing || m.Paused {
+			return
 		}
+		// A published audio is the phone's background player: the foreground
+		// service keeps it alive, so the lifecycle must not pause it.
+		if audio, ok := n.(*tree.Audio); ok && audio.Session.Get() {
+			return
+		}
+		a.pauseMedia(n)
+		paused = append(paused, n)
 	})
 	return paused
 }
@@ -1087,6 +1098,7 @@ func (a *App) syncMedia() bool {
 			changed = true
 		}
 	})
+	a.syncMediaSession()
 	return changed
 }
 
@@ -1294,6 +1306,15 @@ func (a *App) tickMedia(dt float64) (bool, time.Duration) {
 			}
 		}
 
+		// A published audio keeps the loop awake often enough to move its
+		// clock, refresh the media session and repaint the control bar. The
+		// device pulls the sound; this only paces the state around it.
+		if audio, ok := p.node.(*tree.Audio); ok && audio.Session.Get() && m.Playing && !m.Paused {
+			if wait == 0 || wait > mediaSessionTick {
+				wait = mediaSessionTick
+			}
+			changed = true
+		}
 		// An audio player only watches for the end; the device pulls the sound.
 		if p.audio != nil {
 			queued := time.Duration(float64(p.audio.Queued()) / float64(audioRate*audioChannels*2) * float64(time.Second))

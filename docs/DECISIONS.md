@@ -3676,3 +3676,13 @@ second deadline covers an app that never draws.
   a fingerprint checks it before reading. The storage calls block, and the
   Android activity poll carries them, like the file picker; the docs say to run
   them off the UI goroutine when the UI must paint.
+- **A published Audio owns the system media session.** `mediaSession: true`
+  makes one Audio the session source; the state is published as JSON and an
+  Android foreground service (mediaPlayback type, partial wake lock, MediaStyle
+  notification) mirrors it to the lock screen. Transport commands come back
+  through the activity's native bridge and are applied on the UI goroutine, so
+  the notification, the headset buttons and the in-app bar share one player.
+  The service appears only after playback starts, and the paused frame loop
+  keeps ticking a published audio so its clock, state and commands still move
+  while the phone draws no surface. Desktop has no session; the props are
+  ignored there.

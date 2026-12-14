@@ -41,6 +41,10 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"ANIMATOR_DURATION_SCALE",
 		"private static native String goiSecureRequest();",
 		"private static native void goiSecureResult(int id, String value, String error);",
+		"static native String goiMediaState();",
+		"static native void goiMediaCommand(String action, long position);",
+		"GoiMediaService.running",
+		"startForegroundService(new Intent(MainActivity.this, GoiMediaService.class))",
 		"while ((secure = goiSecureRequest()) != null)",
 		"goiSecureSet(",
 		"BiometricPrompt",
@@ -72,8 +76,33 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(manifest), "android.permission.USE_BIOMETRIC") {
-		t.Error("the manifest does not carry USE_BIOMETRIC")
+	for _, want := range []string{
+		"android.permission.USE_BIOMETRIC",
+		"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+		"android.permission.WAKE_LOCK",
+		"GoiMediaService",
+		`android:foregroundServiceType="mediaPlayback"`,
+	} {
+		if !strings.Contains(string(manifest), want) {
+			t.Errorf("the manifest does not carry %q", want)
+		}
+	}
+	service, err := os.ReadFile(filepath.Join(project.dir, "app", "src", "main", "java",
+		"com", "example", "counter", "GoiMediaService.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"class GoiMediaService extends Service",
+		"MainActivity.goiMediaState()",
+		"MainActivity.goiMediaCommand(",
+		"startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)",
+		`new MediaSession(this, "goi")`,
+		"buildNotification(",
+	} {
+		if !strings.Contains(string(service), want) {
+			t.Errorf("the media service does not carry %q", want)
+		}
 	}
 	entry := androidEntrySource(cfg.ID, cfg, true)
 	for _, want := range []string{
@@ -94,6 +123,10 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"ui.TakeSecureRequest()",
 		"Java_com_example_counter_MainActivity_goiSecureResult",
 		"ui.CompleteSecureRequest(",
+		"Java_com_example_counter_MainActivity_goiMediaState",
+		"ui.TakeMediaState()",
+		"Java_com_example_counter_MainActivity_goiMediaCommand",
+		"ui.SetMediaCommand(",
 		"Java_com_example_counter_MainActivity_goiPermissionRequest",
 		"Java_com_example_counter_MainActivity_goiPermissionResult",
 		"Java_com_example_counter_MainActivity_goiFileRequest",

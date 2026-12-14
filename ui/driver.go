@@ -205,7 +205,15 @@ func (d *gpuDriver) run(frame func()) error {
 		d.win.PollEvents()
 		if d.app.paused {
 			// A phone took the surface away. The loop keeps polling so the
-			// return is seen, but there is nothing to draw into.
+			// return is seen, but there is nothing to draw into. A published
+			// media session still needs its clock and its lock-screen commands,
+			// so tick the audio player without painting.
+			if d.app.hasMediaSession() {
+				d.app.tickMedia(0.2)
+				d.app.syncMediaSession()
+				d.win.WaitEventsTimeout(200 * time.Millisecond)
+				continue
+			}
 			d.win.WaitEventsTimeout(500 * time.Millisecond)
 			continue
 		}

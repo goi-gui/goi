@@ -932,7 +932,12 @@ func newNode(name string) Node {
 	case "Rectangle":
 		return &Rectangle{NodeBase: b()}
 	case "Audio":
-		return &Audio{Media: newMedia()}
+		return &Audio{
+			Media:   newMedia(),
+			Session: newProp(nil, "mediaSession", DirtyPaint, false),
+			Title:   newProp(nil, "title", DirtyPaint, ""),
+			Artist:  newProp(nil, "artist", DirtyPaint, ""),
+		}
 	case "Video":
 		return &Video{
 			Media: newMedia(),
