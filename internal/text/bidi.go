@@ -1,6 +1,8 @@
 package text
 
 import (
+	"unicode/utf8"
+
 	"github.com/go-text/typesetting/language"
 	"golang.org/x/text/unicode/bidi"
 )
@@ -20,12 +22,27 @@ func splitBidi(s string) []bidiRun {
 	if err != nil {
 		return []bidiRun{{text: s, script: language.Latin}}
 	}
+	// Pos returns rune indices; build a rune-to-byte offset table once so each
+	// run can carry byte bounds for caret mapping.
+	rs := []rune(s)
+	offsets := make([]int, len(rs)+1)
+	for i, r := range rs {
+		offsets[i+1] = offsets[i] + utf8.RuneLen(r)
+	}
 	runs := make([]bidiRun, 0, ord.NumRuns())
 	for i := 0; i < ord.NumRuns(); i++ {
 		r := ord.Run(i)
 		start, end := r.Pos()
-		// Pos returns rune indices; convert to a byte slice of the original.
-		text := runeSlice(s, start, end+1)
+		if start < 0 {
+			start = 0
+		}
+		if end+1 > len(rs) {
+			end = len(rs) - 1
+		}
+		if start > end || start >= len(rs) {
+			continue
+		}
+		text := string(rs[start : end+1])
 		if text == "" {
 			continue
 		}
@@ -33,10 +50,12 @@ func splitBidi(s string) []bidiRun {
 			text:   text,
 			rtl:    r.Direction() == bidi.RightToLeft,
 			script: scriptOf(text),
+			start:  offsets[start],
+			end:    offsets[end+1],
 		})
 	}
 	if len(runs) == 0 {
-		return []bidiRun{{text: s, script: language.Latin}}
+		return []bidiRun{{text: s, start: 0, end: len(s), script: language.Latin}}
 	}
 	return runs
 }

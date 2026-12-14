@@ -694,12 +694,8 @@ func (f *Face) Size() float64 { return f.size }
 // and script, then the runs are ordered for display. A right-to-left line is
 // shaped as one run, which is the common case (Arabic, Hebrew) and fully
 // correct; a mixed line keeps each run in the right internal order and places
-// them with the paragraph's base direction.
-//
-// shortcut: caret mapping in a field still measures text prefixes with a left
-// to right assumption, so a caret inside right-to-left text lands between
-// clusters rather than on them. Upgrade with a real cluster-to-glyph map when a
-// field needs to edit mixed scripts.
+// them with the paragraph's base direction. Caret and selection geometry for
+// the same runs lives in bidi_caret.go so paint and input share one mapping.
 func (f *Face) Shape(s string) shaping.Output {
 	if out, ok := f.shaped[s]; ok {
 		return out
@@ -837,6 +833,8 @@ type bidiRun struct {
 	text   string
 	rtl    bool
 	script language.Script
+	// start and end are byte offsets in the original string.
+	start, end int
 }
 
 func (f *Face) shapeRun(text string, dir di.Direction, script language.Script) shaping.Output {

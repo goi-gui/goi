@@ -151,20 +151,29 @@ func (l *List) paintRichTextEditor(c *tree.Component, r tree.Rect, clip tree.Rec
 			tree.Rect{X: box.X, Y: box.Y, W: box.W, H: lh}, align, textClip)
 	}
 	if c.Focused && c.Preedit != "" {
-		idx, x := areaCaret(lines, c.Caret, advance)
+		idx, x, lineW := areaCaret(l, lines, c.Caret, st)
+		lineLeft := box.X
+		if l.RTL {
+			lineLeft = box.X + box.W - lineW
+		}
 		y := box.Y + float64(idx)*lh - shift
-		l.textIn(c.Preedit, st, body, tree.Rect{X: box.X + x, Y: y, W: box.W - x, H: lh}, AlignStart, textClip)
+		px := lineLeft + x
+		if l.RTL {
+			px = lineLeft + x - textWidth(l, c.Preedit, st)
+		}
+		l.textIn(c.Preedit, st, body, tree.Rect{X: px, Y: y, W: box.Right() - px, H: lh}, AlignStart, textClip)
 	}
 	if c.Focused && c.CaretBlink {
-		idx, x := areaCaret(lines, c.Caret, advance)
-		if l.RTL && idx < len(lines) {
-			x = areaLineX(l, lines[idx].Text, c.Caret-lines[idx].Start, box.W, st)
+		idx, x, lineW := areaCaret(l, lines, c.Caret, st)
+		lineLeft := box.X
+		if l.RTL {
+			lineLeft = box.X + box.W - lineW
 		}
 		y := box.Y + float64(idx)*lh - shift
 		if y+lh > box.Y && y < box.Bottom() {
 			l.Ops = append(l.Ops, Op{
 				Kind: Fill, Shape: RoundedRect,
-				Rect:  [4]float32{float32(box.X + x), float32(y + 3), 2, float32(lh - 6)},
+				Rect:  [4]float32{float32(lineLeft + x), float32(y + 3), 2, float32(lh - 6)},
 				Color: col.Primary, Clip: clipArr(textClip),
 			})
 		}

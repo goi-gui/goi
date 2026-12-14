@@ -50,12 +50,14 @@ func TestRTLTextFieldCaretOnArabic(t *testing.T) {
 	if got := f.Text.Get(); got != "Xمرحبا" {
 		t.Fatalf("text = %q, want X before the Arabic value", got)
 	}
-	// The Latin X made the paragraph left to right; its end is the right edge.
-	// The lower row is far enough away to not read as a double click.
+	// The Latin X makes the paragraph left to right, but the visual right edge
+	// is now the logical start of the Arabic run, so a press there puts the
+	// caret between X and the Arabic text. The lower row is far enough away to
+	// not read as a double click.
 	clickAt(in, box.Right()-2, box.Y+40)
 	in.Char('Y')
-	if got := f.Text.Get(); got != "XمرحباY" {
-		t.Fatalf("text = %q, want Y after the value", got)
+	if got := f.Text.Get(); got != "XYمرحبا" {
+		t.Fatalf("text = %q, want Y after X before the Arabic value", got)
 	}
 }
 

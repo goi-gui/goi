@@ -6639,35 +6639,21 @@ func (i *interactor) indexAtXY(f *tree.Component, x, y float64) int {
 		return i.areaIndexAt(f, x, y)
 	}
 	node := i.focusNode(f)
-	rel := x - fieldTextStart(node)
+	if node == nil {
+		return 0
+	}
 	// A hidden field paints dots, and the click is measured against them, so
 	// the nearest boundary in that text is mapped back to the value it hides.
 	s := f.Text.Get()
 	obscure := f.Obscured()
 	shown := tree.FieldText(s, obscure)
+	box := fieldTextBox(node)
+	lineW := i.textWidth(shown)
+	lineLeft := fieldTextStart(node)
 	if i.windowRTL() {
-		box := fieldTextBox(node)
-		if text.BaseDirection(s) {
-			rel = box.Right() - x
-		} else {
-			rel = x - (box.Right() - i.textWidth(shown))
-		}
+		lineLeft = box.Right() - lineW
 	}
-	if rel <= 0 {
-		return 0
-	}
-	best, bestD := 0, rel
-	for idx := range shown {
-		if idx == 0 {
-			continue
-		}
-		if d := math.Abs(i.textWidth(shown[:idx]) - rel); d < bestD {
-			best, bestD = idx, d
-		}
-	}
-	if d := math.Abs(i.textWidth(shown) - rel); d < bestD {
-		best = len(shown)
-	}
+	best := text.CaretIndexAt(shown, x-lineLeft, i.textWidth)
 	return tree.FieldValueIndex(s, best, obscure)
 }
 
@@ -6811,11 +6797,13 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 	if len(lines) == 0 {
 		return
 	}
-	cur, x := 0, 0.0
+	measure := func(t string) float64 { return i.fieldWidth(f, t) }
+	cur, x, curW := 0, 0.0, 0.0
 	for idx, ln := range lines {
 		if f.Caret >= ln.Start && f.Caret <= ln.End {
 			cur = idx
-			x = i.fieldWidth(f, ln.Text[:clampRune(ln.Text, f.Caret-ln.Start)])
+			local := clampRune(ln.Text, f.Caret-ln.Start)
+			x, curW = text.CaretX(ln.Text, local, measure)
 			break
 		}
 	}
@@ -6824,17 +6812,16 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 		return
 	}
 	target := lines[next]
-	best, bestD := target.Start, x
-	for idx := range target.Text {
-		if idx == 0 {
-			continue
-		}
-		if d := math.Abs(i.fieldWidth(f, target.Text[:idx]) - x); d < bestD {
-			best, bestD = target.Start+idx, d
-		}
+	targetW := measure(target.Text)
+	want := x
+	if i.windowRTL() {
+		want = x + targetW - curW
 	}
-	if d := math.Abs(i.fieldWidth(f, target.Text) - x); d < bestD {
-		best = target.End
+	best, bestD := target.Start, math.Inf(1)
+	for _, stop := range text.CaretStops(target.Text, measure) {
+		if d := math.Abs(stop.X - want); d < bestD {
+			best, bestD = target.Start+stop.Index, d
+		}
 	}
 	i.caretTo(f, best, extend)
 }
@@ -6889,30 +6876,14 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 		li = len(lines) - 1
 	}
 	line := lines[li]
-	rel := x - box.X
+	measure := func(t string) float64 { return i.fieldWidth(f, t) }
+	lineW := measure(line.Text)
+	lineLeft := box.X
 	if i.windowRTL() {
-		if text.BaseDirection(line.Text) {
-			rel = box.Right() - x
-		} else {
-			rel = x - (box.Right() - i.fieldWidth(f, line.Text))
-		}
+		lineLeft = box.Right() - lineW
 	}
-	if rel <= 0 {
-		return line.Start
-	}
-	best, bestD := line.Start, rel
-	for idx := range line.Text {
-		if idx == 0 {
-			continue
-		}
-		if d := math.Abs(i.fieldWidth(f, line.Text[:idx]) - rel); d < bestD {
-			best, bestD = line.Start+idx, d
-		}
-	}
-	if d := math.Abs(i.fieldWidth(f, line.Text) - rel); d < bestD {
-		best = line.End
-	}
-	return best
+	best := text.CaretIndexAt(line.Text, x-lineLeft, measure)
+	return line.Start + best
 }
 
 // textAreaLineHeight is the line advance the TextArea painter uses.
@@ -7212,6 +7183,17 @@ func (i *interactor) moveCaret(f *tree.Component, dir int, extend, word bool) {
 			return
 		}
 	}
+	// Plain left/right walk visual caret stops so mixed right-to-left text
+	// moves the caret where the eye expects; word jumps stay logical.
+	if !word {
+		if to, handled := i.visualCaretNeighbor(f, dir); handled {
+			if to != f.Caret {
+				f.MoveCaret(to, extend)
+			}
+			f.Base().MarkDirty(tree.DirtyPaint)
+			return
+		}
+	}
 	to := f.Caret
 	switch {
 	case dir < 0 && word:
@@ -7225,6 +7207,70 @@ func (i *interactor) moveCaret(f *tree.Component, dir int, extend, word bool) {
 	}
 	f.MoveCaret(to, extend)
 	f.Base().MarkDirty(tree.DirtyPaint)
+}
+
+// visualCaretNeighbor finds the next caret boundary to the left or right by
+// visual x within the current logical line. It returns false at the line edge
+// or when the line has no bidi stops, so moveCaret can fall back to logical
+// rune/newline movement.
+func (i *interactor) visualCaretNeighbor(f *tree.Component, dir int) (int, bool) {
+	s := f.Text.Get()
+	if s == "" || isObscuredField(f) {
+		return 0, false
+	}
+	start, end := 0, len(s)
+	if isMultiline(f) {
+		c := clampRune(s, f.Caret)
+		start = 0
+		if n := strings.LastIndexByte(s[:c], '\n'); n >= 0 {
+			start = n + 1
+		}
+		end = len(s)
+		if n := strings.IndexByte(s[c:], '\n'); n >= 0 {
+			end = c + n
+		}
+	}
+	if f.Caret < start || f.Caret > end {
+		return 0, false
+	}
+	line := s[start:end]
+	caret := clampRune(line, f.Caret-start)
+	measure := func(t string) float64 { return i.fieldWidth(f, t) }
+	curX, lineW := text.CaretX(line, caret, measure)
+	if lineW <= 0 {
+		return f.Caret, true
+	}
+	stops := text.CaretStops(line, measure)
+	if dir > 0 {
+		best, bestX := -1, math.Inf(1)
+		for _, stop := range stops {
+			if stop.X > curX+0.001 && stop.X < bestX {
+				best, bestX = stop.Index, stop.X
+			}
+		}
+		if best >= 0 {
+			return start + best, true
+		}
+	} else {
+		best, bestX := -1, math.Inf(-1)
+		for _, stop := range stops {
+			if stop.X < curX-0.001 && stop.X > bestX {
+				best, bestX = stop.Index, stop.X
+			}
+		}
+		if best >= 0 {
+			return start + best, true
+		}
+	}
+	if isMultiline(f) {
+		// Let the logical fallback cross a newline at the line edge.
+		return 0, false
+	}
+	return f.Caret, true
+}
+
+func isObscuredField(f *tree.Component) bool {
+	return f != nil && f.Obscured()
 }
 
 // caretTo moves the caret to an absolute index, extending when shift is held.

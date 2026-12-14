@@ -168,22 +168,32 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.textIn(placeholder, body, hint,
 			tree.Rect{X: box.X, Y: box.Y, W: box.W, H: lh}, align, textClip)
 	}
-	advance := func(s string) float64 { return textWidth(l, s, body) }
 	if c.Focused && c.Preedit != "" {
-		idx, x := areaCaret(lines, c.Caret, advance)
+		idx, x, lineW := areaCaret(l, lines, c.Caret, body)
+		lineLeft := box.X
+		if l.RTL {
+			lineLeft = box.X + box.W - lineW
+		}
 		y := box.Y + float64(idx)*lh - shift
-		l.textIn(c.Preedit, body, fg, tree.Rect{X: box.X + x, Y: y, W: box.W - x, H: lh}, AlignStart, textClip)
+		// Composition is drawn at the caret, measured from whichever visual
+		// edge the line starts on.
+		px := lineLeft + x
+		if l.RTL {
+			px = lineLeft + x - textWidth(l, c.Preedit, body)
+		}
+		l.textIn(c.Preedit, body, fg, tree.Rect{X: px, Y: y, W: box.Right() - px, H: lh}, AlignStart, textClip)
 	}
 	if c.Focused && c.CaretBlink {
-		idx, x := areaCaret(lines, c.Caret, advance)
-		if l.RTL && idx < len(lines) {
-			x = areaLineX(l, lines[idx].Text, c.Caret-lines[idx].Start, box.W, body)
+		idx, x, lineW := areaCaret(l, lines, c.Caret, body)
+		lineLeft := box.X
+		if l.RTL {
+			lineLeft = box.X + box.W - lineW
 		}
 		y := box.Y + float64(idx)*lh - shift
 		if y+lh > box.Y && y < box.Bottom() {
 			l.Ops = append(l.Ops, Op{
 				Kind: Fill, Shape: RoundedRect,
-				Rect:  [4]float32{float32(box.X + x), float32(y + 3), 2, float32(lh - 6)},
+				Rect:  [4]float32{float32(lineLeft + x), float32(y + 3), 2, float32(lh - 6)},
 				Color: col.Primary, Clip: clipArr(textClip),
 			})
 		}
@@ -202,8 +212,8 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 }
 
-// areaSelection draws the highlight for a byte range, one rectangle per line it
-// touches.
+// areaSelection draws the highlight for a byte range, one rectangle per visual
+// span and line it touches. Mixed bidi lines contribute one span per run.
 func (l *List) areaSelection(lines []text.Line, src string, a, b int, box tree.Rect, st m3.TextStyle, lh, shift float64, clip tree.Rect) {
 	if a > b {
 		a, b = b, a
@@ -217,54 +227,43 @@ func (l *List) areaSelection(lines []text.Line, src string, a, b int, box tree.R
 		if from == to {
 			continue
 		}
-		x0 := textWidth(l, ln.Text[:from], st)
-		x1 := textWidth(l, ln.Text[:to], st)
+		lineW := textWidth(l, ln.Text, st)
+		lineLeft := box.X
 		if l.RTL {
-			x0 = areaLineX(l, ln.Text, from, box.W, st)
-			x1 = areaLineX(l, ln.Text, to, box.W, st)
-		}
-		if x1 < x0 {
-			x0, x1 = x1, x0
-		}
-		if x1-x0 == 0 {
-			x1 = x0 + 1
+			lineLeft = box.X + box.W - lineW
 		}
 		y := box.Y + float64(i)*lh - shift
-		l.Ops = append(l.Ops, Op{
-			Kind: Fill, Shape: RoundedRect,
-			Rect:   [4]float32{float32(box.X + x0), float32(y + lh*0.1), float32(x1 - x0), float32(lh * 0.8)},
-			Radius: [4]float32{2, 2, 2, 2},
-			Color:  withAlpha(l.Theme.Colors.Primary, m3.SelectionOpacity),
-			Clip:   clipArr(clip),
-		})
+		for _, span := range textSelectionSpans(l, ln.Text, from, to, st) {
+			x0, x1 := lineLeft+span[0], lineLeft+span[1]
+			if x1-x0 == 0 {
+				x1 = x0 + 1
+			}
+			l.Ops = append(l.Ops, Op{
+				Kind: Fill, Shape: RoundedRect,
+				Rect:   [4]float32{float32(x0), float32(y + lh*0.1), float32(x1 - x0), float32(lh * 0.8)},
+				Radius: [4]float32{2, 2, 2, 2},
+				Color:  withAlpha(l.Theme.Colors.Primary, m3.SelectionOpacity),
+				Clip:   clipArr(clip),
+			})
+		}
 	}
 }
 
-// areaCaret returns the visual line the caret is on and the x offset of the
-// caret inside that line.
-func areaCaret(lines []text.Line, caret int, advance func(string) float64) (int, float64) {
+// areaCaret returns the visual line the caret is on, its line-local visual x
+// and the width of that line, using the same bidi runs the painter shapes.
+func areaCaret(l *List, lines []text.Line, caret int, st m3.TextStyle) (idx int, x, lineW float64) {
 	if len(lines) == 0 {
-		return 0, 0
+		return 0, 0, 0
 	}
 	for i, ln := range lines {
 		// A caret at a line end belongs to that line, not the next one.
 		if caret >= ln.Start && caret <= ln.End {
-			return i, advance(ln.Text[:caret-ln.Start])
+			local := clampInt(caret-ln.Start, 0, len(ln.Text))
+			cx, lw := textCaretX(l, ln.Text, local, st)
+			return i, cx, lw
 		}
 	}
-	return len(lines) - 1, 0
-}
-
-// areaLineX is a caret's offset from the line box's left in a right-to-left
-// text area: a left-to-right line is right-aligned, an RTL line starts on the
-// right.
-func areaLineX(l *List, line string, index int, boxW float64, st m3.TextStyle) float64 {
-	i := clampInt(index, 0, len(line))
-	prefix := textWidth(l, line[:i], st)
-	if text.BaseDirection(line) {
-		return boxW - prefix
-	}
-	return boxW - textWidth(l, line, st) + prefix
+	return len(lines) - 1, 0, textWidth(l, lines[len(lines)-1].Text, st)
 }
 
 // areaScroll is the vertical shift that keeps the caret line inside the box.

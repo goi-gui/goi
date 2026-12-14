@@ -3995,3 +3995,14 @@ second deadline covers an app that never draws.
   new binary after exit, macOS .app bundles/Android/browser return
   ErrUnsupported. No manifest signing beyond HTTPS, delta updates, rollback or
   scheduler are included.
+- **Mixed bidi caret geometry shares the text package's run ordering with
+  shaping.** text.CaretX/CaretIndexAt/SelectionRanges/CaretStops group text into
+  bidi runs with byte bounds and visual x, mapping logical byte indexes to
+  line-local x and back. Field/SearchBar/TextArea paint and input use the same
+  helpers for caret, per-run selection spans and click hit-testing; arrow keys
+  move between visual caret stops within the current logical line, falling back
+  to logical rune/newline movement only at multiline edges. Boundary positions
+  take the next run's logical start so each visual column maps to one caret;
+  tests updated for the corrected mixed-direction click behavior in RTL windows.
+  Emoji/font-fallback segments and RichTextEditor per-run styles still use the
+  plain text metric for caret mapping.

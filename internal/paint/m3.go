@@ -329,13 +329,37 @@ func textShift(caretX, width float64) float64 {
 	return caretX - (width - caretPad)
 }
 
-// fieldCaretX is where the caret sits inside a field's value, composition
-// included, in pixels from the start of the text.
-func fieldCaretX(l *List, c *tree.Component, st m3.TextStyle) float64 {
+// lineMeasure adapts textWidth to the measure callback bidi caret helpers use.
+func lineMeasure(l *List, st m3.TextStyle) func(string) float64 {
+	return func(s string) float64 { return textWidth(l, s, st) }
+}
+
+// textCaretX returns the visual caret x for a byte index and the line width.
+func textCaretX(l *List, s string, index int, st m3.TextStyle) (x, lineW float64) {
+	return text.CaretX(s, clampInt(index, 0, len(s)), lineMeasure(l, st))
+}
+
+// textSelectionSpans returns the visual highlight spans for a byte range.
+func textSelectionSpans(l *List, s string, a, b int, st m3.TextStyle) [][2]float64 {
+	return text.SelectionRanges(s, a, b, lineMeasure(l, st))
+}
+
+// fieldBaseCaretX is the caret position inside a field's value text, without
+// any IME composition, in line-local pixels. Mixed right-to-left runs follow
+// their shaped visual order.
+func fieldBaseCaretX(l *List, c *tree.Component, st m3.TextStyle) float64 {
 	obscure := c.Obscured()
 	s := c.Text.Get()
 	n := tree.FieldIndex(s, minInt(c.Caret, len(s)), obscure)
-	x := textWidth(l, tree.FieldText(s, obscure)[:n], st)
+	x, _ := textCaretX(l, tree.FieldText(s, obscure), n, st)
+	return x
+}
+
+// fieldCaretX is where the caret sits inside a field's value, composition
+// included, in pixels from the line's visual start.
+func fieldCaretX(l *List, c *tree.Component, st m3.TextStyle) float64 {
+	x := fieldBaseCaretX(l, c, st)
+	obscure := c.Obscured()
 	if p := c.Preedit; p != "" {
 		m := tree.FieldIndex(p, minInt(c.PreeditCaret, len(p)), obscure)
 		x += textWidth(l, tree.FieldText(p, obscure)[:m], st)
@@ -344,16 +368,12 @@ func fieldCaretX(l *List, c *tree.Component, st m3.TextStyle) float64 {
 }
 
 // fieldValueCaret is the caret's offset from the value box's left in a right-
-// to-left field. A left-to-right value is right-aligned, so its line starts at
-// boxW-lineW; a right-to-left value starts at the right edge of the box.
+// to-left window. Lines are right-aligned there, so their visual left edge is
+// boxW-lineW and every bidi run keeps its own internal order.
 func fieldValueCaret(l *List, c *tree.Component, st m3.TextStyle, boxW float64, index int) float64 {
 	s := tree.FieldText(c.Text.Get(), c.Obscured())
-	i := clampInt(index, 0, len(s))
-	prefix := textWidth(l, s[:i], st)
-	if text.BaseDirection(c.Text.Get()) {
-		return boxW - prefix
-	}
-	return boxW - textWidth(l, s, st) + prefix
+	x, lineW := textCaretX(l, s, clampInt(index, 0, len(s)), st)
+	return boxW - lineW + x
 }
 
 // preedit draws IME composition text at x, top y, with an underline under it.
@@ -1836,6 +1856,11 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		c.TextScroll = textShift(fieldCaretX(l, c, labelStyle), textW)
 	}
 	shift := c.TextScroll
+	lineW := textWidth(l, value, labelStyle)
+	lineLeft := lx - shift
+	if l.RTL {
+		lineLeft = lx + textW - lineW
+	}
 	textClip := intersect(clip, tree.Rect{X: lx, Y: r.Y, W: textW, H: r.H})
 	// A filled field keeps its value under the label band. An outlined label
 	// lives on the border instead, so its value takes the middle of the box;
@@ -1845,27 +1870,25 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		valueTop = r.Y + maxf((r.H-valueH)/2, 0)
 	}
 
-	// Selection sits under the value, in the same box as the caret.
+	// Selection sits under the value, in the same box as the caret. Each bidi
+	// run contributes its own visual span, in either window direction.
 	if c.Focused {
 		if a, b, ok := c.Selection(); ok {
 			a = tree.FieldIndex(c.Text.Get(), a, obscure)
 			b = tree.FieldIndex(c.Text.Get(), b, obscure)
-			x0 := lx - shift + textWidth(l, value[:a], labelStyle)
-			x1 := lx - shift + textWidth(l, value[:b], labelStyle)
-			if l.RTL {
-				x0 = lx + fieldValueCaret(l, c, labelStyle, textW, a)
-				x1 = lx + fieldValueCaret(l, c, labelStyle, textW, b)
-				if x0 > x1 {
-					x0, x1 = x1, x0
+			for _, span := range textSelectionSpans(l, value, a, b, labelStyle) {
+				x0, x1 := lineLeft+span[0], lineLeft+span[1]
+				if x1-x0 <= 0 {
+					continue
 				}
+				l.Ops = append(l.Ops, Op{
+					Kind: Fill, Shape: RoundedRect,
+					Rect:   [4]float32{float32(x0), float32(valueTop + 4), float32(x1 - x0), 20},
+					Radius: [4]float32{2, 2, 2, 2},
+					Color:  withAlpha(col.Primary, m3.SelectionOpacity),
+					Clip:   clipArr(textClip),
+				})
 			}
-			l.Ops = append(l.Ops, Op{
-				Kind: Fill, Shape: RoundedRect,
-				Rect:   [4]float32{float32(x0), float32(valueTop + 4), float32(x1 - x0), 20},
-				Radius: [4]float32{2, 2, 2, 2},
-				Color:  withAlpha(col.Primary, m3.SelectionOpacity),
-				Clip:   clipArr(textClip),
-			})
 		}
 	}
 
@@ -1875,8 +1898,7 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		// IME composition: inserted at the caret, underlined so it reads as
 		// provisional. The caret then sits inside it, not after it.
 		if c.Preedit != "" {
-			n := tree.FieldIndex(c.Text.Get(), minInt(c.Caret, len(c.Text.Get())), obscure)
-			px := lx - shift + textWidth(l, value[:n], labelStyle)
+			px := lineLeft + fieldBaseCaretX(l, c, labelStyle)
 			l.preedit(tree.FieldText(c.Preedit, obscure), px, valueTop, labelStyle, fg, valueTop+22, textClip)
 		}
 	} else if placeholder != "" {
@@ -1948,11 +1970,7 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 
 	// Caret.
 	if c.Focused && c.CaretBlink {
-		caretX := lx - shift + fieldCaretX(l, c, labelStyle)
-		if l.RTL {
-			caretX = lx + fieldValueCaret(l, c, labelStyle, textW,
-				tree.FieldIndex(c.Text.Get(), minInt(c.Caret, len(c.Text.Get())), obscure))
-		}
+		caretX := lineLeft + fieldCaretX(l, c, labelStyle)
 		caretTop := valueTop + 4
 		l.Ops = append(l.Ops, Op{
 			Kind: Fill, Shape: RoundedRect,
@@ -2034,27 +2052,28 @@ func (l *List) paintSearchBar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	textClip := intersect(clip, textBox)
 	start -= shift
 	line := tree.Rect{X: start, Y: r.Y + r.H/2 - 10, W: r.W - 104 + shift, H: 20}
+	queryW := textWidth(l, c.Text.Get(), style)
+	lineLeft := start
+	if l.RTL {
+		lineLeft = start + (r.W - 104) - queryW
+	}
 
 	// Selection sits under the value, in the same line box as the caret.
 	if c.Focused {
 		if a, b, ok := c.Selection(); ok {
-			s := c.Text.Get()
-			x0 := start + textWidth(l, s[:a], style)
-			x1 := start + textWidth(l, s[:b], style)
-			if l.RTL {
-				x0 = start + fieldValueCaret(l, c, style, r.W-104, a)
-				x1 = start + fieldValueCaret(l, c, style, r.W-104, b)
-				if x0 > x1 {
-					x0, x1 = x1, x0
+			for _, span := range textSelectionSpans(l, c.Text.Get(), a, b, style) {
+				x0, x1 := lineLeft+span[0], lineLeft+span[1]
+				if x1-x0 <= 0 {
+					continue
 				}
+				l.Ops = append(l.Ops, Op{
+					Kind: Fill, Shape: RoundedRect,
+					Rect:   [4]float32{float32(x0), float32(line.Y), float32(x1 - x0), 20},
+					Radius: [4]float32{2, 2, 2, 2},
+					Color:  withAlpha(col.Primary, m3.SelectionOpacity),
+					Clip:   clipArr(textClip),
+				})
 			}
-			l.Ops = append(l.Ops, Op{
-				Kind: Fill, Shape: RoundedRect,
-				Rect:   [4]float32{float32(x0), float32(line.Y), float32(x1 - x0), 20},
-				Radius: [4]float32{2, 2, 2, 2},
-				Color:  withAlpha(col.Primary, m3.SelectionOpacity),
-				Clip:   clipArr(textClip),
-			})
 		}
 	}
 
@@ -2071,18 +2090,13 @@ func (l *List) paintSearchBar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			tree.Rect{X: start, Y: r.Y, W: r.W - 104 + shift, H: r.H}, align, textClip)
 	}
 	if c.Preedit != "" && c.Focused {
-		value := c.Text.Get()
-		n := minInt(c.Caret, len(value))
-		px := start + textWidth(l, value[:n], style)
+		px := lineLeft + fieldBaseCaretX(l, c, style)
 		l.preedit(c.Preedit, px, line.Y, style, fg, line.Y+22, textClip)
 	}
 	// Caret, so typing into the bar is visible. Search has no label band, so the
 	// caret uses the full line height.
 	if c.Focused && c.CaretBlink {
-		x := start + fieldCaretX(l, c, style)
-		if l.RTL {
-			x = start + fieldValueCaret(l, c, style, r.W-104, c.Caret)
-		}
+		x := lineLeft + fieldCaretX(l, c, style)
 		l.Ops = append(l.Ops, Op{
 			Kind: Fill, Shape: RoundedRect,
 			Rect:  [4]float32{float32(x), float32(line.Y), 2, 20},
