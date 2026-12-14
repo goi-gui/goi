@@ -1191,10 +1191,12 @@ func newM3Component(name string) Node {
 			GroupKey:       newProp(nil, "groupBy", DirtyLayout, ""),
 			FrozenColumns:  newProp(nil, "frozenColumns", DirtyLayout, 0.0),
 		}
+	case "TreeTable":
+		return newTreeTable()
 	case "TableColumn":
 		return &TableColumn{
 			Component: newComponent(),
-			Key:       newProp(nil, "key", DirtyPaint, ""),
+			Key:       newProp(nil, "columnKey", DirtyPaint, ""),
 			Align:     newProp(nil, "align", DirtyPaint, ""),
 			Sortable:  newProp(nil, "sortable", DirtyPaint, false),
 			Numeric:   newProp(nil, "numeric", DirtyPaint, false),

@@ -76,11 +76,19 @@ func (t *Table) RowsClip(r, clip Rect) Rect {
 // header so they cannot paint or take a press through it, while the header
 // columns and every other node's children keep the node's clip.
 func (b *NodeBase) ChildClip(k *NodeBase, r, clip Rect) Rect {
-	t, ok := b.Node().(*Table)
-	if !ok || !t.StickyHeader.Get() || k.Node().Kind() == "TableColumn" {
-		return clip
+	switch t := b.Node().(type) {
+	case *Table:
+		if !t.StickyHeader.Get() || k.Node().Kind() == "TableColumn" {
+			return clip
+		}
+		return t.RowsClip(r, clip)
+	case *TreeTable:
+		if !t.StickyHeader.Get() || k.Node().Kind() == "TableColumn" {
+			return clip
+		}
+		return t.RowsClip(r, clip)
 	}
-	return t.RowsClip(r, clip)
+	return clip
 }
 
 // TableRows returns the row children in display order: the sort column decides
@@ -830,13 +838,18 @@ func ColumnOf(cell *TableCell) *TableColumn {
 	if gp == nil {
 		return nil
 	}
-	t, ok := gp.(*Table)
-	if !ok {
+	var cols []*TableColumn
+	switch t := gp.(type) {
+	case *Table:
+		cols = t.TableColumns()
+	case *TreeTable:
+		cols = t.TreeColumns()
+	default:
 		return nil
 	}
 	for i, c := range CellNodes(row) {
 		if c == cell {
-			if cols := t.TableColumns(); i < len(cols) {
+			if i < len(cols) {
 				return cols[i]
 			}
 			return nil

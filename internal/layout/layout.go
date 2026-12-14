@@ -220,6 +220,10 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 		e.tableChildren(b, w, h)
 		return
 	}
+	if _, ok := b.Node().(*tree.TreeTable); ok {
+		e.treeTableChildren(b, w, h)
+		return
+	}
 	if b.Node().Kind() == "SplitView" {
 		e.splitChildren(b, kids, w, h)
 		return
@@ -1802,6 +1806,9 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 	}
 	if k.Node().Kind() == "Table" {
 		return e.tableNatural(k, availW, availH)
+	}
+	if _, ok := k.Node().(*tree.TreeTable); ok {
+		return e.treeTableNatural(k, availW, availH)
 	}
 	if k.Node().Kind() == "AspectRatio" {
 		return e.aspectNatural(k, availW, availH)

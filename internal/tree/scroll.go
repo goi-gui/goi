@@ -113,6 +113,14 @@ func (b *NodeBase) ClipsChildren() bool {
 		}
 		return b.ScrollMaxFor(AxisX) > 0 || b.ScrollMaxFor(AxisY) > 0
 	}
+	switch n := b.Node().(type) {
+	case *TableRow:
+		// A tree table row hosts its child rows below its own box; clipping at
+		// the row would cut them off in paint and hit-testing alike.
+		if TreeTableOfRow(n) != nil {
+			return false
+		}
+	}
 	switch b.Node().Kind() {
 	case "Column", "Row", "Flex", "TitleBar", "Positioned", "Wrap", "Grid", "Toolbar",
 		"ButtonGroup", "Popover", "Form":
@@ -199,6 +207,17 @@ func (b *NodeBase) computeScrollMax() {
 		// extent above the rows it sits over.
 		if yOn && !yVirtual && !b.fixedChild(k) {
 			if e := kb.Y + kb.H; e > endY {
+				endY = e
+			}
+		}
+	}
+	// A tree table nests child rows inside their parent rows, so its direct
+	// children do not reach the bottom of the last visible row; measure it.
+	if tt, ok := b.Node().(*TreeTable); ok && yOn && !yVirtual {
+		if rows := tt.Rows(); len(rows) > 0 {
+			last := rows[len(rows)-1].Row
+			_, y := relativeOrigin(b, last.Base())
+			if e := y + last.Base().Bounds().H; e > endY {
 				endY = e
 			}
 		}
@@ -692,8 +711,13 @@ func (b *NodeBase) advanceScroll(elapsed time.Duration) bool {
 // fixedChild reports whether a child ignores the node's vertical scroll, which
 // is what `stickyHeader` means on a table.
 func (b *NodeBase) fixedChild(k *NodeBase) bool {
-	t, ok := b.Node().(*Table)
-	return ok && t.StickyHeader.Get() && k.Node().Kind() == "TableColumn"
+	switch t := b.Node().(type) {
+	case *Table:
+		return t.StickyHeader.Get() && k.Node().Kind() == "TableColumn"
+	case *TreeTable:
+		return t.StickyHeader.Get() && k.Node().Kind() == "TableColumn"
+	}
+	return false
 }
 
 // ScrollShift is how far a node's children are moved by its scroll offsets.

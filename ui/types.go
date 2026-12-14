@@ -193,6 +193,7 @@ type (
 	List             = tree.List
 	ListItem         = tree.ListItem
 	Table            = tree.Table
+	TreeTable        = tree.TreeTable
 	TableColumn      = tree.TableColumn
 	TableRow         = tree.TableRow
 	TableCell        = tree.TableCell

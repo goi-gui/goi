@@ -293,9 +293,10 @@ func (l *List) paintTableCell(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if r.W < inset*2 {
 		inset = r.W / 4
 	}
-	iconX := r.X + inset + 9
+	extra := tree.TreeCellLead(cell)
+	iconX := r.X + inset + extra + 9
 	if l.RTL {
-		iconX = r.Right() - inset - 9
+		iconX = r.Right() - inset - extra - 9
 	}
 	l.iconIn(icon, 18, fg, iconX, r.Y+r.H/2, clip)
 }

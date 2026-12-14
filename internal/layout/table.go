@@ -233,9 +233,9 @@ func (e *Engine) cellChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h floa
 	if w < inset*2 {
 		inset = w / 4
 	}
-	lead := 0.0
+	lead := tree.TreeCellLead(cell)
 	if cell.Icon.Get() != "" {
-		lead = cellIconLead
+		lead += cellIconLead
 	}
 	cw := maxf(w-2*inset-lead, 0)
 
@@ -291,5 +291,131 @@ func (e *Engine) cellChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h floa
 		k.SetBounds(r)
 		e.children(k, r.W, r.H)
 		x += me.Left + sizes[i] + me.Right
+	}
+}
+
+// treeTableRowMin is the floor a tree row's content height must meet.
+func treeTableRowMin(t *tree.TreeTable, row *tree.TableRow) float64 {
+	if h := row.Height(); h >= 0 {
+		return h
+	}
+	if def := t.RowHeight.Get(); def > 0 {
+		return def
+	}
+	return 0
+}
+
+// treeTableRowHeight measures a tree row's cells, narrowing the first cell by
+// its indentation and arrow lead so wrapped labels reserve the right height.
+func (e *Engine) treeTableRowHeight(t *tree.TreeTable, row *tree.TableRow, widths []float64) float64 {
+	h := treeTableRowMin(t, row)
+	for i, cell := range tree.CellNodes(row) {
+		w := 0.0
+		if i < len(widths) {
+			w = widths[i]
+		}
+		if i == 0 {
+			w = maxf(w-tree.TreeCellLead(cell), 0)
+		}
+		_, ch := e.natural(cell.Base(), w, 0)
+		if ch > h {
+			h = ch
+		}
+	}
+	if h < 1 {
+		h = 1
+	}
+	return h
+}
+
+// treeTableNatural measures a TreeTable: declared column widths plus the
+// flexible request, and the header plus every visible row at its depth.
+func (e *Engine) treeTableNatural(b *tree.NodeBase, availW, availH float64) (float64, float64) {
+	t, ok := b.Node().(*tree.TreeTable)
+	if !ok {
+		return e.containerNatural(b, availW, availH)
+	}
+	cols := t.TreeColumns()
+	fixed, flex := 0.0, 0
+	for _, c := range cols {
+		if _, ok := c.PercentWidth(); ok {
+			flex++
+			continue
+		}
+		if w := c.Width(); w >= 0 {
+			fixed += w
+		} else {
+			flex++
+		}
+	}
+	w := fixed + float64(flex)*tableFlexColumn
+	if b.Width() >= 0 {
+		w = b.Width()
+	}
+	widths := tableWidths(cols, w)
+	h := t.HeaderBand()
+	for _, info := range t.Rows() {
+		h += e.treeTableRowHeight(t, info.Row, widths)
+	}
+	return w, h
+}
+
+// treeTableChildren places header columns and the visible row tree. Root rows
+// sit directly under the table; child rows sit inside their parent row's
+// coordinate space, so painting and hit-testing walk them naturally.
+func (e *Engine) treeTableChildren(b *tree.NodeBase, w, h float64) {
+	t, ok := b.Node().(*tree.TreeTable)
+	if !ok {
+		return
+	}
+	pe, be := b.PaddingEdges(), b.BorderEdges()
+	left := pe.Left + be.Left
+	top := pe.Top + be.Top
+	cw := maxf(w-pe.Left-pe.Right-be.Left-be.Right, 0)
+	cols := t.TreeColumns()
+	widths := tableWidths(cols, cw)
+	hh := t.HeaderBand()
+	rowW := cw
+	if total := tableWidthSum(widths); total > rowW {
+		rowW = total
+	}
+	for _, root := range t.TreeRoots() {
+		zeroBounds(root.Base())
+	}
+	x := left
+	for i, c := range cols {
+		if hh <= 0 {
+			c.SetBounds(tree.Rect{})
+			continue
+		}
+		bx := x
+		if e.rtl {
+			bx = left + rowW - (x - left) - widths[i]
+		}
+		c.SetBounds(tree.Rect{X: bx, Y: top, W: widths[i], H: hh})
+		x += widths[i]
+	}
+	y := top + hh
+	var place func(row *tree.TableRow, rx, ry float64) float64
+	place = func(row *tree.TableRow, rx, ry float64) float64 {
+		rh := e.treeTableRowHeight(t, row, widths)
+		row.SetBounds(tree.Rect{X: rx, Y: ry, W: rowW, H: rh})
+		e.tableCells(row, 0, 0, rh, widths, rowW)
+		total := rh
+		if row.Expanded.Get() {
+			for _, child := range row.TreeChildRows() {
+				if !child.Visible() {
+					continue
+				}
+				total += place(child, 0, total)
+			}
+		}
+		return total
+	}
+	for _, root := range t.TreeRoots() {
+		if !root.Visible() {
+			continue
+		}
+		y += place(root, left, y)
 	}
 }

@@ -543,13 +543,20 @@ func (i *interactor) clickable(n tree.Node, x, y float64) bool {
 func tableTarget(n tree.Node) bool {
 	switch n.Kind() {
 	case "TableColumn":
-		if tc, ok := n.(*tree.TableColumn); ok {
-			return tc.Sortable.Get()
+		if tc, ok := n.(*tree.TableColumn); ok && tc.Sortable.Get() {
+			_, isTable := n.Base().Parent().(*tree.Table)
+			return isTable
 		}
 	default:
 		if cell := cellAt(n); cell != nil {
 			if t := tableOf(cell); t != nil {
 				return t.SelectableMode() != tree.SelectNone || cell.Editable.Get()
+			}
+			if tt, row := tree.TreeTableOfCell(cell); tt != nil {
+				if row.Disabled.Get() {
+					return false
+				}
+				return tt.SelectableMode() != tree.SelectNone || row.HasTreeChildren()
 			}
 		}
 	}
@@ -1779,9 +1786,15 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 	case "TableColumn":
 		i.toggleSort(n)
 	case "TableCell":
-		i.selectRow(n)
-		if cell, ok := n.(*tree.TableCell); ok && cell.Editable.Get() {
-			i.startCellEdit(cell)
+		if cell, ok := n.(*tree.TableCell); ok {
+			if tt, row := tree.TreeTableOfCell(cell); tt != nil {
+				i.treeTableCellActivate(tt, row, cell, x, y)
+			} else {
+				i.selectRow(n)
+				if cell.Editable.Get() {
+					i.startCellEdit(cell)
+				}
+			}
 		}
 	case "LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart", "GaugeChart":
 		i.selectChartPoint(n, x, y)
@@ -2894,6 +2907,31 @@ func (i *interactor) toggleSort(n tree.Node) {
 	t.Sort(col, asc)
 	t.SortEvent.Emit(tree.SortOrder{Column: col, Key: tc.Key.Get(), Ascending: asc})
 	i.markDirty()
+}
+
+// treeTableCellActivate handles a press in a TreeTable cell: a press on the
+// chevron toggles the row's children, and any other press selects the row when
+// the table is selectable.
+func (i *interactor) treeTableCellActivate(tt *tree.TreeTable, row *tree.TableRow, cell *tree.TableCell, x, y float64) {
+	if tt == nil || row == nil || cell == nil || row.Disabled.Get() {
+		return
+	}
+	if tree.TreeCellIsFirst(cell) && row.HasTreeChildren() {
+		cellRect := absoluteRect(cell)
+		arrow := tt.ArrowRect(row, cellRect, i.windowRTL())
+		if arrow.Contains(x, y) {
+			tt.ToggleExpanded(row)
+			i.markDirty()
+			return
+		}
+	}
+	if tt.SelectableMode() == tree.SelectNone {
+		return
+	}
+	if idx := tt.RowIndex(row); idx >= 0 && tt.ToggleRow(idx) {
+		tt.Select.Emit(idx)
+		i.markDirty()
+	}
 }
 
 // selectRow selects the row a pressed cell belongs to and reports its display

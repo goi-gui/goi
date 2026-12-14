@@ -3917,3 +3917,16 @@ second deadline covers an app that never draws.
   foreground colour; invalid or too-long payloads draw a short error label in
   the scheme error role instead of failing silently. Both are square/box-sized
   by layout's natural-size cases and carry the image semantic role.
+- **TreeTable is a hierarchical Table variant reusing TableColumn, TableRow,
+  and TableCell.** Root rows are direct children; child rows are nested inside
+  their parent TableRow. Layout zeroes all row subtrees before placing visible
+  rows, positions nested rows in their parent row's coordinate space, and
+  measures row heights with the first cell narrowed by its indent+chevron lead;
+  paint has its own pass for row bands, separators and mirrored chevrons while
+  cells/headers use the existing cell/column painters. TableRow does not clip its
+  children when it belongs to a TreeTable so nested rows paint and hit-test
+  below the row box. Selection stores row flags (single and multiple) so
+  collapsing rows above a selected child preserves the selected row; RowDepth,
+  Rows and TreeCellLead keep layout, paint and input geometry in sync. TreeTable
+  does not add sorting/filtering/editing; its scope is hierarchy, expansion,
+  selection, scrolling and sticky headers.

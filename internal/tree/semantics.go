@@ -190,7 +190,7 @@ func semanticRole(kind string, b *NodeBase) string {
 		return "alert"
 	case "LinearProgress", "CircularProgress", "LoadingIndicator":
 		return "progressbar"
-	case "Table":
+	case "Table", "TreeTable":
 		return "table"
 	case "TableRow":
 		return "row"

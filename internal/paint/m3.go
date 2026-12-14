@@ -447,6 +447,8 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.paintPagination(c, r, clip)
 	case "TransferList":
 		l.paintTransferList(c, r, clip)
+	case "TreeTable":
+		l.paintTreeTable(c, r, clip)
 	case "QRCode":
 		l.paintQRCode(c, r, clip)
 	case "Barcode":

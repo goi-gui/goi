@@ -72,6 +72,7 @@ var Kinds = []Kind{
 	{"Banner", false},
 	{"Tooltip", true},
 	{"Table", true},
+	{"TreeTable", true},
 	{"TableColumn", false},
 	{"TableRow", true},
 	{"TableCell", true},
@@ -160,8 +161,9 @@ var props = map[string][]string{
 	"ListItem":         {"label", "supporting", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "labelColor", "supportingColor", "disabled", "selected"},
 	"TreeItem":         {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "labelColor", "disabled", "selected", "expanded"},
 	"Table":            {"variant", "striped", "showHeader", "stickyHeader", "rowHeight", "headerHeight", "sortColumn", "sortAscending", "selectable", "selectedRow", "selectionColor", "resizable", "filter", "groupBy", "frozenColumns"},
+	"TreeTable":        {"variant", "striped", "showHeader", "stickyHeader", "rowHeight", "headerHeight", "selectable", "selectedRow"},
 	"TableColumn":      {"label", "icon", "filledIcon", "columnKey", "align", "sortable", "numeric"},
-	"TableRow":         {"selected", "disabled"},
+	"TableRow":         {"selected", "disabled", "expanded"},
 	"TableCell":        {"value", "icon", "filledIcon", "align", "editable"},
 	"Menu":             {},
 	"MenuItem":         {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "disabled", "selected", "open"},
@@ -490,6 +492,7 @@ var variantValues = map[string][]string{
 	"TextField":        {"filled", "outlined"},
 	"Tabs":             {"primary", "secondary"},
 	"Table":            {"outlined", "filled", "plain"},
+	"TreeTable":        {"outlined", "filled", "plain"},
 	"TimePicker":       {"dial", "input"},
 	"Slider":           {"standard", "centered", "range"},
 	"LinearProgress":   {"normal", "wavy"},
@@ -506,7 +509,7 @@ func EnumValuesFor(kind, name string) []string {
 	if name == "orientation" && (kind == "Slider" || kind == "Stepper") {
 		return orientationValues
 	}
-	if name == "selectable" && kind == "Table" {
+	if name == "selectable" && (kind == "Table" || kind == "TreeTable") {
 		return tableSelectableValues
 	}
 	return EnumValues(name)
