@@ -155,6 +155,8 @@ type (
 	Rectangle  = tree.Rectangle
 	Canvas     = tree.Canvas
 	Painter    = tree.CanvasPainter
+	QRCode     = tree.QRCode
+	Barcode    = tree.Barcode
 	DrawPath   = tree.DrawPath
 	Image      = tree.Image
 	SVG        = tree.SVG

@@ -102,6 +102,14 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		if s.Value == "" {
 			s.Value = strings.Join(n.SelectedValues(), ", ")
 		}
+	case *QRCode:
+		if s.Label == "" {
+			s.Label = n.Data.Get()
+		}
+	case *Barcode:
+		if s.Label == "" {
+			s.Label = n.Data.Get()
+		}
 	}
 	if kind == "Markdown" && s.Label == "" {
 		if c, ok := b.Node().(interface{ M3() *Component }); ok {
@@ -172,7 +180,7 @@ func semanticRole(kind string, b *NodeBase) string {
 		return "text"
 	case "RichText", "Markdown":
 		return "text"
-	case "Image", "SVG":
+	case "Image", "SVG", "QRCode", "Barcode":
 		return "image"
 	case "Divider":
 		return "separator"

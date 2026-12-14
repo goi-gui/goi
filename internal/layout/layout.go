@@ -1815,6 +1815,12 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 	if tl, ok := k.Node().(*tree.TransferList); ok {
 		return e.transferListNatural(k, tl, availW)
 	}
+	if _, ok := k.Node().(*tree.QRCode); ok {
+		return e.qrCodeNatural(k)
+	}
+	if _, ok := k.Node().(*tree.Barcode); ok {
+		return e.barcodeNatural(k)
+	}
 	if _, ok := k.Node().(*tree.Timeline); ok {
 		return e.timelineNatural(k, availW)
 	}
@@ -2611,6 +2617,35 @@ func (e *Engine) timelineChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 		e.children(k, w, ih)
 		y += ih
 	}
+}
+
+// qrCodeNatural keeps a QR Code square: an undeclared box is 200dp and one
+// declared side makes the other follow unless both are set.
+func (e *Engine) qrCodeNatural(k *tree.NodeBase) (float64, float64) {
+	w, h := 200.0, 200.0
+	dw, dh := k.Width(), k.Height()
+	switch {
+	case dw >= 0 && dh >= 0:
+		w, h = dw, dh
+	case dw >= 0:
+		w, h = dw, dw
+	case dh >= 0:
+		w, h = dh, dh
+	}
+	return w, h
+}
+
+// barcodeNatural reserves a 320x80 box by default; a declared width or height
+// overrides its own side.
+func (e *Engine) barcodeNatural(k *tree.NodeBase) (float64, float64) {
+	w, h := 320.0, 80.0
+	if v := k.Width(); v >= 0 {
+		w = v
+	}
+	if v := k.Height(); v >= 0 {
+		h = v
+	}
+	return w, h
 }
 
 // transferListNatural measures a dual-list selector: it fills the offered

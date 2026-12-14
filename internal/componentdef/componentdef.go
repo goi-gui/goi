@@ -22,6 +22,8 @@ var Kinds = []Kind{
 	{"Terminal", false},
 	{"WebView", false},
 	{"Markdown", false},
+	{"QRCode", false},
+	{"Barcode", false},
 	{"Map", true},
 	{"Geom", false},
 	{"Point", true},
@@ -201,6 +203,8 @@ var props = map[string][]string{
 	"Terminal":         {"fontSize", "scrollback", "foreground"},
 	"WebView":          {"src", "html", "baseURL", "userAgent", "zoom", "devtools"},
 	"Markdown":         {"text"},
+	"QRCode":           {"data", "errorCorrection", "foreground"},
+	"Barcode":          {"data", "foreground"},
 	"Mermaid":          {"data"},
 	"Map":              {"tiles", "attribution", "center", "zoom", "bbox", "reverseTileColors", "disablePan", "disableZoom"},
 	"Geom":             {"data", "lineColor", "fillColor"},
@@ -333,6 +337,7 @@ var kindDefaults = map[string]map[string]any{
 	"Skeleton":     {"variant": "shimmer"},
 	"Stepper":      {"active": 0.0, "orientation": "horizontal", "linear": true},
 	"TransferList": {"sourceLabel": "Available", "targetLabel": "Selected"},
+	"QRCode":       {"errorCorrection": "medium"},
 }
 
 // slots lists the child slots a built-in component declares, by bare name. A
@@ -406,6 +411,10 @@ func TypeOfFor(kind, name string) PropType {
 	if kind == "Mermaid" && name == "data" {
 		return String
 	}
+	// A QRCode's and Barcode's `data` is the payload text to encode.
+	if (kind == "QRCode" || kind == "Barcode") && name == "data" {
+		return String
+	}
 	// A Slider's center is a number; a Map's is a `lat,lon` string.
 	if kind == "Map" && name == "center" {
 		return String
@@ -433,7 +442,7 @@ func TypeOf(name string) PropType {
 		"page", "pages", "stars":
 		return Number
 	case "variant", "orientation", "animation", "crossAxisAlign", "mainAxisAlign", "align", "selectable",
-		"role", "fontStyle", "decorationStyle", "keyboardType", "autofill":
+		"role", "fontStyle", "decorationStyle", "keyboardType", "autofill", "errorCorrection":
 		return Enum
 	case "textColor", "gridColor", "color", "lineColor", "fillColor", "highlight", "barBorderColor",
 		"leadingIconColor", "trailingIconColor", "labelColor", "supportingColor",
@@ -535,9 +544,10 @@ var (
 		"password", "newPassword", "oneTimeCode", "address", "postalCode",
 		"creditCardNumber", "creditCardSecurityCode", "creditCardExpiration",
 	}
-	decorationStyleValues = []string{"solid", "wavy", "dotted", "double", "dashed"}
-	navAnimationValues    = []string{"slide", "fade", "none"}
-	variantUnion          = []string{
+	decorationStyleValues   = []string{"solid", "wavy", "dotted", "double", "dashed"}
+	navAnimationValues      = []string{"slide", "fade", "none"}
+	qrErrorCorrectionValues = []string{"low", "medium", "quartile", "high"}
+	variantUnion            = []string{
 		"filled", "tonal", "elevated", "outlined", "text", "plain", "standard",
 		"primary", "secondary", "tertiary", "small", "large", "extended",
 		"assist", "filter", "input", "suggestion", "horizontal", "vertical",
@@ -565,6 +575,8 @@ func EnumValues(name string) []string {
 		return keyboardTypeValues
 	case "autofill":
 		return autofillValues
+	case "errorCorrection":
+		return qrErrorCorrectionValues
 	}
 	return variantUnion
 }

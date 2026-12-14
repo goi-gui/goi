@@ -3906,3 +3906,14 @@ second deadline covers an app that never draws.
   highlighted row (keyboard Enter/Space does the same); moving emits Select with
   the moved option's index. The panes mirror sides, icons and text alignment in
   RTL.
+- **QRCode and Barcode are self-painted scannable components backed by pure
+  Go encoders.** `internal/qr` implements byte-mode QR versions 1-10 with
+  automatic version selection, Reed-Solomon blocks, all eight masks, penalty
+  selection and a UTF-8 ECI 26 header for non-ASCII data; `QRCode.Matrix`
+  caches the matrix keyed by data and error correction. `internal/barcode`
+  implements Code 128 with Code C for even-length digit strings and Code B for
+  other printable ASCII. Paint draws a white full-box background first so the
+  common background property can replace it, then dark modules/bars in the
+  foreground colour; invalid or too-long payloads draw a short error label in
+  the scheme error role instead of failing silently. Both are square/box-sized
+  by layout's natural-size cases and carry the image semantic role.

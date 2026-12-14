@@ -952,6 +952,10 @@ func newNode(name string) Node {
 		return &Rectangle{NodeBase: b()}
 	case "Canvas":
 		return &Canvas{NodeBase: b()}
+	case "QRCode":
+		return newQRCode()
+	case "Barcode":
+		return newBarcode()
 	case "Audio":
 		return &Audio{
 			Media:   newMedia(),
