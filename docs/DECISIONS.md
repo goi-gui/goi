@@ -3985,3 +3985,13 @@ second deadline covers an app that never draws.
   emit BrushEvent on release. Input uses a chartDrag gesture separate from chart
   clicks so click-to-select still works when no drag happened. Non-zoomable
   kinds ignore the props; value-axis zoom and kinetic panning are out of scope.
+- **Auto-update lives in the ui/update package with manifest + SHA-256
+  verification.** Check compares dotted versions, requires HTTPS (HTTP only for
+  loopback), resolves relative asset URLs, and selects assets by GOOS-GOARCH map
+  key. Download stages in the executable's directory to keep the final replace
+  atomic on Unix, verifies size and SHA-256 while streaming and removes partial
+  files on failure. Install re-verifies the staged file; Unix renames it over
+  the executable, Windows writes a cmd helper that waits, swaps and starts the
+  new binary after exit, macOS .app bundles/Android/browser return
+  ErrUnsupported. No manifest signing beyond HTTPS, delta updates, rollback or
+  scheduler are included.
