@@ -113,6 +113,7 @@ var Kinds = []Kind{
 	{"ScatterChart", false},
 	{"RadarChart", false},
 	{"GaugeChart", false},
+	{"CandlestickChart", false},
 	{"HeatmapChart", false},
 	{"FunnelChart", false},
 	{"TreemapChart", false},
@@ -222,6 +223,7 @@ var props = map[string][]string{
 	"ScatterChart":     {"grid", "axis", "legend", "categories", "textColor", "gridColor", "values", "points", "min", "max"},
 	"RadarChart":       {"grid", "axis", "legend", "categories", "textColor", "gridColor", "values", "points", "min", "max"},
 	"GaugeChart":       {"textColor", "gridColor", "min", "max", "startAngle"},
+	"CandlestickChart": {"grid", "axis", "categories", "textColor", "gridColor", "min", "max"},
 	"HeatmapChart":     {"grid", "axis", "values", "categories", "textColor", "gridColor", "min", "max"},
 	"FunnelChart":      {"values", "categories", "textColor"},
 	"TreemapChart":     {"grid", "values", "categories", "textColor"},
@@ -232,7 +234,7 @@ var props = map[string][]string{
 func Chart(kind string) bool {
 	switch kind {
 	case "LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart", "GaugeChart",
-		"HeatmapChart", "FunnelChart", "TreemapChart":
+		"CandlestickChart", "HeatmapChart", "FunnelChart", "TreemapChart":
 		return true
 	}
 	return false

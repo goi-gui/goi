@@ -469,7 +469,7 @@ func interactive(n tree.Node) bool {
 		"SearchBar", "Select", "TransferList", "Pagination", "Rating", "Stepper", "Step", "TreeItem", "ListItem", "MenuItem", "MenuButton", "CommandPalette", "Accordion", "Tab", "Card", "NavigationItem",
 		"DatePicker", "DateRangePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
-		"GaugeChart", "HeatmapChart", "FunnelChart", "TreemapChart", "Audio", "Video":
+		"GaugeChart", "CandlestickChart", "HeatmapChart", "FunnelChart", "TreemapChart", "Audio", "Video":
 		return true
 	}
 	return false
@@ -1797,7 +1797,7 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 			}
 		}
 	case "LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart", "GaugeChart",
-		"HeatmapChart", "FunnelChart", "TreemapChart":
+		"CandlestickChart", "HeatmapChart", "FunnelChart", "TreemapChart":
 		i.selectChartPoint(n, x, y)
 	case "NavigationItem":
 		i.activateDestination(n, c)

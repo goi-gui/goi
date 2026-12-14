@@ -1367,6 +1367,8 @@ func newM3Component(name string) Node {
 		return &RadarChart{Chart: newChart()}
 	case "GaugeChart":
 		return &GaugeChart{Chart: newChart()}
+	case "CandlestickChart":
+		return &CandlestickChart{Chart: newChart()}
 	case "HeatmapChart":
 		return &HeatmapChart{Chart: newChart()}
 	case "FunnelChart":

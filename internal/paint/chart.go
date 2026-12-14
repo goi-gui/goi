@@ -57,6 +57,8 @@ type ChartLayout struct {
 	// Gauge is the arc of a gauge: its box, sweep and the value it shows.
 	Gauge GaugeGeometry
 
+	// Candles holds one OHLC candle geometry per category.
+	Candles []ChartCandle
 	// Cells holds one heatmap cell per [row/series][column/category].
 	Cells [][]tree.Rect
 	// Funnel holds one bounding rect per stage, with the top and bottom widths
@@ -80,6 +82,15 @@ type ChartTick struct {
 	Value float64
 	Label string
 	Pos   float64
+}
+
+// ChartCandle is one candlestick: its vertical prices mapped to the plot and
+// the body rectangle between open and close.
+type ChartCandle struct {
+	Index                         int
+	X, OpenY, HighY, LowY, CloseY float64
+	Body                          tree.Rect
+	Up                            bool
 }
 
 // ChartSlice is one wedge: angles in radians, 0 at 12 o'clock and growing
@@ -160,6 +171,10 @@ func ChartLayoutOf(c *tree.Chart, r tree.Rect) ChartLayout {
 	}
 
 	kind := c.Node().Kind()
+	if kind == "CandlestickChart" {
+		l.layoutCandles(c, n)
+		return l
+	}
 	if kind == "BarChart" {
 		l.layoutBars(c, n)
 		return l
@@ -254,6 +269,58 @@ func (l *ChartLayout) LayoutRadar(c *tree.Chart, inner tree.Rect) {
 			}
 		}
 		l.Points[s] = pts
+	}
+}
+
+// candleValues reads the Open, High, Low and Close values for one candle.
+// Missing higher/lower/close values fall back to the open so a short series
+// still draws a flat candle.
+func candleValues(c *tree.Chart, i int) (open, high, low, close float64) {
+	open, _ = c.DataAt(0, i)
+	high, ok := c.DataAt(1, i)
+	if !ok {
+		high = open
+	}
+	low, ok = c.DataAt(2, i)
+	if !ok {
+		low = open
+	}
+	close, ok = c.DataAt(3, i)
+	if !ok {
+		close = open
+	}
+	if high < math.Max(open, close) {
+		high = math.Max(open, close)
+	}
+	if low > math.Min(open, close) {
+		low = math.Min(open, close)
+	}
+	return open, high, low, close
+}
+
+// layoutCandles maps the OHLC values onto the category columns and stores each
+// candle's wick ends and body rectangle.
+func (l *ChartLayout) layoutCandles(c *tree.Chart, n int) {
+	l.Candles = make([]ChartCandle, n)
+	band := l.Plot.W / float64(max(n, 1))
+	bodyW := clampf(band*0.55, 2, 22)
+	for i := 0; i < n; i++ {
+		o, h, lo, cl := candleValues(c, i)
+		x := l.CatPos[i]
+		cd := ChartCandle{
+			Index: i, X: x,
+			OpenY: chartPos(*l, o), HighY: chartPos(*l, h),
+			LowY: chartPos(*l, lo), CloseY: chartPos(*l, cl),
+			Up: cl >= o,
+		}
+		top, bot := math.Min(cd.OpenY, cd.CloseY), math.Max(cd.OpenY, cd.CloseY)
+		cd.Body = tree.Rect{
+			X: x - bodyW/2,
+			Y: top,
+			W: bodyW,
+			H: math.Max(bot-top, 1.5),
+		}
+		l.Candles[i] = cd
 	}
 }
 
@@ -757,6 +824,17 @@ func chartHit(c *tree.Chart, r tree.Rect, x, y float64) (series, index int) {
 		return pieHit(l, x, y)
 	}
 	switch c.Node().Kind() {
+	case "CandlestickChart":
+		if len(l.CatPos) == 0 || !l.Plot.Contains(x, y) {
+			return -1, -1
+		}
+		best, bestD := -1, math.Inf(1)
+		for i, p := range l.CatPos {
+			if d := math.Abs(p - x); d < bestD {
+				best, bestD = i, d
+			}
+		}
+		return 0, best
 	case "HeatmapChart":
 		for s, row := range l.Cells {
 			for i, cell := range row {
@@ -1000,12 +1078,14 @@ func (l *List) paintChart(c *tree.Chart, r tree.Rect, clip tree.Rect) {
 	// The baseline is value 0: a y for a vertical chart, an x for a horizontal
 	// bar. It is only drawn when zero is in range, so a chart of positive
 	// numbers does not grow a line along its own edge.
-	if lay.Horizontal {
-		if lay.Baseline >= lay.Plot.X && lay.Baseline <= lay.Plot.Right() {
-			l.vLine(lay.Baseline, lay.Plot.Y, lay.Plot.H, withAlpha(col.Outline, 0.7), cl)
+	if c.Node().Kind() != "CandlestickChart" {
+		if lay.Horizontal {
+			if lay.Baseline >= lay.Plot.X && lay.Baseline <= lay.Plot.Right() {
+				l.vLine(lay.Baseline, lay.Plot.Y, lay.Plot.H, withAlpha(col.Outline, 0.7), cl)
+			}
+		} else if lay.Baseline >= lay.Plot.Y && lay.Baseline <= lay.Plot.Y+lay.Plot.H {
+			l.hLine(lay.Plot.X, lay.Baseline, lay.Plot.W, withAlpha(col.Outline, 0.7), cl)
 		}
-	} else if lay.Baseline >= lay.Plot.Y && lay.Baseline <= lay.Plot.Bottom() {
-		l.hLine(lay.Plot.X, lay.Baseline, lay.Plot.W, withAlpha(col.Outline, 0.7), cl)
 	}
 
 	// Hover band behind the series, so the point the tooltip names reads.
@@ -1029,6 +1109,8 @@ func (l *List) paintChart(c *tree.Chart, r tree.Rect, clip tree.Rect) {
 	case "AreaChart":
 		l.paintAreas(c, lay, cl, pal)
 		l.paintLines(c, lay, cl, pal)
+	case "CandlestickChart":
+		l.paintCandles(c, lay, cl)
 	}
 	if c.Values.Get() {
 		l.paintChartValues(c, lay, cl, axisStyle, pal)
@@ -1613,6 +1695,31 @@ func (l *List) paintLegend(c *tree.Chart, lay ChartLayout, clip tree.Rect, style
 	}
 }
 
+// paintCandles draws each candle's wick and body. Rising candles use the
+// scheme primary and falling candles the error role.
+func (l *List) paintCandles(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
+	if len(lay.Candles) == 0 {
+		return
+	}
+	col := l.Theme.Colors
+	for _, cd := range lay.Candles {
+		color := col.Primary
+		if !cd.Up {
+			color = col.Error
+		}
+		if c.HoverIndex == cd.Index {
+			color = lighten(color, 0.18)
+		}
+		top := math.Min(cd.HighY, cd.LowY)
+		l.vLine(cd.X, top, math.Abs(cd.LowY-cd.HighY), color, clip)
+		border, bw := uint32(0), 0.0
+		if c.SelectedIndex == cd.Index {
+			border, bw = col.OnSurface, 1.5
+		}
+		l.fillRect(cd.Body, color, 1.5, border, bw, clip)
+	}
+}
+
 // mixColor blends two 0xRRGGBBAA colours, t=0 giving a and t=1 giving b.
 func mixColor(a, b uint32, t float64) uint32 {
 	t = clampf(t, 0, 1)
@@ -1823,6 +1930,16 @@ func (l *List) paintChartTooltip(c *tree.Chart, lay ChartLayout, clip tree.Rect,
 		if v, ok := c.DataAt(c.HoverSeries, c.HoverIndex); ok {
 			text += ": " + chartValueLabel(v)
 		}
+	} else if kind == "CandlestickChart" {
+		if c.HoverIndex < 0 || c.HoverIndex >= len(lay.Candles) {
+			return
+		}
+		cd := lay.Candles[c.HoverIndex]
+		anchor = chartPoint{X: cd.X, Y: cd.Body.Y}
+		o, h, lo, cl := candleValues(c, cd.Index)
+		text = c.CategoryLabel(cd.Index) + "  O " + chartValueLabel(o) +
+			"  H " + chartValueLabel(h) + "  L " + chartValueLabel(lo) +
+			"  C " + chartValueLabel(cl)
 	} else if kind == "FunnelChart" || kind == "TreemapChart" {
 		if c.HoverIndex < 0 {
 			return

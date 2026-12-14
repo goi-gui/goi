@@ -246,6 +246,7 @@ type (
 	ScatterChart     = tree.ScatterChart
 	RadarChart       = tree.RadarChart
 	GaugeChart       = tree.GaugeChart
+	CandlestickChart = tree.CandlestickChart
 	HeatmapChart     = tree.HeatmapChart
 	FunnelChart      = tree.FunnelChart
 	TreemapChart     = tree.TreemapChart

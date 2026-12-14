@@ -474,6 +474,25 @@ func (c *GaugeChart) namedProps() []NamedProp {
 	)
 }
 
+// CandlestickChart draws Open, High, Low and Close series as candles, one
+// category per candle. The four series are read in that order; missing values
+// fall back to the open so partial data still draws.
+type CandlestickChart struct{ Chart }
+
+func (*CandlestickChart) Kind() string     { return "CandlestickChart" }
+func (c *CandlestickChart) M3() *Component { return &c.Component }
+func (c *CandlestickChart) namedProps() []NamedProp {
+	return chartProps(&c.Chart, "CandlestickChart",
+		BoolProp(&c.NodeBase, "grid", DirtyPaint, &c.Grid),
+		BoolProp(&c.NodeBase, "axis", DirtyPaint, &c.Axis),
+		ListPropOf(&c.NodeBase, "categories", DirtyLayout, &c.Categories),
+		ColorProp(&c.NodeBase, "textColor", DirtyPaint, &c.TextColor),
+		ColorProp(&c.NodeBase, "gridColor", DirtyPaint, &c.GridColor),
+		NumberProp(&c.NodeBase, "min", DirtyPaint, &c.Min),
+		NumberProp(&c.NodeBase, "max", DirtyPaint, &c.Max),
+	)
+}
+
 // HeatmapChart draws one cell per (series row, category column) value on a
 // sequential colour scale. Categories name the columns and each series' label
 // names its row; Min and Max, when non-zero, pin the colour scale.

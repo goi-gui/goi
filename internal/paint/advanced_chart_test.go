@@ -156,3 +156,65 @@ func TestTreemapChartLayoutHitAndPaint(t *testing.T) {
 		t.Fatal("an empty tile was hit")
 	}
 }
+
+func TestCandlestickChartLayoutHitAndPaint(t *testing.T) {
+	data := tree.ChartData{
+		Categories: []string{"Mon", "Tue", "Wed"},
+		Series: []tree.Series{
+			{Label: "Open", Values: []float64{100, 102, 104}},
+			{Label: "High", Values: []float64{110, 112, 108}},
+			{Label: "Low", Values: []float64{95, 99, 100}},
+			{Label: "Close", Values: []float64{108, 101, 106}},
+		},
+	}
+	tr, l := chartNode(t, "CandlestickChart", "grid: true axis: true", data, 320, 220)
+	c := core(t, tr)
+	r := c.Base().Bounds()
+	lay := ChartLayoutOf(c, r)
+	if len(lay.Candles) != 3 {
+		t.Fatalf("candles = %d, want 3", len(lay.Candles))
+	}
+	first := lay.Candles[0]
+	if !first.Up || first.OpenY <= first.CloseY {
+		t.Fatalf("first candle = %+v, want rising body", first)
+	}
+	if first.HighY > math.Min(first.OpenY, first.CloseY) || first.LowY < math.Max(first.OpenY, first.CloseY) {
+		t.Fatalf("first wick does not span the body: %+v", first)
+	}
+	second := lay.Candles[1]
+	if second.Up || second.OpenY >= second.CloseY {
+		t.Fatalf("second candle = %+v, want falling body", second)
+	}
+	for i, cd := range lay.Candles {
+		if cd.Body.W <= 0 || cd.Body.H <= 0 {
+			t.Fatalf("candle %d body = %+v", i, cd.Body)
+		}
+		if hs, hi := ChartHit(c, r, cd.X, cd.Body.Y+cd.Body.H/2); hs != 0 || hi != i {
+			t.Fatalf("candle %d hit = (%d,%d)", i, hs, hi)
+		}
+	}
+	var texts []string
+	up, down := 0, 0
+	for _, op := range l.Ops {
+		if op.Kind == Text && !op.Icon {
+			texts = append(texts, op.Text)
+		}
+		if op.Kind == Fill {
+			switch op.Color {
+			case l.Theme.Colors.Primary:
+				up++
+			case l.Theme.Colors.Error:
+				down++
+			}
+		}
+	}
+	joined := strings.Join(texts, "|")
+	for _, want := range []string{"Mon", "Tue", "Wed"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("axis label %q missing from %v", want, texts)
+		}
+	}
+	if up == 0 || down == 0 {
+		t.Fatalf("candle fills: up=%d down=%d, want both colours", up, down)
+	}
+}

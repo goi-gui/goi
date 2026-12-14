@@ -3949,3 +3949,10 @@ second deadline covers an app that never draws.
   funnel trapezoids are drawn as thin horizontal strips so they use the existing
   rounded-rect display list, and all three kinds share hover tooltips, click
   selection and ChartLayoutOf geometry so paint and input cannot drift.
+- **CandlestickChart follows ChartData's four-series convention** (Open, High,
+  Low, Close in order) so it shares ChartSeries authoring, SetData, scaling and
+  input without a new data type. Missing OHLC values fall back to open and
+  highs/lows widen to cover the body; ChartLayout stores per-category candle
+  wick/body geometry (ChartCandle) shared by paint, hit-testing and tooltips.
+  Rising candles use scheme primary and falling candles error; wicks are 1dp
+  lines and bodies rounded fills with an OnSurface outline when selected.

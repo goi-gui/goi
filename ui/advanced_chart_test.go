@@ -49,3 +49,31 @@ func TestAdvancedChartsClickAndHover(t *testing.T) {
 		})
 	}
 }
+
+func TestCandlestickChartClick(t *testing.T) {
+	in, c := chartFixture(t, "CandlestickChart")
+	c.SetData(tree.ChartData{
+		Categories: []string{"Mon", "Tue", "Wed"},
+		Series: []tree.Series{
+			{Label: "Open", Values: []float64{100, 102, 104}},
+			{Label: "High", Values: []float64{110, 112, 108}},
+			{Label: "Low", Values: []float64{95, 99, 100}},
+			{Label: "Close", Values: []float64{108, 101, 106}},
+		},
+	})
+	r := absoluteRect(c.Node())
+	lay := paint.ChartLayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
+	cd := lay.Candles[1]
+	x, y := cd.X, cd.Body.Y+cd.Body.H/2
+	picked := -1
+	c.OnSelect(func(i int) { picked = i })
+	in.MouseMove(x, y)
+	if c.HoverIndex != 1 {
+		t.Fatalf("hover index = %d, want 1", c.HoverIndex)
+	}
+	in.MouseDown(x, y, 0, false)
+	in.MouseUp(x, y, 0)
+	if picked != 1 || c.SelectedSeries != 0 || c.SelectedIndex != 1 {
+		t.Fatalf("selection = picked %d state (%d,%d)", picked, c.SelectedSeries, c.SelectedIndex)
+	}
+}
