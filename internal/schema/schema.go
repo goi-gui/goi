@@ -637,6 +637,9 @@ var elements = func() []Element {
 			Prop{Name: "min", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
 		)},
 		{Name: "Rectangle", Children: false, Attrs: withCommon()},
+		// Canvas is drawn from Go with a painter callback; only the common box
+		// properties are written in the design.
+		{Name: "Canvas", Children: false, Attrs: withCommon()},
 		{Name: "Image", Children: false, Attrs: withCommon(
 			Prop{Name: "src", Type: TypeString, Dirty: DirtyLayout, Default: ""},
 			Prop{Name: "fit", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"cover", "contain", "fill"}, Default: "cover"},

@@ -153,6 +153,9 @@ type (
 	TreeView   = tree.TreeView
 	TreeItem   = tree.TreeItem
 	Rectangle  = tree.Rectangle
+	Canvas     = tree.Canvas
+	Painter    = tree.CanvasPainter
+	DrawPath   = tree.DrawPath
 	Image      = tree.Image
 	SVG        = tree.SVG
 	Text       = tree.Text

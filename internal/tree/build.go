@@ -950,6 +950,8 @@ func newNode(name string) Node {
 		}
 	case "Rectangle":
 		return &Rectangle{NodeBase: b()}
+	case "Canvas":
+		return &Canvas{NodeBase: b()}
 	case "Audio":
 		return &Audio{
 			Media:   newMedia(),

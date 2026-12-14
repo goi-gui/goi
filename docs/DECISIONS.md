@@ -3793,3 +3793,15 @@ second deadline covers an app that never draws.
   and is exposed as the `spring` timing keyword for transitions and enter/exit
   effects and as `ui.Spring` for tweens. Retargeting keeps the existing
   transition interruption rule, so a spring reverses from the current value.
+- **Custom paint is a Canvas node plus a Go painter interface.** `Canvas` is a
+  plain non-component box with only common properties; Go installs a callback
+  through `SetPainter`, and the callback receives a `tree.CanvasPainter`
+  interface implemented by the display-list builder, so `tree` stays free of
+  m3/paint imports. Primitives map directly to existing vector ops (rounded
+  rects, circles, arcs, rotated capsules, text) and expose theme roles with
+  `Color(role)`. `DrawPath` stores move/line/quad/cubic/close commands; curves
+  are flattened at device scale, strokes use capsule segments with round joins,
+  and fills are nonzero-winding CPU rasters stored in reusable per-canvas
+  bitmap slots so the renderer updates the atlas region in place instead of
+  allocating a new image every frame. Painting is clipped to the canvas box and
+  radius; repaint follows normal dirty tracking and `Invalidate()`.
