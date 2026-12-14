@@ -3859,3 +3859,12 @@ second deadline covers an app that never draws.
   the surface passes and return an error in headless mode; the UI test package
   blank-imports purego so goffi has its fake C runtime even when a test binary
   does not import the platform package.
+- **Native app menu is a UI model with a macOS NSMenu backend.** `Window.SetAppMenu`
+  accepts `AppMenu`/`AppMenuItem` values (label, ID, shortcut, disabled, checked,
+  separator, submenu); `Window.OnMenu` maps IDs to UI-goroutine handlers, queued
+  through `App.Post`. On macOS the platform layer talks to the Objective-C
+  runtime through purego (no cgo headers), builds NSMenu/NSMenuItem objects,
+  sets a target with a `goiMenuAction:` callback, and sets NSApp.mainMenu with an
+  application menu containing Quit. Other platforms return
+  `ErrMenuUnsupported`; Linux has no standard global menu bar and apps use the
+  in-app Menubar there. Bind clears menu handlers like shortcuts.
