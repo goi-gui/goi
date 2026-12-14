@@ -650,6 +650,7 @@ dependencies {
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <application
         android:allowBackup="false"
         android:extractNativeLibs="true"
@@ -684,13 +685,18 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.content.SharedPreferences;
 import android.graphics.Rect;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -712,10 +718,17 @@ import android.widget.ImageView;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -908,6 +921,14 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // goiReducedMotion carries Android's remove-animations setting to Go.
     private static native void goiReducedMotion(boolean on);
 
+    // goiSecureRequest is the next secure storage or biometrics request, or
+    // null when the queue is empty.
+    private static native String goiSecureRequest();
+
+    // goiSecureResult carries the answer: the value for a get, "ok" for auth,
+    // and a short reason for a missing key or a canceled prompt.
+    private static native void goiSecureResult(int id, String value, String error);
+
     // goiNetwork reports whether the phone has a connection, when the answer
     // changes.
     private static native void goiNetwork(boolean online);
@@ -976,6 +997,151 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         super.onDestroy();
     }
 
+    // ---- secure storage and biometrics ----
+
+    private static final String goiSecurePrefs = "goi_secure";
+    private static final String goiSecureAlias = "goi.secure.v1";
+
+    // goiSecureKey returns the per-install AES key, creating it on first use.
+    // The key never leaves the AndroidKeyStore.
+    private static SecretKey goiSecureKey() throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        java.security.Key existing = store.getKey(goiSecureAlias, null);
+        if (existing instanceof SecretKey) {
+            return (SecretKey) existing;
+        }
+        KeyGenerator generator = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(goiSecureAlias,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build());
+        return generator.generateKey();
+    }
+
+    // goiSecureSlot names one service/key pair in the preferences safely: the
+    // two strings can contain any character, including dots and newlines.
+    private static String goiSecureSlot(String service, String key) {
+        return Base64.encodeToString(service.getBytes(StandardCharsets.UTF_8),
+                Base64.NO_WRAP | Base64.URL_SAFE)
+                + "."
+                + Base64.encodeToString(key.getBytes(StandardCharsets.UTF_8),
+                Base64.NO_WRAP | Base64.URL_SAFE);
+    }
+
+    private SharedPreferences goiSecurePreferences() {
+        return getSharedPreferences(goiSecurePrefs, MODE_PRIVATE);
+    }
+
+    private void goiSecureSet(String service, String key, String value) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, goiSecureKey());
+        byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        String stored = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP)
+                + ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP);
+        if (!goiSecurePreferences().edit()
+                .putString(goiSecureSlot(service, key), stored).commit()) {
+            throw new IOException("secure preferences write failed");
+        }
+    }
+
+    private String goiSecureGet(String service, String key) throws Exception {
+        String stored = goiSecurePreferences().getString(goiSecureSlot(service, key), null);
+        if (stored == null) {
+            return null;
+        }
+        int sep = stored.indexOf(':');
+        if (sep <= 0) {
+            throw new IOException("secure value is corrupt");
+        }
+        byte[] iv = Base64.decode(stored.substring(0, sep), Base64.NO_WRAP);
+        byte[] encrypted = Base64.decode(stored.substring(sep + 1), Base64.NO_WRAP);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, goiSecureKey(), new GCMParameterSpec(128, iv));
+        return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+    }
+
+    private void goiSecureDelete(String service, String key) {
+        goiSecurePreferences().edit().remove(goiSecureSlot(service, key)).commit();
+    }
+
+    // handleSecure runs one request from Go. A get or delete is immediate; an
+    // auth opens the system prompt and answers later.
+    private void handleSecure(String line) {
+        int id = -1;
+        try {
+            JSONObject request = new JSONObject(line);
+            id = request.optInt("id", -1);
+            String op = request.optString("op", "");
+            String service = request.optString("service", "");
+            String key = request.optString("key", "");
+            if (op.equals("set")) {
+                goiSecureSet(service, key, request.optString("value", ""));
+                goiSecureResult(id, "", "");
+            } else if (op.equals("get")) {
+                String value = goiSecureGet(service, key);
+                if (value == null) {
+                    goiSecureResult(id, "", "not found");
+                } else {
+                    goiSecureResult(id, value, "");
+                }
+            } else if (op.equals("delete")) {
+                goiSecureDelete(service, key);
+                goiSecureResult(id, "", "");
+            } else if (op.equals("auth")) {
+                goiSecureAuth(id, request.optString("reason", ""));
+            } else {
+                goiSecureResult(id, "", "unknown secure operation");
+            }
+        } catch (Exception e) {
+            String reason = e.getMessage();
+            if (reason == null || reason.isEmpty()) {
+                reason = e.getClass().getSimpleName();
+            }
+            goiSecureResult(id, "", reason);
+        }
+    }
+
+    private void goiSecureAuth(int id, String reason) {
+        BiometricManager manager = getSystemService(BiometricManager.class);
+        boolean can = false;
+        if (manager != null) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                can = manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                        == BiometricManager.BIOMETRIC_SUCCESS;
+            } else {
+                can = manager.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
+            }
+        }
+        if (!can) {
+            goiSecureResult(id, "", "biometric unavailable");
+            return;
+        }
+        BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
+                .setTitle(reason.isEmpty() ? "Authenticate" : reason)
+                .setNegativeButton("Cancel", getMainExecutor(),
+                        (dialog, which) -> goiSecureResult(id, "", "canceled"));
+        if (Build.VERSION.SDK_INT >= 30) {
+            builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK);
+        }
+        builder.setConfirmationRequired(false);
+        BiometricPrompt prompt = builder.build();
+        prompt.authenticate(null, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+            @Override
+            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                goiSecureResult(id, "ok", "");
+            }
+
+            @Override
+            public void onAuthenticationError(int errorCode, CharSequence errString) {
+                goiSecureResult(id, "", "canceled");
+            }
+        });
+    }
+
     // startSystemPoll asks the app for the two things only it knows: the bar
     // icon colour, which it reads from what it draws behind each bar, and the
     // keyboard the focused field asks for. Polling is the return path, so
@@ -1023,6 +1189,10 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                     if (a11yView != null) {
                         a11yView.setTree(a11y);
                     }
+                }
+                String secure;
+                while ((secure = goiSecureRequest()) != null) {
+                    handleSecure(secure);
                 }
                 String permission = goiPermissionRequest();
                 if (permission != null) {

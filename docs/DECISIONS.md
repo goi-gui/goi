@@ -3667,3 +3667,12 @@ second deadline covers an app that never draws.
   with one history; another can be reached as a flat route instead. The checker
   and the loader reject a second Router, and the setup `router` handle plus
   `Window.Router()` keep addressing it without an id.
+- **Secrets live in the OS keyring, with no plaintext fallback.** One
+  `ui.SecureStore(service)` maps to Android Keystore AES-256-GCM with private
+  preferences, and to go-keyring on the desktop (macOS Keychain, Windows
+  Credential Manager, Linux Secret Service). A platform without a backend
+  returns `ErrSecureUnsupported`. The Android key is not auth-bound yet:
+  `ui.Authenticate` is a separate BiometricPrompt gate, so a caller that wants
+  a fingerprint checks it before reading. The storage calls block, and the
+  Android activity poll carries them, like the file picker; the docs say to run
+  them off the UI goroutine when the UI must paint.

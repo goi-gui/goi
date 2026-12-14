@@ -66,7 +66,10 @@ func ensureAndroidResources(dir string, cfg config, project androidProject) erro
 		// ui.Notify posts to the shade; Android 13 asks the user the first time.
 		"android.permission.POST_NOTIFICATIONS",
 		// ui.Online reads the active network, which is a normal permission.
-		"android.permission.ACCESS_NETWORK_STATE")
+		"android.permission.ACCESS_NETWORK_STATE",
+		// ui.Authenticate shows the system BiometricPrompt; the permission is
+		// normal and older projects get it on their next run.
+		"android.permission.USE_BIOMETRIC")
 	orientation := strings.TrimSpace(cfg.Android.Orientation)
 	if orientation != "" && !validAndroidOrientation(orientation) {
 		return fmt.Errorf("android.orientation: %q is not an Android orientation; use one of %s",

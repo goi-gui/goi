@@ -39,6 +39,12 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"private static native void goiReducedMotion(boolean on);",
 		"reduceMotionEnabled()",
 		"ANIMATOR_DURATION_SCALE",
+		"private static native String goiSecureRequest();",
+		"private static native void goiSecureResult(int id, String value, String error);",
+		"while ((secure = goiSecureRequest()) != null)",
+		"goiSecureSet(",
+		"BiometricPrompt",
+		"KeyGenParameterSpec",
 		"getAccessibilityNodeProvider()",
 		"class GoiA11yView extends View",
 		"a11yView.setTree(a11y);",
@@ -62,6 +68,13 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 			t.Errorf("the activity does not carry %q", want)
 		}
 	}
+	manifest, err := os.ReadFile(filepath.Join(project.dir, "app", "src", "main", "AndroidManifest.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(manifest), "android.permission.USE_BIOMETRIC") {
+		t.Error("the manifest does not carry USE_BIOMETRIC")
+	}
 	entry := androidEntrySource(cfg.ID, cfg, true)
 	for _, want := range []string{
 		"Java_com_example_counter_MainActivity_goiInsets",
@@ -77,6 +90,10 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"ui.PerformAccessibilityAction(",
 		"Java_com_example_counter_MainActivity_goiReducedMotion",
 		"ui.SetPlatformReducedMotion(",
+		"Java_com_example_counter_MainActivity_goiSecureRequest",
+		"ui.TakeSecureRequest()",
+		"Java_com_example_counter_MainActivity_goiSecureResult",
+		"ui.CompleteSecureRequest(",
 		"Java_com_example_counter_MainActivity_goiPermissionRequest",
 		"Java_com_example_counter_MainActivity_goiPermissionResult",
 		"Java_com_example_counter_MainActivity_goiFileRequest",
