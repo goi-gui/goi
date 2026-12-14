@@ -267,10 +267,20 @@ func shown(b *tree.NodeBase) bool {
 	if !b.Visible() || b.Opacity() == 0 {
 		return false
 	}
+	below := b
 	for p := b.Parent(); p != nil; p = p.Base().Parent() {
 		if !p.Base().Visible() || p.Base().Opacity() == 0 {
 			return false
 		}
+		// A collapsed TreeTable row deliberately has no room for its nested
+		// child rows; they are not a layout bug. The parent row's own cells
+		// stay visible because only a child TableRow below it is hidden.
+		if row, ok := p.(*tree.TableRow); ok && !row.Expanded.Get() && tree.TreeTableOfRow(row) != nil {
+			if _, childRow := below.Node().(*tree.TableRow); childRow {
+				return false
+			}
+		}
+		below = p.Base()
 	}
 	return true
 }
