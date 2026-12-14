@@ -384,6 +384,10 @@ func (e *Engine) carouselChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 		}
 	}
 
+	type slot struct {
+		x, w, h, top float64
+	}
+	slots := make([]slot, len(kids))
 	x = 0
 	for i, k := range kids {
 		width := large(k)
@@ -404,15 +408,24 @@ func (e *Engine) carouselChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 		}
 		me := k.MarginEdges()
 		y := insetT + crossAlign(align, h, height)
-		r := tree.Rect{
-			X: insetL + x + me.Left,
-			Y: y + me.Top,
-			W: maxf(width, 0),
-			H: maxf(height, 0),
+		slots[i] = slot{x: x + me.Left, w: maxf(width, 0), h: maxf(height, 0), top: y + me.Top}
+		x += me.Left + maxf(width, 0) + me.Right + spacing
+	}
+	contentW := x - spacing
+	if contentW < 0 {
+		contentW = 0
+	}
+	for i, k := range kids {
+		s := slots[i]
+		rx := insetL + s.x
+		if e.rtl {
+			// A right-to-left carousel mirrors the whole strip inside its content
+			// width, so the leading card starts at the right edge.
+			rx = insetL + contentW - (s.x + s.w)
 		}
+		r := tree.Rect{X: rx, Y: s.top, W: s.w, H: s.h}
 		k.SetBounds(r)
 		e.children(k, r.W, r.H)
-		x += me.Left + r.W + me.Right + spacing
 	}
 }
 

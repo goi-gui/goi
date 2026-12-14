@@ -3771,3 +3771,12 @@ second deadline covers an app that never draws.
   Formatting toggles apply to the component selection (and Ctrl+B/I/U), while
   `Spans`/`SetSpans` are the persistence boundary. Painting wraps with the same
   `TextAreaLines` helpers input uses, so caret, selection and pointer agree.
+- **Touch tooltips are a long press, not a tap.** Hover is the desktop path;
+  a half-second hold on a tooltip's child pins `Hover` on the wrapper so the
+  same paint path draws the bubble, and the next press elsewhere or a move past
+  the 8dp slop clears it. A quick tap still reaches the child's click.
+- **The carousel mirrors as a whole strip in RTL.** Layout computes item slots
+  left-to-right and mirrors each inside the content width, so the leading card
+  starts at the right edge and the existing offset-driven shrink/grow logic
+  keeps working. ScrollShift, drag and scrollbar mapping no longer special-case
+  Carousel, and the overlay labels align end in RTL.

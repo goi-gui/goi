@@ -218,6 +218,14 @@ type interactor struct {
 	// editingCell is the table cell whose inline editor owns the keyboard.
 	editingCell *tree.TableCell
 
+	// Touch tooltip: the long-press timer on a tooltip child, the tooltip it
+	// belongs to, and the one currently pinned by a long press.
+	tipTimer  *time.Timer
+	tipNode   *tree.Tooltip
+	tipPinned *tree.Tooltip
+	tipX      float64
+	tipY      float64
+
 	// Dismissible state: the wrapper under the press, where the press landed,
 	// whether it has become a swipe, and the slide running after release.
 	dismissNode       *tree.Dismissible
@@ -311,6 +319,8 @@ func (i *interactor) stopGestureTimer() {
 func (i *interactor) resetPointerState() {
 	i.stopGestureTimer()
 	i.stopMenuTimer()
+	i.stopTooltipTimer()
+	i.tipPinned = nil
 	i.menuLong = false
 	if i.hideTimer != nil {
 		i.hideTimer.Stop()
@@ -758,6 +768,9 @@ func (i *interactor) event(name string, fields ...any) {
 func (i *interactor) MouseMove(x, y float64) {
 	// The wheel has no position of its own, so it uses the last one seen.
 	i.cursorX, i.cursorY = x, y
+	if i.tipNode != nil && math.Hypot(x-i.tipX, y-i.tipY) > gestureSlop {
+		i.stopTooltipTimer()
+	}
 	if i.splitDrag != nil {
 		r := absoluteRect(i.splitNode)
 		thick := i.splitDrag.DividerThickness()
@@ -1161,6 +1174,10 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		return
 	}
 	hit := i.hit(x, y)
+	if button == 0 {
+		i.hidePinnedTooltip()
+		i.armTooltip(hit, x, y)
+	}
 	i.dismissNode = nil
 	i.dismissMoved = false
 	if button == 0 {
@@ -1496,6 +1513,7 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 }
 
 func (i *interactor) MouseUp(x, y float64, button int) {
+	i.stopTooltipTimer()
 	if e := i.app.pressWebview; e != nil {
 		if r, ok := i.app.webviewFrame(e.node); ok {
 			e.view.ForwardPointer(platform.PointerUp, x-r.X, y-r.Y, button, 0, 0, false)
@@ -3501,7 +3519,7 @@ func (i *interactor) dragScrollbar(x, y float64) {
 	} else if frac > 1 {
 		frac = 1
 	}
-	if i.scrollbarAxis == tree.AxisX && b.RTL() && b.Node().Kind() != "Carousel" {
+	if i.scrollbarAxis == tree.AxisX && b.RTL() {
 		frac = 1 - frac
 	}
 	b.SetScrollOffsetForBy(i.scrollbarAxis, frac*b.ScrollMaxFor(i.scrollbarAxis), true)
@@ -4315,6 +4333,74 @@ func scrollsVertically(n tree.Node) bool {
 	}
 	a := n.Base().ScrollAxis()
 	return a == tree.AxisY || a == tree.AxisBoth
+}
+
+// tooltipAt returns the nearest Tooltip at or above n.
+func tooltipAt(n tree.Node) *tree.Tooltip {
+	for ; n != nil; n = n.Base().Parent() {
+		if t, ok := n.(*tree.Tooltip); ok {
+			return t
+		}
+	}
+	return nil
+}
+
+// armTooltip starts the long press that reveals a tooltip on a touch screen
+// (or a held mouse press). A move past the slop or an early release stops it.
+func (i *interactor) armTooltip(hit tree.Node, x, y float64) {
+	i.stopTooltipTimer()
+	tip := tooltipAt(hit)
+	if tip == nil || tip.Text.Get() == "" {
+		return
+	}
+	i.tipNode = tip
+	i.tipX, i.tipY = x, y
+	i.tipTimer = time.AfterFunc(gestureLongPress, func() {
+		if i.app != nil {
+			i.app.Post(func() { i.showTooltip(tip) })
+		}
+	})
+}
+
+// stopTooltipTimer cancels a pending tooltip without hiding a pinned one.
+func (i *interactor) stopTooltipTimer() {
+	if i.tipTimer != nil {
+		i.tipTimer.Stop()
+		i.tipTimer = nil
+	}
+	i.tipNode = nil
+}
+
+// showTooltip pins a tooltip's bubble until the next press elsewhere.
+func (i *interactor) showTooltip(tip *tree.Tooltip) {
+	if tip == nil || i.tipTimer == nil && i.tipNode != tip {
+		return
+	}
+	if i.tipNode != nil && i.tipNode != tip {
+		return
+	}
+	i.tipTimer = nil
+	i.tipNode = nil
+	i.hidePinnedTooltip()
+	i.tipPinned = tip
+	if c := comp(tip); c != nil {
+		c.Hover = true
+		c.Base().MarkDirty(tree.DirtyPaint)
+	}
+	i.markDirty()
+}
+
+// hidePinnedTooltip drops the bubble a long press left on screen.
+func (i *interactor) hidePinnedTooltip() {
+	if i.tipPinned == nil {
+		return
+	}
+	if c := comp(i.tipPinned); c != nil {
+		c.Hover = false
+		c.Base().MarkDirty(tree.DirtyPaint)
+	}
+	i.tipPinned = nil
+	i.markDirty()
 }
 
 // dismissibleAt returns the nearest Dismissible at or above n.

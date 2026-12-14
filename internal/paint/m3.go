@@ -3274,14 +3274,18 @@ func (l *List) paintCarouselItemOverlay(c *tree.Component, r tree.Rect, clip tre
 		supportColor = 0xFFFFFFCC
 	}
 	bottom := r.Bottom() - pad
+	align := AlignStart
+	if l.RTL {
+		align = AlignEnd
+	}
 	if supporting != "" {
 		l.textIn(supporting, l.style("bodySmall"), supportColor,
-			tree.Rect{X: r.X + pad, Y: bottom - 18, W: r.W - 2*pad, H: 18}, AlignStart, clip)
+			tree.Rect{X: r.X + pad, Y: bottom - 18, W: r.W - 2*pad, H: 18}, align, clip)
 		bottom -= 18
 	}
 	if label != "" {
 		l.textIn(label, l.style("labelLarge"), labelColor,
-			tree.Rect{X: r.X + pad, Y: bottom - 22, W: r.W - 2*pad, H: 22}, AlignStart, clip)
+			tree.Rect{X: r.X + pad, Y: bottom - 22, W: r.W - 2*pad, H: 22}, align, clip)
 	}
 }
 

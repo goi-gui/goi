@@ -282,3 +282,39 @@ func TestRTLHorizontalScrollStartsAtTheRight(t *testing.T) {
 		t.Fatalf("thumb = %+v, %v; want it on the right", thumb, ok)
 	}
 }
+
+// TestRTLCarouselStartsOnTheRight: the first carousel card sits at the right
+// edge and later cards run leftwards, with the RTL scroll shift showing the
+// right end at offset zero.
+func TestRTLCarouselStartsOnTheRight(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	direction: rtl
+	Carousel {
+		id:      c
+		width:   300
+		height:  100
+		spacing: 0
+		shrink:  0.8
+		CarouselItem { id: a width: 200 height: 100 }
+		CarouselItem { id: b width: 200 height: 100 }
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 400, 300)
+	na, _ := tr.ByID("a")
+	nb, _ := tr.ByID("b")
+	nc, _ := tr.ByID("c")
+	a, b, c := na.Base().Bounds(), nb.Base().Bounds(), nc.Base()
+	if a.X <= b.X {
+		t.Fatalf("RTL carousel: first card at %v is not right of the second at %v", a.X, b.X)
+	}
+	if b.X < 0 {
+		t.Fatalf("the second card starts at %v, before the content origin", b.X)
+	}
+	shiftX, _ := c.ScrollShift()
+	if shiftX >= 0 {
+		t.Fatalf("RTL carousel scroll shift = %v, want the right edge shown at offset 0", shiftX)
+	}
+}
