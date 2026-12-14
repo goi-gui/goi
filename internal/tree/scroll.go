@@ -686,6 +686,11 @@ func (b *NodeBase) fixedChild(k *NodeBase) bool {
 func (b *NodeBase) ScrollShift() (x, y float64) {
 	if b.scrollsOn(AxisX) {
 		x = -b.ScrollOffsetFor(AxisX)
+		if b.RTL() && b.Node().Kind() != "Carousel" {
+			// A right-to-left view starts at the content's right edge: offset
+			// zero shows the end of the row, and moving forward walks left.
+			x = b.ScrollOffsetFor(AxisX) - b.ScrollMaxFor(AxisX)
+		}
 	}
 	if b.scrollsOn(AxisY) {
 		y = -b.ScrollOffsetFor(AxisY)
@@ -756,8 +761,13 @@ func (b *NodeBase) ScrollbarThumbFor(inner Rect, axis Axis) (Rect, bool) {
 			return Rect{}, false
 		}
 		thumb := clampThumb(view*view/(view+max), view)
+		f := off / max
+		if b.RTL() && b.Node().Kind() != "Carousel" {
+			// The thumb starts at the trailing (right) edge and walks left.
+			f = 1 - f
+		}
 		return Rect{
-			X: inner.X + (view-thumb)*(off/max),
+			X: inner.X + (view-thumb)*f,
 			Y: inner.Bottom() - w - ScrollbarInset,
 			W: thumb, H: w,
 		}, true

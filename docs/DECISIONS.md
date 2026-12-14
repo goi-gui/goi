@@ -3605,3 +3605,11 @@ second deadline covers an app that never draws.
   a resize drag in the opposite direction. The table's horizontal scroll offset
   is still LTR; a table wider than its frame is the remaining case, with
   horizontal scrolling and carousels.
+- **RTL horizontal scroll shows the right end at offset zero.** A scrolling
+  row mirrors its cells within the whole scrollable extent (`max(viewport,
+  content)`) instead of the viewport, so overflow stays at non-negative
+  coordinates. The display shift becomes `offset - max`, the horizontal wheel
+  and drag invert direction, and the scrollbar thumb starts at the right and
+  drags left. Carousels are deliberately excluded from that shift until their
+  card layout is mirrored; they keep the LTR offsets. The table's horizontal
+  offset uses the same shift.

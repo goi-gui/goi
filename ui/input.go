@@ -2773,6 +2773,9 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 	// SDL's x is already a scroll direction (positive to the right), while its
 	// y is positive away from the user, so only y flips.
 	panX, panY := dx*scrollStep, -dy*scrollStep
+	if i.windowRTL() {
+		panX = -panX
+	}
 	if panX == 0 && panY == 0 {
 		return
 	}
@@ -3114,6 +3117,9 @@ func (i *interactor) dragScroll(x, y float64) bool {
 	} else if i.dragAxis == tree.AxisY {
 		panX = 0
 	}
+	if i.windowRTL() && panX != 0 {
+		panX = -panX
+	}
 	last, _, _ := scrollChain(n, panX, panY)
 	if last == nil {
 		// Nothing moved: the drag is pulling past an edge, and the glow at that
@@ -3270,6 +3276,9 @@ func (i *interactor) dragScrollbar(x, y float64) {
 		frac = 0
 	} else if frac > 1 {
 		frac = 1
+	}
+	if i.scrollbarAxis == tree.AxisX && b.RTL() && b.Node().Kind() != "Carousel" {
+		frac = 1 - frac
 	}
 	b.SetScrollOffsetForBy(i.scrollbarAxis, frac*b.ScrollMaxFor(i.scrollbarAxis), true)
 	i.flingNode, i.flingV = nil, 0

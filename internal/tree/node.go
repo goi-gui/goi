@@ -372,6 +372,14 @@ func (b *NodeBase) TreeRef() *Tree { return b.tree }
 // Node returns the concrete node behind this base.
 func (b *NodeBase) Node() Node { return b.node }
 
+// RTL reports whether the tree this node belongs to lays out right to left.
+func (b *NodeBase) RTL() bool {
+	if b == nil || b.tree == nil || b.tree.Root == nil {
+		return false
+	}
+	return b.tree.Root.Direction.Get() == "rtl"
+}
+
 // Kids returns the child nodes without copying. Internal to the framework:
 // layout and paint walk it on the UI goroutine.
 func (b *NodeBase) Kids() []*NodeBase { return b.kids }

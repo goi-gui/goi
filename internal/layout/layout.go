@@ -885,14 +885,24 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 		// it the space animation has opened. The paint pass clips the rest.
 		full := r
 		if e.rtl && horizontal {
-			r.X = offsetX + availW - (r.X - offsetX) - r.W
+			span := availW
+			ax := b.ScrollAxis()
+			if (ax == tree.AxisX || ax == tree.AxisBoth) && used > span {
+				span = used
+			}
+			r.X = offsetX + span - (r.X - offsetX) - r.W
 		}
 		k.SetBounds(r)
 		e.children(k, r.W, r.H)
 		shown := sz * space
 		if horizontal {
 			if e.rtl {
-				r.X = offsetX + availW - (full.X - offsetX) - full.W + full.W - shown
+				span := availW
+				ax := b.ScrollAxis()
+				if (ax == tree.AxisX || ax == tree.AxisBoth) && used > span {
+					span = used
+				}
+				r.X = offsetX + span - (full.X - offsetX) - full.W + full.W - shown
 			}
 			r.W = shown
 			pos += me.Left + shown + me.Right + spacing*space + extra

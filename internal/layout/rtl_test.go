@@ -240,3 +240,45 @@ func TestRTLTableColumnsStartOnTheRight(t *testing.T) {
 		t.Fatalf("cell text %+v is not on the trailing side of its 100dp cell", txt)
 	}
 }
+
+// TestRTLHorizontalScrollStartsAtTheRight: an overflowing row keeps its first
+// child at the right of the content, and offset zero shows that end.
+func TestRTLHorizontalScrollStartsAtTheRight(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	direction: rtl
+	Column {
+		Row {
+			id: r
+			width: 100
+			height: 40
+			scroll: true
+			Button { id: a width: 80 height: 40 label: "A" }
+			Button { id: b width: 80 height: 40 label: "B" }
+			Button { id: c width: 80 height: 40 label: "C" }
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 200, 200)
+	n, _ := tr.ByID("r")
+	row := n.(*tree.Row)
+	x := func(id string) float64 {
+		n, _ := tr.ByID(id)
+		return n.Base().Bounds().X
+	}
+	if a, b, c := x("a"), x("b"), x("c"); a != 160 || b != 80 || c != 0 {
+		t.Fatalf("row x = %v, %v, %v; want 160, 80, 0", a, b, c)
+	}
+	if max := row.Base().ScrollMaxFor(tree.AxisX); max != 140 {
+		t.Fatalf("scroll max = %v, want 140", max)
+	}
+	sx, _ := row.Base().ScrollShift()
+	if sx != -140 {
+		t.Fatalf("scroll shift at offset 0 = %v, want -140", sx)
+	}
+	if thumb, ok := row.Base().ScrollbarThumbFor(row.Bounds(), tree.AxisX); !ok || thumb.X <= 0 {
+		t.Fatalf("thumb = %+v, %v; want it on the right", thumb, ok)
+	}
+}

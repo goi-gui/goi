@@ -138,3 +138,42 @@ func TestRTLOTPStartsOnTheRight(t *testing.T) {
 		t.Fatalf("value = %q, want 1", got)
 	}
 }
+
+// TestRTLHorizontalDragFollowsTheHand: at offset zero the row shows its first
+// logical child at the right, and dragging right walks towards the rest.
+func TestRTLHorizontalDragFollowsTheHand(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	direction: rtl
+	Column {
+		Row {
+			id: r
+			width: 200
+			height: 40
+			scroll: true
+			Button { id: a width: 80 height: 40 label: "A" }
+			Button { id: b width: 80 height: 40 label: "B" }
+			Button { id: c width: 80 height: 40 label: "C" }
+		}
+	}
+}`, 200, 200)
+	n, _ := win.tree.ByID("r")
+	row := n.(*tree.Row)
+	na, _ := win.tree.ByID("a")
+	a := na.(*tree.Button)
+	var clicks int
+	a.Click.On(func(tree.ClickEvent) { clicks++ })
+	hit := in.hit(150, 20)
+	if hit == nil || hit != tree.Node(a) {
+		t.Fatalf("hit = %v, want the first logical button", hit)
+	}
+	clickAt(in, 150, 20)
+	if clicks != 1 {
+		t.Fatalf("first button clicks = %d, want 1", clicks)
+	}
+	in.MouseDown(150, 20, 0, false)
+	in.MouseMove(170, 20)
+	in.MouseUp(170, 20, 0)
+	if got := row.Base().ScrollOffsetFor(tree.AxisX); got != 20 {
+		t.Fatalf("offset after a right drag = %v, want 20", got)
+	}
+}
