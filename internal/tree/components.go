@@ -796,7 +796,16 @@ func AsTextField(n Node) *TextField {
 // Steppers returns the up and down button boxes inside a painted field box:
 // a 48dp column against the trailing edge, split in half.
 func (c *NumberField) Steppers(r Rect) (up, down Rect) {
+	return c.SteppersDir(r, false)
+}
+
+// SteppersDir is Steppers in a window direction: a right-to-left field puts the
+// column on its left edge.
+func (c *NumberField) SteppersDir(r Rect, rtl bool) (up, down Rect) {
 	x := r.Right() - NumberStepperWidth
+	if rtl {
+		x = r.X
+	}
 	mid := r.Y + r.H/2
 	return Rect{X: x, Y: r.Y, W: NumberStepperWidth, H: mid - r.Y},
 		Rect{X: x, Y: mid, W: NumberStepperWidth, H: r.Bottom() - mid}

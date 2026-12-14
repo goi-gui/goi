@@ -1257,7 +1257,7 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	if button == 0 {
 		if nf := numberFieldAt(hit); nf != nil {
 			r := paint.TextFieldBox(absoluteRect(nf), nf.Supporting.Get() != "")
-			up, down := nf.Steppers(r)
+			up, down := nf.SteppersDir(r, i.windowRTL())
 			switch {
 			case up.Contains(x, y):
 				i.nudgeNumber(nf, 1)
@@ -3769,6 +3769,9 @@ func (i *interactor) imeSync() {
 	obscure := f.Obscured()
 	nCaret := tree.FieldIndex(value, minInt(f.Caret, len(value)), obscure)
 	x := fieldTextStart(n) + i.textWidth(tree.FieldText(value, obscure)[:nCaret])
+	if i.windowRTL() {
+		x = fieldTextBox(n).Right()
+	}
 	if f.Preedit != "" {
 		p := f.Preedit
 		nPre := tree.FieldIndex(p, minInt(f.PreeditCaret, len(p)), obscure)
@@ -4327,6 +4330,15 @@ func walkHitOffset(b *tree.NodeBase, ox, oy float64, bounds tree.Rect, x, y floa
 // windowRTL reports whether the window lays its content out right to left.
 func (i *interactor) windowRTL() bool {
 	return i.tree != nil && i.tree.Root != nil && i.tree.Root.Direction.Get() == "rtl"
+}
+
+// rtlNode reports whether the tree a node belongs to lays out right to left.
+func rtlNode(n tree.Node) bool {
+	if n == nil {
+		return false
+	}
+	tr := n.Base().TreeRef()
+	return tr != nil && tr.Root != nil && tr.Root.Direction.Get() == "rtl"
 }
 
 func (i *interactor) windowW() float64 {
@@ -4945,15 +4957,24 @@ func (i *interactor) indexAtXY(f *tree.Component, x, y float64) int {
 	if isMultiline(f) {
 		return i.areaIndexAt(f, x, y)
 	}
-	rel := x - fieldTextStart(i.focusNode(f))
-	if rel <= 0 {
-		return 0
-	}
+	node := i.focusNode(f)
+	rel := x - fieldTextStart(node)
 	// A hidden field paints dots, and the click is measured against them, so
 	// the nearest boundary in that text is mapped back to the value it hides.
 	s := f.Text.Get()
 	obscure := f.Obscured()
 	shown := tree.FieldText(s, obscure)
+	if i.windowRTL() {
+		box := fieldTextBox(node)
+		if text.BaseDirection(s) {
+			rel = box.Right() - x
+		} else {
+			rel = x - (box.Right() - i.textWidth(shown))
+		}
+	}
+	if rel <= 0 {
+		return 0
+	}
 	best, bestD := 0, rel
 	for idx := range shown {
 		if idx == 0 {
@@ -5000,15 +5021,29 @@ func fieldTextBox(n tree.Node) tree.Rect {
 	x, w := box.X+16, box.W-32
 	if c := comp(n); c != nil {
 		lead, trail := c.FieldGutters()
-		if lead {
-			x += 40
-			w -= 40
-		}
-		if trail {
-			w -= 40
+		rtl := rtlNode(n)
+		if rtl {
+			if trail {
+				x += 40
+				w -= 40
+			}
+			if lead {
+				w -= 40
+			}
+		} else {
+			if lead {
+				x += 40
+				w -= 40
+			}
+			if trail {
+				w -= 40
+			}
 		}
 	}
 	if n.Kind() == "NumberField" {
+		if rtlNode(n) {
+			x += tree.NumberStepperWidth
+		}
 		w -= tree.NumberStepperWidth
 	}
 	if otp, ok := n.(*tree.OTPField); ok {

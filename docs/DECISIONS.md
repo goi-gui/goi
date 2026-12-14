@@ -3578,3 +3578,12 @@ second deadline covers an app that never draws.
   desync every paint-derived hit box. Text fields, sliders/ratings, tables,
   horizontal scrolling and Wrap/Grid runs are still LTR and documented as the
   next stage.
+- **RTL fields right-align the value and mirror the caret by the paragraph's
+  base direction.** A single-line field in an RTL window puts its value box
+  against the leading edge and its icons/slots on the opposite sides. A caret
+  index maps to `boxRight - prefix` for an RTL paragraph and to
+  `boxRight - lineWidth + prefix` for an LTR one, so clicking and typing agree
+  with what is drawn for a single-direction value; a mixed paragraph falls back
+  to its base direction. The value does not scroll in RTL yet: it clips at the
+  leading edge, which keeps the end of a long value in view. TextArea, sliders,
+  tables and horizontal scrolling remain the next stage.

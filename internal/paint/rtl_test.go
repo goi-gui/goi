@@ -187,3 +187,60 @@ func findNode(tr *tree.Tree, kind string) tree.Node {
 	})
 	return out
 }
+
+// TestRTLFieldsMirror: the value sits on the right, the leading icon and the
+// search glyph move right, and the number steppers take the left edge.
+func TestRTLFieldsMirror(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	direction: rtl
+	Column {
+		width: 320
+		TextField {
+			width: 200
+			label: "Name"
+			text: "abc"
+			leadingIcon: "person"
+			trailingIcon: "backspace"
+		}
+		SearchBar {
+			width: 200
+			text: "query"
+			trailingIcon: "cancel"
+		}
+		NumberField { id: nf width: 200 value: 3 }
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 320, 500)
+	l := &List{}
+	l.Build(tr, 320, 500)
+	icons := map[string]*Op{}
+	for i := range l.Ops {
+		if l.Ops[i].Kind == Text && l.Ops[i].Icon {
+			icons[l.Ops[i].Text] = &l.Ops[i]
+		}
+	}
+	for _, value := range []string{"abc", "query", "3"} {
+		op := labelOp(l, value)
+		if op == nil {
+			t.Fatalf("no value %q", value)
+		}
+		if op.Align != AlignEnd {
+			t.Errorf("%q align = %v, want AlignEnd", value, op.Align)
+		}
+	}
+	if icons["person"] == nil || icons["backspace"] == nil || icons["person"].Rect[0] <= icons["backspace"].Rect[0] {
+		t.Errorf("field icons: person %v, backspace %v", icons["person"], icons["backspace"])
+	}
+	if icons["search"] == nil || icons["cancel"] == nil || icons["search"].Rect[0] <= icons["cancel"].Rect[0] {
+		t.Errorf("search icons: search %v, cancel %v", icons["search"], icons["cancel"])
+	}
+	n, _ := tr.ByID("nf")
+	box := n.Base().Bounds()
+	up := icons["keyboard_arrow_up"]
+	if up == nil || float64(up.Rect[0]) > box.X+box.W/2 {
+		t.Errorf("the steppers are not on the left: %v in %v", up.Rect, box)
+	}
+}

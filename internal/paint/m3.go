@@ -340,6 +340,19 @@ func fieldCaretX(l *List, c *tree.Component, st m3.TextStyle) float64 {
 	return x
 }
 
+// fieldValueCaret is the caret's offset from the value box's left in a right-
+// to-left field. A left-to-right value is right-aligned, so its line starts at
+// boxW-lineW; a right-to-left value starts at the right edge of the box.
+func fieldValueCaret(l *List, c *tree.Component, st m3.TextStyle, boxW float64, index int) float64 {
+	s := tree.FieldText(c.Text.Get(), c.Obscured())
+	i := clampInt(index, 0, len(s))
+	prefix := textWidth(l, s[:i], st)
+	if text.BaseDirection(c.Text.Get()) {
+		return boxW - prefix
+	}
+	return boxW - textWidth(l, s, st) + prefix
+}
+
 // preedit draws IME composition text at x, top y, with an underline under it.
 // underlineY is the baseline of that rule. Underlining the whole run is enough
 // to read as provisional; per-clause styling (the protocol's cursor range) is
@@ -1650,17 +1663,26 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	radii := componentRadii(c.Base(), m3.ShapeExtraSmall)
 	// Label geometry: its travel also decides the notch in an outlined border.
 	lead, trail := c.FieldGutters()
-	lx := r.X + 16
-	textW := r.W - 32
+	_, isNumber := c.Node().(*tree.NumberField)
+	leadSpace, trailSpace := 0.0, 0.0
 	if lead {
-		lx += 40 // make room for the leading icon or slot
-		textW -= 40
+		leadSpace = 40 // make room for the leading icon or slot
 	}
 	if trail {
-		textW -= 40
+		trailSpace = 40
 	}
-	if _, ok := c.Node().(*tree.NumberField); ok {
-		textW -= tree.NumberStepperWidth
+	stepSpace := 0.0
+	if isNumber {
+		stepSpace = tree.NumberStepperWidth
+	}
+	lx := r.X + 16 + leadSpace
+	textW := r.W - 32 - leadSpace - trailSpace - stepSpace
+	align := AlignStart
+	if l.RTL {
+		// The leading side is the right edge, so the trailing gutter, the
+		// steppers and the caret all start from the left.
+		lx = r.X + 16 + trailSpace + stepSpace
+		align = AlignEnd
 	}
 	labelStyle := l.style("bodyLarge")
 	smallStyle := l.style("bodySmall")
@@ -1689,8 +1711,14 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	band := maxf(maxf(radii[0], radii[1]), maxf(radii[2], radii[3]))
 	band = maxf(band, bw)
 	if !filled && label != "" && labelCenter-10 <= r.Y+bw {
-		gapStart = lx - 4
-		gapEnd = gapStart + textWidth(l, label, floatStyle) + 8
+		labelW := textWidth(l, label, floatStyle) + 8
+		if l.RTL {
+			gapEnd = lx + textW + 4
+			gapStart = gapEnd - labelW
+		} else {
+			gapStart = lx - 4
+			gapEnd = gapStart + labelW
+		}
 		gapStart = maxf(gapStart, r.X+band)
 		gapEnd = minf(gapEnd, r.Right()-band)
 	}
@@ -1771,7 +1799,7 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	// just enough for the caret to stay visible, and keep every value glyph
 	// inside the text box.
 	c.TextScroll = 0
-	if c.Focused {
+	if c.Focused && !l.RTL {
 		c.TextScroll = textShift(fieldCaretX(l, c, labelStyle), textW)
 	}
 	shift := c.TextScroll
@@ -1791,6 +1819,13 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			b = tree.FieldIndex(c.Text.Get(), b, obscure)
 			x0 := lx - shift + textWidth(l, value[:a], labelStyle)
 			x1 := lx - shift + textWidth(l, value[:b], labelStyle)
+			if l.RTL {
+				x0 = lx + fieldValueCaret(l, c, labelStyle, textW, a)
+				x1 = lx + fieldValueCaret(l, c, labelStyle, textW, b)
+				if x0 > x1 {
+					x0, x1 = x1, x0
+				}
+			}
 			l.Ops = append(l.Ops, Op{
 				Kind: Fill, Shape: RoundedRect,
 				Rect:   [4]float32{float32(x0), float32(valueTop + 4), float32(x1 - x0), 20},
@@ -1803,7 +1838,7 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 
 	if hasValue {
 		l.textIn(value, labelStyle, fg,
-			tree.Rect{X: lx - shift, Y: valueTop, W: textW + shift, H: valueH}, AlignStart, textClip)
+			tree.Rect{X: lx - shift, Y: valueTop, W: textW + shift, H: valueH}, align, textClip)
 		// IME composition: inserted at the caret, underlined so it reads as
 		// provisional. The caret then sits inside it, not after it.
 		if c.Preedit != "" {
@@ -1813,7 +1848,7 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		}
 	} else if placeholder != "" {
 		l.textIn(placeholder, labelStyle, hint,
-			tree.Rect{X: lx, Y: valueTop, W: textW, H: valueH}, AlignStart, textClip)
+			tree.Rect{X: lx, Y: valueTop, W: textW, H: valueH}, align, textClip)
 	}
 	if label != "" {
 		labelTint := hint
@@ -1821,7 +1856,7 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			labelTint = col.Error
 		}
 		l.textIn(label, floatStyle, labelTint,
-			tree.Rect{X: lx, Y: labelCenter - 10, W: textW, H: 20}, AlignStart, clip)
+			tree.Rect{X: lx, Y: labelCenter - 10, W: textW, H: 20}, align, clip)
 	}
 
 	if nf, ok := c.Node().(*tree.NumberField); ok {
@@ -1864,15 +1899,27 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		trailingSize = math.Min(trailW, trailH)
 	}
 	if c.Icon.Get() != "" {
-		l.leadingIconIn(c.Icon.Get(), leadingSize, leadingColor, r.X+28, r.Y+r.H/2, clip)
+		cx := r.X + 28
+		if l.RTL {
+			cx = r.Right() - 28
+		}
+		l.leadingIconIn(c.Icon.Get(), leadingSize, leadingColor, cx, r.Y+r.H/2, clip)
 	}
 	if c.Trailing.Get() != "" {
-		l.trailingIconIn(c.Trailing.Get(), trailingSize, trailingColor, r.Right()-28, r.Y+r.H/2, clip)
+		cx := r.Right() - 28
+		if l.RTL {
+			cx = r.X + 28
+		}
+		l.trailingIconIn(c.Trailing.Get(), trailingSize, trailingColor, cx, r.Y+r.H/2, clip)
 	}
 
 	// Caret.
 	if c.Focused && c.CaretBlink {
 		caretX := lx - shift + fieldCaretX(l, c, labelStyle)
+		if l.RTL {
+			caretX = lx + fieldValueCaret(l, c, labelStyle, textW,
+				tree.FieldIndex(c.Text.Get(), minInt(c.Caret, len(c.Text.Get())), obscure))
+		}
 		caretTop := valueTop + 4
 		l.Ops = append(l.Ops, Op{
 			Kind: Fill, Shape: RoundedRect,
@@ -1885,8 +1932,12 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		supportTint = col.Error
 	}
 	if c.Supporting.Get() != "" {
+		supportAlign := AlignStart
+		if l.RTL {
+			supportAlign = AlignEnd
+		}
 		l.textIn(c.Supporting.Get(), l.style("bodySmall"), supportTint,
-			tree.Rect{X: r.X + 16, Y: r.Bottom() + 4, W: r.W, H: 16}, AlignStart, clip)
+			tree.Rect{X: r.X + 16, Y: r.Bottom() + 4, W: r.W - 32, H: 16}, supportAlign, clip)
 	}
 }
 
@@ -1925,14 +1976,22 @@ func (l *List) paintSearchBar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	// A leading body replaces the search glyph; the text still starts at the
 	// same 52dp so the query does not jump when the slot appears.
 	if sb, _ := c.Node().(*tree.SearchBar); sb == nil || sb.LeadingNode == nil {
-		l.iconIn("search", 24, hint, r.X+28, r.Y+r.H/2, clip)
+		cx := r.X + 28
+		if l.RTL {
+			cx = r.Right() - 28
+		}
+		l.iconIn("search", 24, hint, cx, r.Y+r.H/2, clip)
 	}
 	start := r.X + 52
+	align := AlignStart
+	if l.RTL {
+		align = AlignEnd
+	}
 	style := l.style("bodyLarge")
 	// Same caret-follow scroll as a text field, so a long query does not run
-	// under the trailing icon.
+	// under the trailing icon. A right-aligned query needs none of it.
 	c.TextScroll = 0
-	if c.Focused {
+	if c.Focused && !l.RTL {
 		c.TextScroll = textShift(fieldCaretX(l, c, style), r.W-104)
 	}
 	shift := c.TextScroll
@@ -1949,6 +2008,13 @@ func (l *List) paintSearchBar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			s := c.Text.Get()
 			x0 := start + textWidth(l, s[:a], style)
 			x1 := start + textWidth(l, s[:b], style)
+			if l.RTL {
+				x0 = start + fieldValueCaret(l, c, style, r.W-104, a)
+				x1 = start + fieldValueCaret(l, c, style, r.W-104, b)
+				if x0 > x1 {
+					x0, x1 = x1, x0
+				}
+			}
 			l.Ops = append(l.Ops, Op{
 				Kind: Fill, Shape: RoundedRect,
 				Rect:   [4]float32{float32(x0), float32(line.Y), float32(x1 - x0), 20},
@@ -1966,10 +2032,10 @@ func (l *List) paintSearchBar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			text = c.Label.Get()
 		}
 		l.textIn(text, style, hint,
-			tree.Rect{X: start, Y: r.Y, W: r.W - 104 + shift, H: r.H}, AlignStart, textClip)
+			tree.Rect{X: start, Y: r.Y, W: r.W - 104 + shift, H: r.H}, align, textClip)
 	} else {
 		l.textIn(text, style, fg,
-			tree.Rect{X: start, Y: r.Y, W: r.W - 104 + shift, H: r.H}, AlignStart, textClip)
+			tree.Rect{X: start, Y: r.Y, W: r.W - 104 + shift, H: r.H}, align, textClip)
 	}
 	if c.Preedit != "" && c.Focused {
 		value := c.Text.Get()
@@ -1981,6 +2047,9 @@ func (l *List) paintSearchBar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	// caret uses the full line height.
 	if c.Focused && c.CaretBlink {
 		x := start + fieldCaretX(l, c, style)
+		if l.RTL {
+			x = start + fieldValueCaret(l, c, style, r.W-104, c.Caret)
+		}
 		l.Ops = append(l.Ops, Op{
 			Kind: Fill, Shape: RoundedRect,
 			Rect:  [4]float32{float32(x), float32(line.Y), 2, 20},
@@ -1988,7 +2057,11 @@ func (l *List) paintSearchBar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		})
 	}
 	if c.Trailing.Get() != "" {
-		l.trailingIconIn(c.Trailing.Get(), 24, hint, r.Right()-28, r.Y+r.H/2, clip)
+		cx := r.Right() - 28
+		if l.RTL {
+			cx = r.X + 28
+		}
+		l.trailingIconIn(c.Trailing.Get(), 24, hint, cx, r.Y+r.H/2, clip)
 	}
 }
 

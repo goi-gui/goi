@@ -476,6 +476,15 @@ func (e *Engine) textFieldSlots(b *tree.NodeBase, kids []*tree.NodeBase, w, h, i
 		n.Base().SetBounds(tree.Rect{X: x, Y: insetT + (h-size)/2, W: 40, H: size})
 		e.children(n.Base(), 40, size)
 	}
+	if e.rtl {
+		if tf.Icon.Get() == "" {
+			place(tf.LeadingNode, w-48)
+		}
+		if tf.Trailing.Get() == "" {
+			place(tf.TrailingNode, 8)
+		}
+		return
+	}
 	if tf.Icon.Get() == "" {
 		place(tf.LeadingNode, 8)
 	}
@@ -507,6 +516,13 @@ func (e *Engine) searchBarSlots(b *tree.NodeBase, kids []*tree.NodeBase, w, h, i
 		}
 		n.Base().SetBounds(tree.Rect{X: x, Y: insetT + (h-size)/2, W: 40, H: size})
 		e.children(n.Base(), 40, size)
+	}
+	if e.rtl {
+		place(sb.LeadingNode, w-48)
+		if sb.Trailing.Get() == "" {
+			place(sb.TrailingNode, 8)
+		}
+		return
 	}
 	place(sb.LeadingNode, 8)
 	if sb.Trailing.Get() == "" {
