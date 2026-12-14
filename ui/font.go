@@ -305,3 +305,49 @@ func (a *App) textLibrary() *text.Library {
 	}
 	return lib
 }
+
+// registerFontsOn writes the app's registered families into lib, and installs
+// the system-family fallback. A window does this at creation; a screenshot's
+// temporary renderer does the same so its text matches the window. report may
+// be nil for fonts that are best-effort.
+func (a *App) registerFontsOn(lib *text.Library, report func(error)) {
+	if lib == nil {
+		return
+	}
+	reportErr := func(err error) {
+		if report != nil {
+			report(err)
+		}
+	}
+	for name, data := range a.fonts {
+		if err := lib.RegisterFamily(name, data); err != nil {
+			reportErr(err)
+		}
+	}
+	for name, faces := range a.fontFaces {
+		for _, face := range faces {
+			if err := lib.RegisterFamilyFaceAt(name, face.weight, face.italic, face.data, face.index); err != nil && !face.system {
+				reportErr(err)
+			}
+		}
+	}
+	for name, variables := range a.fontVariables {
+		loaded := false
+		for _, variable := range variables {
+			if err := lib.RegisterVariableFamilyAt(name, variable.data, variable.index, variable.axes); err != nil {
+				if !variable.system {
+					reportErr(err)
+				}
+				continue
+			}
+			loaded = true
+		}
+		if !loaded {
+			delete(a.fontVariables, name)
+		}
+	}
+	// A family a Go setter names after the window is up is not in the design,
+	// so the library asks for it when the face is first needed. The design's
+	// own families were resolved before the window was created.
+	lib.SetFamilyResolver(a.resolveSystemFamily)
+}

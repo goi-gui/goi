@@ -1374,10 +1374,7 @@ func (g *GPU) Render(list *paint.List, width, height int) error {
 	}
 
 	if g.surface == nil {
-		if len(panels) > 0 || wipe != nil {
-			return fmt.Errorf("render: headless screenshots do not support backdrop blur or wipe")
-		}
-		return g.renderHeadless(list, width, height)
+		return g.renderHeadless(list, width, height, panels, blit, wipe)
 	}
 	if len(panels) > 0 {
 		return g.renderBackdrop(list, width, height, panels, blit, wipe)

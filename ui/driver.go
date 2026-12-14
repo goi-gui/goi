@@ -135,41 +135,9 @@ func (a *App) initWindow(w *Window) error {
 	}
 	// Families the app loaded before this window existed.
 	if lib, ok := render.FontLibrary(gpu); ok {
-		for name, data := range a.fonts {
-			if err := lib.RegisterFamily(name, data); err != nil {
-				a.reportError(err)
-			}
-		}
-		for name, faces := range a.fontFaces {
-			for _, face := range faces {
-				if err := lib.RegisterFamilyFaceAt(name, face.weight, face.italic, face.data, face.index); err != nil && !face.system {
-					a.reportError(err)
-				}
-			}
-		}
-		for name, variables := range a.fontVariables {
-			loaded := false
-			for _, variable := range variables {
-				if err := lib.RegisterVariableFamilyAt(name, variable.data, variable.index, variable.axes); err != nil {
-					if !variable.system {
-						a.reportError(err)
-					}
-					continue
-				}
-				loaded = true
-			}
-			if !loaded {
-				delete(a.fontVariables, name)
-			}
-		}
+		a.registerFontsOn(lib, a.reportError)
 	}
 	meas := textMeasurer{lib: gpu.Text()}
-	// A family a Go setter names after the window is up is not in the design,
-	// so the library asks for it when the face is first needed. The design's
-	// own families were resolved before the window was created.
-	if meas.lib != nil {
-		meas.lib.SetFamilyResolver(a.resolveSystemFamily)
-	}
 	d := &gpuDriver{
 		app:            a,
 		win:            pw,

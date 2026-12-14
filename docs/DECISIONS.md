@@ -4030,3 +4030,15 @@ second deadline covers an app that never draws.
   timeout/unavailable codes. Desktop/browser return ErrLocationUnsupported;
   permission is requested separately through ui.RequestPermission and must be
   declared in goi.yaml.
+
+- **Screenshots and PDF export render from the live tree with goi's GPU
+  pipelines.** Window.Screenshot builds a fresh paint.List (running layout first
+  when dirty) and renders it through a temporary headless GPU configured with
+  the app's registered fonts and system-family resolver, at the window's device
+  scale. HiDPI screenshots therefore match logical-to-device scaling. PDF is a
+  single-page image document: WritePDF compresses RGB rows with zlib, fits the
+  image into A4/custom points with margins and landscape support, embeds a
+  UTF-16BE title for non-ASCII, and SavePDF wraps Screenshot plus WritePDF;
+  text remains raster, not selectable, and no system print dialog is opened.
+  Headless rendering now uses the same offscreen backdrop/wipe passes as the
+  window and reads the finished target back, so blur and wipes are captured too.

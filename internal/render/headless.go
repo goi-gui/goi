@@ -18,6 +18,12 @@ import (
 // machine with a Vulkan/Metal/D3D12 software or hardware adapter it works the
 // same as the window renderer. Call Release when done.
 func NewHeadless() (*GPU, error) {
+	return NewHeadlessWith(nil)
+}
+
+// NewHeadlessWith is NewHeadless with a hook to configure the text library
+// before the first pipeline is built, such as registering an app's fonts.
+func NewHeadlessWith(setup func(*text.Library) error) (*GPU, error) {
 	inst, err := wgpu.CreateInstance(nil)
 	if err != nil {
 		return nil, fmt.Errorf("render: headless instance: %w", err)
@@ -44,6 +50,12 @@ func NewHeadless() (*GPU, error) {
 	g.queue = device.Queue()
 	g.format = gputypes.TextureFormatRGBA8Unorm
 	g.textLib = text.NewLibrary()
+	if setup != nil {
+		if err := setup(g.textLib); err != nil {
+			g.Release()
+			return nil, err
+		}
+	}
 	if err := g.initText(g.textLib); err != nil {
 		g.Release()
 		return nil, err
@@ -88,8 +100,10 @@ func (g *GPU) RenderOffscreen(list *paint.List, width, height int, scale float32
 }
 
 // renderHeadless draws the prepared instances into an offscreen texture, reads
-// the pixels back and stores the RGBA image for RenderOffscreen.
-func (g *GPU) renderHeadless(list *paint.List, width, height int) error {
+// the pixels back and stores the RGBA image for RenderOffscreen. A frame with
+// backdrop blur or a theme wipe uses the same offscreen passes as the window
+// and then reads the finished target back.
+func (g *GPU) renderHeadless(list *paint.List, width, height int, panels []backdropPanel, blit int, wipe *wipeRequest) error {
 	tex, err := g.device.CreateTexture(&wgpu.TextureDescriptor{
 		Label:         "headless-target",
 		Size:          wgpu.Extent3D{Width: uint32(width), Height: uint32(height), DepthOrArrayLayers: 1},
@@ -108,6 +122,19 @@ func (g *GPU) renderHeadless(list *paint.List, width, height int) error {
 		return err
 	}
 	defer view.Release()
+
+	if len(panels) > 0 {
+		if err := g.drawBackdrop(list, width, height, panels, blit, wipe, view); err != nil {
+			return err
+		}
+		return g.readHeadless(tex, width, height)
+	}
+	if wipe != nil {
+		if err := g.drawWipe(list, width, height, wipe.at, view); err != nil {
+			return err
+		}
+		return g.readHeadless(tex, width, height)
+	}
 
 	enc, err := g.device.CreateCommandEncoder(nil)
 	if err != nil {
@@ -148,7 +175,11 @@ func (g *GPU) renderHeadless(list *paint.List, width, height int) error {
 	if _, err := g.queue.Submit(cmdBuf); err != nil {
 		return fmt.Errorf("render: headless submit: %w", err)
 	}
+	return g.readHeadless(tex, width, height)
+}
 
+// readHeadless copies the finished offscreen texture into an RGBA image.
+func (g *GPU) readHeadless(tex *wgpu.Texture, width, height int) error {
 	align := 256
 	bytesPerRow := ((width*4 + align - 1) / align) * align
 	size := uint64(bytesPerRow * height)

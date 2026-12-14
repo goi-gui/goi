@@ -229,10 +229,6 @@ func blurRounds(radius float32) int {
 }
 
 func (g *GPU) renderBackdrop(list *paint.List, width, height int, panels []backdropPanel, blit int, wipe *wipeRequest) error {
-	bd, err := g.ensureBackdrop(width, height)
-	if err != nil {
-		return err
-	}
 	tex, _, err := g.surface.GetCurrentTexture()
 	if err != nil {
 		return err
@@ -242,7 +238,22 @@ func (g *GPU) renderBackdrop(list *paint.List, width, height int, panels []backd
 		return err
 	}
 	defer view.Release()
+	if err := g.drawBackdrop(list, width, height, panels, blit, wipe, view); err != nil {
+		return err
+	}
+	if err := g.surface.Present(tex); err != nil {
+		return fmt.Errorf("present: %w", err)
+	}
+	return nil
+}
 
+// drawBackdrop renders the scene and all backdrop passes into view. The window
+// path passes the swapchain view; headless screenshots pass an offscreen target.
+func (g *GPU) drawBackdrop(list *paint.List, width, height int, panels []backdropPanel, blit int, wipe *wipeRequest, view *wgpu.TextureView) error {
+	bd, err := g.ensureBackdrop(width, height)
+	if err != nil {
+		return err
+	}
 	enc, err := g.device.CreateCommandEncoder(nil)
 	if err != nil {
 		return err
@@ -324,9 +335,6 @@ func (g *GPU) renderBackdrop(list *paint.List, width, height int, panels []backd
 	}
 	if _, err := g.queue.Submit(cmdBuf); err != nil {
 		return fmt.Errorf("submit: %w", err)
-	}
-	if err := g.surface.Present(tex); err != nil {
-		return fmt.Errorf("present: %w", err)
 	}
 	return nil
 }

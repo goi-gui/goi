@@ -49,10 +49,6 @@ func wipeInstances(r *wipeRequest, lw, lh float32) []gpuInstance {
 // scene is single-sample like a backdrop frame; the blur hides the difference,
 // and going through a texture is what lets the finished content melt.
 func (g *GPU) renderWipe(list *paint.List, width, height int, start int) error {
-	bd, err := g.ensureBackdrop(width, height)
-	if err != nil {
-		return err
-	}
 	tex, _, err := g.surface.GetCurrentTexture()
 	if err != nil {
 		return err
@@ -62,7 +58,22 @@ func (g *GPU) renderWipe(list *paint.List, width, height int, start int) error {
 		return err
 	}
 	defer view.Release()
+	if err := g.drawWipe(list, width, height, start, view); err != nil {
+		return err
+	}
+	if err := g.surface.Present(tex); err != nil {
+		return fmt.Errorf("present: %w", err)
+	}
+	return nil
+}
 
+// drawWipe renders the progressive blur into view, which is the swapchain on
+// screen or an offscreen target for a screenshot.
+func (g *GPU) drawWipe(list *paint.List, width, height int, start int, view *wgpu.TextureView) error {
+	bd, err := g.ensureBackdrop(width, height)
+	if err != nil {
+		return err
+	}
 	enc, err := g.device.CreateCommandEncoder(nil)
 	if err != nil {
 		return err
@@ -108,9 +119,6 @@ func (g *GPU) renderWipe(list *paint.List, width, height int, start int) error {
 	}
 	if _, err := g.queue.Submit(cmdBuf); err != nil {
 		return fmt.Errorf("submit: %w", err)
-	}
-	if err := g.surface.Present(tex); err != nil {
-		return fmt.Errorf("present: %w", err)
 	}
 	return nil
 }
