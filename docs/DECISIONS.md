@@ -3816,3 +3816,12 @@ second deadline covers an app that never draws.
   process staying alive. IDs are timestamp-derived so a restarted process is
   unlikely to replace an old alarm. Notification permission requests hold both
   immediate notes and pending schedules until answered.
+- **Window geometry persistence is opt-in and lives in the UI layer.**
+  `App.RememberWindowState(name)` before `LoadWindow` loads a small JSON file
+  from the user config directory, applies a display-fitted normal rect before
+  window setup, and restores maximized unless the design wrote that property.
+  The platform window tracks the last normal (not maximized/minimized/fullscreen)
+  geometry from move/resize/restore events so closing a maximized window keeps
+  sane bounds; `gpuDriver.close` saves it before destroying the window. Wayland
+  ignores positions and browser/Android builds are no-ops; corrupt files are
+  ignored rather than blocking startup.

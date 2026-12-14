@@ -70,6 +70,11 @@ type App struct {
 	mermaidTheme   string
 	// showFPS is the debug overlay switch; off unless the app asks for it.
 	showFPS bool
+	// windowStateName is the key RememberWindowState chose; empty disables
+	// persistence. restoreWindowState is the file loaded by LoadWindow for the
+	// driver to apply before the first frame.
+	windowStateName    string
+	restoreWindowState *savedWindowState
 	// imageBudget is how many decoded image bytes the cache may hold, 0 for
 	// the default.
 	imageBudget int
@@ -307,6 +312,15 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 	if v, ok := tr.Root.PropValue("height"); ok {
 		if f, ok := v.(float64); ok && f > 0 {
 			w.height = int(f)
+		}
+	}
+	a.restoreWindowState = nil
+	if a.windowStateName != "" {
+		if st, ok := loadSavedWindowState(a.windowStateName); ok {
+			if st.W > 0 && st.H > 0 {
+				w.width, w.height = st.W, st.H
+			}
+			a.restoreWindowState = &st
 		}
 	}
 	a.stopSetups()

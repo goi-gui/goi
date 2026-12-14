@@ -112,6 +112,12 @@ type Mods struct {
 	Shift, Ctrl, Alt, Super bool
 }
 
+// ScreenRect is a display's usable desktop rectangle in screen coordinates,
+// used to keep a remembered window position on a connected screen.
+type ScreenRect struct {
+	X, Y, W, H int
+}
+
 // HitTest is what the pointer over a window position means: a normal client
 // area, a title-bar drag, or one of the edges that resizes the window.
 //

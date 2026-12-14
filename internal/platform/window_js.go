@@ -906,3 +906,13 @@ func SetClipboard(s string) {
 		c.Call("writeText", s)
 	}
 }
+
+// Geometry has no separate desktop window geometry in a browser; the viewport
+// is the window.
+func (p *Window) Geometry() (x, y, w, h int, maximized bool) { return 0, 0, 0, 0, false }
+
+// RestoreGeometry is a no-op in a browser.
+func (p *Window) RestoreGeometry(x, y, w, h int) {}
+
+// DisplayAreas returns no desktop display rectangles in a browser.
+func DisplayAreas() []ScreenRect { return nil }

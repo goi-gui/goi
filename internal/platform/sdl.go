@@ -184,6 +184,9 @@ func translateSDLEvent(e *sdl.Event) (rawEvent, bool) {
 	case sdl.EVENT_WINDOW_PIXEL_SIZE_CHANGED:
 		w := e.WindowEvent()
 		return rawEvent{kind: evResize, width: int(w.Data1), height: int(w.Data2)}, true
+	case sdl.EVENT_WINDOW_MOVED, sdl.EVENT_WINDOW_RESIZED,
+		sdl.EVENT_WINDOW_MAXIMIZED, sdl.EVENT_WINDOW_RESTORED, sdl.EVENT_WINDOW_MINIMIZED:
+		return rawEvent{kind: evGeometry}, true
 	case sdl.EVENT_WINDOW_EXPOSED:
 		return rawEvent{kind: evExpose}, true
 	case sdl.EVENT_WINDOW_FOCUS_GAINED:
@@ -357,6 +360,54 @@ func sdlSetResizable(p unsafe.Pointer, on bool) { _ = (*sdl.Window)(p).SetResiza
 
 func sdlSetWindowSize(p unsafe.Pointer, w, h int) {
 	_ = (*sdl.Window)(p).SetSize(int32(w), int32(h))
+}
+
+func sdlSetWindowPosition(p unsafe.Pointer, x, y int) {
+	_ = (*sdl.Window)(p).SetPosition(int32(x), int32(y))
+}
+
+func sdlWindowPosition(p unsafe.Pointer) (x, y int, ok bool) {
+	px, py, err := (*sdl.Window)(p).Position()
+	if err != nil {
+		return 0, 0, false
+	}
+	return int(px), int(py), true
+}
+
+func sdlWindowSizeLogical(p unsafe.Pointer) (w, h int, ok bool) {
+	sw, sh, err := (*sdl.Window)(p).Size()
+	if err != nil || sw <= 0 || sh <= 0 {
+		return 0, 0, false
+	}
+	return int(sw), int(sh), true
+}
+
+// sdlDisplayAreas returns each display's usable desktop rectangle, primary
+// first, so a restored window can be kept on a screen that still exists.
+func sdlDisplayAreas() []ScreenRect {
+	primary := sdl.GetPrimaryDisplay()
+	ids, _ := sdl.GetDisplays()
+	order := make([]sdl.DisplayID, 0, len(ids)+1)
+	if primary != 0 {
+		order = append(order, primary)
+	}
+	for _, id := range ids {
+		if id != primary {
+			order = append(order, id)
+		}
+	}
+	out := make([]ScreenRect, 0, len(order))
+	for _, id := range order {
+		r, err := id.UsableBounds()
+		if err != nil || r == nil {
+			r, err = id.Bounds()
+		}
+		if err != nil || r == nil || r.W <= 0 || r.H <= 0 {
+			continue
+		}
+		out = append(out, ScreenRect{X: int(r.X), Y: int(r.Y), W: int(r.W), H: int(r.H)})
+	}
+	return out
 }
 
 func sdlSetSizeLimits(p unsafe.Pointer, minW, minH, maxW, maxH int) {

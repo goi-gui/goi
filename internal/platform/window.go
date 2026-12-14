@@ -51,6 +51,12 @@ type Window struct {
 	// to disable just one of them.
 	minimizable bool
 	maximizable bool
+
+	// geom* remember the last normal (not maximized, minimized or fullscreen)
+	// position and client size, so saving while maximized keeps the bounds the
+	// window should return to.
+	geomX, geomY, geomW, geomH int
+	geomSet                    bool
 }
 
 // Ready tells the page the first frame is on screen. The desktop has no page,
@@ -137,8 +143,71 @@ func New(title string, width, height int, decorated bool) (*Window, error) {
 	p.PollEvents()
 	// Adopt the real pixel size, so the first expose does not look like a resize.
 	p.resizeToFramebuffer()
+	p.captureNormalGeometry()
 	return p, nil
 }
+
+// captureNormalGeometry records the current position and logical size while the
+// window is in its normal state. Compositor-driven move/resize events and the
+// initial show call it; a maximized or fullscreen window keeps the previous
+// normal bounds so closing it restores the right size next time.
+func (p *Window) captureNormalGeometry() {
+	if p == nil || p.win == nil || p.Fullscreen() || p.Maximized() || p.Minimized() {
+		return
+	}
+	w, h, wok := sdlWindowSizeLogical(p.win)
+	if !wok {
+		return
+	}
+	x, y, xok := sdlWindowPosition(p.win)
+	if !xok {
+		if p.geomSet {
+			x, y = p.geomX, p.geomY
+		} else {
+			x, y = 0, 0
+		}
+	}
+	p.geomX, p.geomY, p.geomW, p.geomH = x, y, w, h
+	p.geomSet = true
+}
+
+// Geometry returns the normal position and logical size to remember, plus
+// whether the window is currently maximized. A fullscreen window reports its
+// last normal bounds and not the fullscreen size.
+func (p *Window) Geometry() (x, y, w, h int, maximized bool) {
+	if p == nil || p.win == nil {
+		return 0, 0, 0, 0, false
+	}
+	p.captureNormalGeometry()
+	maximized = p.Maximized()
+	if p.geomSet {
+		return p.geomX, p.geomY, p.geomW, p.geomH, maximized
+	}
+	lw, lh := p.LogicalSize()
+	return 0, 0, int(math.Round(lw)), int(math.Round(lh)), maximized
+}
+
+// RestoreGeometry puts the window at a remembered normal position and size,
+// keeping those bounds as its normal geometry. A compositor may ignore the
+// position request (Wayland has no global window positions); the size and
+// maximized state still restore.
+func (p *Window) RestoreGeometry(x, y, w, h int) {
+	if p == nil || p.win == nil {
+		return
+	}
+	if w > 0 && h > 0 {
+		p.geomX, p.geomY, p.geomW, p.geomH = x, y, w, h
+		p.geomSet = true
+		if lw, lh := p.LogicalSize(); int(math.Round(lw)) != w || int(math.Round(lh)) != h {
+			sdlSetWindowSize(p.win, w, h)
+		}
+	}
+	sdlSetWindowPosition(p.win, x, y)
+}
+
+// DisplayAreas returns the usable desktop rectangles of connected displays,
+// primary first.
+func DisplayAreas() []ScreenRect { return sdlDisplayAreas() }
 
 var (
 	initOnce sync.Once
@@ -242,6 +311,8 @@ func (p *Window) dispatch(ev rawEvent) {
 		}
 	case evResize:
 		p.applyClientSize(ev.width, ev.height)
+	case evGeometry:
+		p.captureNormalGeometry()
 	case evTheme:
 		if p.input != nil {
 			p.input.ThemeChanged()

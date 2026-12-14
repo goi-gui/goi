@@ -74,6 +74,15 @@ func (a *App) initWindow(w *Window) error {
 	if err := platform.StartVideo(); err != nil {
 		return fmt.Errorf("ui: start video: %w", err)
 	}
+	restore := a.restoreWindowState
+	a.restoreWindowState = nil
+	if restore != nil {
+		fitted := fitWindowState(*restore, platformScreenRects(platform.DisplayAreas()))
+		restore = &fitted
+		if fitted.W > 0 && fitted.H > 0 {
+			w.width, w.height = fitted.W, fitted.H
+		}
+	}
 	// A custom title bar means the platform draws no decorations of its own.
 	pw, err := platform.New(w.title, w.width, w.height, w.tree.Root.TitleBar.Get() != "custom")
 	if err != nil {
@@ -90,6 +99,15 @@ func (a *App) initWindow(w *Window) error {
 		pw, err = platform.New(w.title, w.width, w.height, w.tree.Root.TitleBar.Get() != "custom")
 		if err != nil {
 			return fmt.Errorf("ui: create window: %w", err)
+		}
+	}
+	if restore != nil {
+		pw.RestoreGeometry(restore.X, restore.Y, restore.W, restore.H)
+		if restore.W > 0 && restore.H > 0 {
+			w.width, w.height = restore.W, restore.H
+		}
+		if restore.Maximized && !w.tree.Root.Maximized.Written() {
+			w.tree.Root.Maximized.Set(true)
 		}
 	}
 	display, handle, kind, err := pw.SurfaceHandles()
@@ -297,6 +315,16 @@ func (d *gpuDriver) close() {
 		d.gpu = nil
 	}
 	if d.win != nil {
+		if d.app != nil && d.app.windowStateName != "" {
+			x, y, w, h, max := d.win.Geometry()
+			if w > 0 && h > 0 {
+				if err := saveSavedWindowState(d.app.windowStateName, savedWindowState{
+					X: x, Y: y, W: w, H: h, Maximized: max,
+				}); err != nil {
+					d.app.reportError(fmt.Errorf("ui: save window state: %w", err))
+				}
+			}
+		}
 		d.win.Destroy()
 		d.win = nil
 	}

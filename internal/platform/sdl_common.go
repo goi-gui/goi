@@ -8,6 +8,7 @@ const (
 	evQuit
 	evClose
 	evResize
+	evGeometry
 	evExpose
 	evFocusIn
 	evFocusOut
