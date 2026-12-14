@@ -807,6 +807,7 @@ func newNode(name string) Node {
 		return &Window{
 			NodeBase:        b(),
 			Title:           newProp(nil, "title", DirtyPaint, ""),
+			Direction:       newProp(nil, "direction", DirtyLayout, "ltr"),
 			Theme:           newProp(nil, "theme", DirtyPaint, "light"),
 			ThemeTransition: newProp(nil, "themeTransition", DirtyPaint, ThemeTransition{}),
 			TitleBar:        newProp(nil, "titleBar", DirtyPaint, "system"),

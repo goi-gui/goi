@@ -3557,3 +3557,14 @@ icon on the theme colour, and removes it when the library deletes a marker file
 in the app's own directory; `ui.FrameCount` is what the library waits on, so the
 splash goes away on the first presented frame and not a frame sooner. A ten
 second deadline covers an app that never draws.
+- **RTL is a window direction, staged from the flow outwards.** `Window.direction:
+  rtl` mirrors horizontal flow (`Row`, toolbars, menu bar titles, tabs, the
+  navigation bars), swaps a column's cross-axis start and end, puts the first
+  split-view pane on the right, and hangs menus, popovers and context menus from
+  the right edge. `Text` with no written align follows its own paragraph's base
+  direction; a written start/end follows the window, so one design works both
+  ways. Text fields, button and row internals, horizontal scrolling and tables
+  are not mirrored yet; mirroring inside a component means changing its painter
+  and every paint-derived hit box together, which is the next stage rather than
+  a switch. The split view carries the flag so paint, its panes and the divider
+  drag cannot disagree.

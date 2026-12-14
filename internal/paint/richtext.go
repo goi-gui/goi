@@ -56,6 +56,9 @@ func (l *List) paintRichText(r *tree.RichText, box tree.Rect, clip tree.Rect) {
 		color = l.Theme.Colors.OnSurface
 	}
 	align := alignOf(r.Align.Get())
+	if l.RTL {
+		align = swapAlign(align)
+	}
 	spans := r.Spans()
 	thickness := math.Max(1, math.Round(st.Size/14))
 

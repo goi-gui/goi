@@ -1839,6 +1839,17 @@ func (l *List) paintTextField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 }
 
+// swapAlign mirrors a logical start or end, and leaves a centred line alone.
+func swapAlign(a Align) Align {
+	switch a {
+	case AlignStart:
+		return AlignEnd
+	case AlignEnd:
+		return AlignStart
+	}
+	return a
+}
+
 func minInt(a, b int) int {
 	if a < b {
 		return a
@@ -2159,18 +2170,37 @@ func (l *List) paintMenuItem(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.fillRect(r, col.SurfaceContainerHighest, 0, 0, 0, clip)
 	}
 	l.stateLayer(c, r, 0, col.OnSurface, clip)
-	x := r.X + 12
+	lead, trail := 0.0, 0.0
 	if c.Icon.Get() != "" {
-		l.leadingIconIn(c.Icon.Get(), 24, col.OnSurfaceVariant, x+12, r.Y+r.H/2, clip)
-		x += 36
+		lead = 36
 	}
-	textW := r.Right() - x - 12
 	if c.Trailing.Get() != "" {
-		textW -= 36
-		l.trailingIconIn(c.Trailing.Get(), 24, col.OnSurfaceVariant, r.Right()-24, r.Y+r.H/2, clip)
+		trail = 36
+	}
+	textW := r.W - 24 - lead - trail
+	textX := r.X + 12 + lead
+	align := AlignStart
+	if l.RTL {
+		// The leading icon moves to the right, the trailing one to the left,
+		// and the label ends against the leading side.
+		textX = r.X + 12 + trail
+		align = AlignEnd
+		if c.Icon.Get() != "" {
+			l.leadingIconIn(c.Icon.Get(), 24, col.OnSurfaceVariant, r.Right()-24, r.Y+r.H/2, clip)
+		}
+		if c.Trailing.Get() != "" {
+			l.trailingIconIn(c.Trailing.Get(), 24, col.OnSurfaceVariant, r.X+24, r.Y+r.H/2, clip)
+		}
+	} else {
+		if c.Icon.Get() != "" {
+			l.leadingIconIn(c.Icon.Get(), 24, col.OnSurfaceVariant, r.X+24, r.Y+r.H/2, clip)
+		}
+		if c.Trailing.Get() != "" {
+			l.trailingIconIn(c.Trailing.Get(), 24, col.OnSurfaceVariant, r.Right()-24, r.Y+r.H/2, clip)
+		}
 	}
 	l.textIn(c.Label.Get(), l.style("labelLarge"), disabledAlpha(c, col.OnSurface),
-		tree.Rect{X: x, Y: r.Y, W: textW, H: r.H}, AlignStart, clip)
+		tree.Rect{X: textX, Y: r.Y, W: textW, H: r.H}, align, clip)
 }
 
 func (l *List) paintSnackbar(c *tree.Component, r tree.Rect, clip tree.Rect) {
@@ -3059,6 +3089,12 @@ func (l *List) paintText(t *tree.Text, r tree.Rect, clip tree.Rect) {
 	case "center":
 		align = AlignCenter
 	case "end":
+		align = AlignEnd
+	}
+	if l.RTL && align != AlignCenter {
+		align = swapAlign(align)
+	}
+	if !t.Align.Written() && text.BaseDirection(t.Text.Get()) {
 		align = AlignEnd
 	}
 	// Wrapped text is one op per line, laid out with the same greedy break the

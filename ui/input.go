@@ -730,7 +730,11 @@ func (i *interactor) MouseMove(x, y float64) {
 			i.splitDrag.SetRatio((y - r.Y - thick/2) / avail)
 		} else {
 			avail := maxf(r.W-thick, 0)
-			i.splitDrag.SetRatio((x - r.X - thick/2) / avail)
+			ratio := (x - r.X - thick/2) / avail
+			if i.splitDrag.RTL() {
+				ratio = 1 - ratio
+			}
+			i.splitDrag.SetRatio(ratio)
 		}
 		return
 	}

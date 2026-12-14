@@ -41,6 +41,10 @@ func splitBidi(s string) []bidiRun {
 	return runs
 }
 
+// BaseDirection reports whether a paragraph is predominantly right to left.
+// Layout and paint use it to put the line on its own starting edge.
+func BaseDirection(s string) bool { return baseDirection(s) }
+
 // baseDirection reports whether a line is predominantly right to left.
 func baseDirection(s string) bool {
 	var p bidi.Paragraph

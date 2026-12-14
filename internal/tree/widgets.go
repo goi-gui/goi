@@ -115,6 +115,10 @@ func commonProps(b *NodeBase, extra int) []NamedProp {
 type Window struct {
 	NodeBase
 	Title Prop[string]
+	// Direction is the layout direction of the window: "ltr" (default) or
+	// "rtl". A right-to-left window runs horizontal rows from the right and
+	// swaps the start and end of a column's cross axis.
+	Direction Prop[string]
 	// Theme names a scheme: "light", "dark" or one the app registered.
 	Theme Prop[string]
 	// ThemeTransition is how a new scheme arrives: crossfade or wipe for a
@@ -234,8 +238,9 @@ func (w *Window) PlatformState() (minimized, maximized, fullscreen, known bool) 
 
 func (w *Window) namedProps() []NamedProp {
 	return append(
-		commonProps(&w.NodeBase, 10),
+		commonProps(&w.NodeBase, 11),
 		StringProp(&w.NodeBase, "title", &w.Title),
+		EnumProp(&w.NodeBase, "direction", DirtyLayout, &w.Direction, WindowDirectionValues),
 		StringProp(&w.NodeBase, "theme", &w.Theme),
 		ThemeTransitionProp(&w.NodeBase, "themeTransition", DirtyPaint, &w.ThemeTransition),
 		EnumProp(&w.NodeBase, "titleBar", DirtyPaint, &w.TitleBar, TitleBarValues),
@@ -263,6 +268,9 @@ var AlignValues = []string{"start", "center", "end"}
 
 // AlignSelfValues are the overrides a child may make on its parent's cross axis.
 var AlignSelfValues = []string{"start", "center", "end", "stretch"}
+
+// WindowDirectionValues are the layout directions a window takes.
+var WindowDirectionValues = []string{"ltr", "rtl"}
 
 // TitleBarValues are the two window chrome modes.
 var TitleBarValues = []string{"system", "custom"}

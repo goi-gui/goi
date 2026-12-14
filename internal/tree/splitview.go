@@ -13,6 +13,8 @@ package tree
 //	}
 type SplitView struct {
 	Container
+	// rtl mirrors the panes: the first one sits on the right.
+	rtl bool
 	// Orientation is "horizontal" (the default) or "vertical".
 	Orientation Prop[string]
 	// Ratio is the start pane's share of the space, 0..1.
@@ -67,6 +69,12 @@ func (s *SplitView) SetRatio(v float64) {
 
 // Panes splits r into the start pane, the divider and the end pane. It is the
 // one geometry both paint and input use.
+// SetRTL records the window direction, so the first pane sits on the right.
+func (s *SplitView) SetRTL(rtl bool) { s.rtl = rtl }
+
+// RTL reports whether the split view lays its first pane on the right.
+func (s *SplitView) RTL() bool { return s.rtl }
+
 func (s *SplitView) Panes(r Rect) (start, divider, end Rect) {
 	vertical := s.Orientation.Get() == "vertical"
 	thick := s.DividerThickness()
@@ -88,6 +96,9 @@ func (s *SplitView) Panes(r Rect) (start, divider, end Rect) {
 	start = Rect{X: r.X, Y: r.Y, W: first, H: r.H}
 	divider = Rect{X: r.X + first, Y: r.Y, W: thick, H: r.H}
 	end = Rect{X: divider.Right(), Y: r.Y, W: maxf(avail-first, 0), H: r.H}
+	if s.rtl {
+		start, end = end, start
+	}
 	return
 }
 

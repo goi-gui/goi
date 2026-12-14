@@ -77,6 +77,9 @@ type Engine struct {
 	// a paragraph. A resize lays out every frame, and re-walking every word of
 	// every visible paragraph is otherwise the most expensive part of it.
 	wraps map[wrapKey]int
+	// rtl mirrors horizontal flow: rows run from the right and a column's
+	// cross-axis start is its right edge.
+	rtl bool
 }
 
 // wrapKey identifies a wrapped run: text, column, size and weight. The break
@@ -111,6 +114,7 @@ func New(m Measurer) *Engine {
 
 // Layout arranges root inside a client area of width w and height h.
 func (e *Engine) Layout(root *tree.Window, w, h float64) tree.Rect {
+	e.rtl = root.Direction.Get() == "rtl"
 	tr := root.Base().TreeRef()
 	// The keyboard takes the bottom of the client area without moving the
 	// window itself, so the design's own background still reaches the screen
@@ -811,6 +815,17 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 				sz = e.gridHeight(visibleChildren(k), inner, gridColumns(k), containerOf(k).Spacing.Get()) + insetH
 			}
 		}
+		if !horizontal && e.rtl {
+			// A column's cross axis is horizontal, so its start is the right
+			// edge. Main-axis placement needs no swap: the lead mirror is what
+			// puts "end" on the left.
+			switch a {
+			case "start":
+				a = "end"
+			case "end":
+				a = "start"
+			}
+		}
 		crossPos := 0.0
 		if horizontal {
 			crossPos = offsetY + crossAlign(a, availH, cs)
@@ -828,10 +843,17 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 		}
 		// Lay the content out in the full box, then expose only the share of
 		// it the space animation has opened. The paint pass clips the rest.
+		full := r
+		if e.rtl && horizontal {
+			r.X = offsetX + availW - (r.X - offsetX) - r.W
+		}
 		k.SetBounds(r)
 		e.children(k, r.W, r.H)
 		shown := sz * space
 		if horizontal {
+			if e.rtl {
+				r.X = offsetX + availW - (full.X - offsetX) - full.W + full.W - shown
+			}
 			r.W = shown
 			pos += me.Left + shown + me.Right + spacing*space + extra
 		} else {
@@ -937,6 +959,7 @@ func (e *Engine) splitChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h flo
 		W: maxf(w-pe.Left-pe.Right-be.Left-be.Right, 0),
 		H: maxf(h-pe.Top-pe.Bottom-be.Top-be.Bottom, 0),
 	}
+	sv.SetRTL(e.rtl)
 	start, _, end := sv.Panes(inner)
 	for i, k := range kids {
 		pane := start
@@ -1347,6 +1370,7 @@ func (e *Engine) equalRow(b *tree.NodeBase, kids []*tree.NodeBase, availW, avail
 		return
 	}
 	w := availW / n
+	start := offsetX
 	for _, k := range kids {
 		k.ResolveSize(availW, availH)
 		if v := k.Width(); v >= 0 {
@@ -1356,7 +1380,11 @@ func (e *Engine) equalRow(b *tree.NodeBase, kids []*tree.NodeBase, availW, avail
 		if v := k.Height(); v >= 0 {
 			h = v
 		}
-		k.SetBounds(tree.Rect{X: offsetX, Y: offsetY, W: w, H: h})
+		x := offsetX
+		if e.rtl {
+			x = start + availW - (x - start) - w
+		}
+		k.SetBounds(tree.Rect{X: x, Y: offsetY, W: w, H: h})
 		e.children(k, w, h)
 		offsetX += w
 	}
@@ -1370,6 +1398,14 @@ func (e *Engine) stackChildren(b *tree.NodeBase, w, h, insetL, insetT, insetR, i
 	cross, main := "start", "start"
 	if c, ok := containerKind(b); ok {
 		cross, main = c.CrossAlign.Get(), c.MainAlign.Get()
+	}
+	if e.rtl {
+		switch cross {
+		case "start":
+			cross = "end"
+		case "end":
+			cross = "start"
+		}
 	}
 	for _, k := range b.Kids() {
 		if !k.TakesSpace() {
@@ -2134,6 +2170,14 @@ func (e *Engine) popoverChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, 
 	case "end":
 		x = area.X + area.W - pw
 	}
+	if e.rtl {
+		switch p.Align.Get() {
+		case "start":
+			x = area.X + area.W - pw
+		case "end":
+			x = area.X
+		}
+	}
 	y := area.Y + area.H + tree.PopoverGap
 	panel.SetBounds(tree.Rect{X: x, Y: y, W: pw, H: ph})
 	e.children(panel, pw, ph)
@@ -2161,7 +2205,11 @@ func (e *Engine) menuButtonChildren(b *tree.NodeBase, mb *tree.MenuButton, w, h 
 	if v := panel.Height(); v >= 0 {
 		ph = v
 	}
-	panel.SetBounds(tree.Rect{X: 0, Y: b.Bounds().H + tree.MenuGap, W: pw, H: ph})
+	x := 0.0
+	if e.rtl {
+		x = b.Bounds().W - pw
+	}
+	panel.SetBounds(tree.Rect{X: x, Y: b.Bounds().H + tree.MenuGap, W: pw, H: ph})
 	e.children(panel, pw, ph)
 }
 
@@ -2229,6 +2277,9 @@ func (e *Engine) contextMenuChildren(b *tree.NodeBase, cm *tree.ContextMenu, kid
 		ph = v
 	}
 	ox, oy := cm.OpenPoint()
+	if e.rtl {
+		ox -= pw
+	}
 	panel.SetBounds(tree.Rect{X: ox, Y: oy, W: pw, H: ph})
 	e.children(panel, pw, ph)
 }

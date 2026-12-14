@@ -449,6 +449,7 @@ var elements = func() []Element {
 	out := []Element{
 		{Name: "Window", Children: true, Attrs: withCommon(
 			Prop{Name: "title", Type: TypeString, Dirty: DirtyNone, Default: ""},
+			Prop{Name: "direction", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"ltr", "rtl"}, Default: "ltr"},
 			// Any scheme the app defined with Window.DefineTheme; `light` and
 			// `dark` are always available.
 			Prop{Name: "theme", Type: TypeString, Dirty: DirtyPaint, Default: "light"},

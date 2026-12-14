@@ -206,6 +206,8 @@ type List struct {
 	// family is the font family of the node being painted, resolved with the
 	// same inheritance a design has. Every text op the node emits carries it.
 	family string
+	// RTL mirrors the logical start and end of text in a right-to-left window.
+	RTL bool
 	// filledIcons is the `filledIcon` of the component being painted, so its
 	// glyphs, including the ones it draws itself, come from the filled face.
 	filledIcons bool
@@ -276,6 +278,7 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 		tr.BeginPaint()
 	}
 	l.window = tree.Rect{W: w, H: h}
+	l.RTL = tr != nil && tr.Root != nil && tr.Root.Direction.Get() == "rtl"
 	l.scrollClip = clip
 	l.shadowClip = clip
 	l.drag = nil
