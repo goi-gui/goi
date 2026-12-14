@@ -138,6 +138,8 @@ func semanticRole(kind string, b *NodeBase) string {
 		return "textbox"
 	case "Select":
 		return "combobox"
+	case "DateRangePicker":
+		return "group"
 	case "Text":
 		switch r := b.Node().(*Text).Role.Get(); {
 		case r == "displayLarge", r == "displayMedium", r == "displaySmall",
@@ -201,6 +203,15 @@ func semanticValue(b *NodeBase) string {
 		return formatSemanticNumber(n.Value.Get())
 	case *Rating:
 		return strconv.Itoa(n.RatingValue()) + " of " + strconv.Itoa(n.StarCount())
+	case *DateRangePicker:
+		start, end := n.Start.Get(), n.End.Get()
+		if start == "" {
+			return ""
+		}
+		if end == "" {
+			return start
+		}
+		return start + " – " + end
 	case *LinearProgress:
 		return formatSemanticNumber(n.Value.Get())
 	case *CircularProgress:

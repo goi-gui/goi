@@ -215,6 +215,7 @@ type (
 	Icon             = tree.Icon
 	Skeleton         = tree.Skeleton
 	DatePicker       = tree.DatePicker
+	DateRangePicker  = tree.DateRangePicker
 	TimePicker       = tree.TimePicker
 	ColorPicker      = tree.ColorPicker
 	TextArea         = tree.TextArea

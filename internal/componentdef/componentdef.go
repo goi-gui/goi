@@ -90,6 +90,7 @@ var Kinds = []Kind{
 	{"Skeleton", false},
 	// Date and time.
 	{"DatePicker", true},
+	{"DateRangePicker", true},
 	{"TimePicker", true},
 	{"ColorPicker", false},
 	// Diagrams.
@@ -174,6 +175,7 @@ var props = map[string][]string{
 	"LoadingIndicator": {"color"},
 	"Skeleton":         {"variant", "color", "highlight", "animated"},
 	"DatePicker":       {"label", "text", "readOnly"},
+	"DateRangePicker":  {"label", "start", "end", "readOnly"},
 	"TimePicker":       {"label", "text", "readOnly", "variant", "hourFormat"},
 	"ColorPicker":      {"label", "text", "readOnly"},
 	"Carousel":         {"shrink"},
@@ -376,6 +378,10 @@ func TypeOfFor(kind, name string) PropType {
 	}
 	// A select or slider value is a number; an OTP field's is the code string.
 	if kind == "OTPField" && name == "value" {
+		return String
+	}
+	// The two ends of a date range are ISO dates, not the slider's end number.
+	if kind == "DateRangePicker" && (name == "start" || name == "end") {
 		return String
 	}
 	// A Mermaid chart's `data` is source text; a Geom's is coordinate pairs.

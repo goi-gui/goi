@@ -523,6 +523,8 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.paintSkeleton(c, r, clip)
 	case "DatePicker":
 		l.paintDatePicker(c, r, clip)
+	case "DateRangePicker":
+		l.paintDateRangePicker(c, r, clip)
 	case "TimePicker":
 		l.paintTimePicker(c, r, clip)
 	case "ColorPicker":

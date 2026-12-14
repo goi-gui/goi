@@ -383,6 +383,80 @@ func (l *List) paintDatePicker(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 }
 
+// paintDateRangePicker draws one month of a start/end range. The header names
+// the two dates instead of one, and every day between them takes the container
+// colour while the endpoints take the primary fill.
+func (l *List) paintDateRangePicker(c *tree.Component, r tree.Rect, clip tree.Rect) {
+	col := l.Theme.Colors
+	l.shadow(r, m3.ShapeExtraLarge, m3.Elevation3)
+	l.fillRect(r, col.SurfaceContainerHigh, m3.ShapeExtraLarge, 0, 0, clip)
+
+	dr, ok := c.Node().(*tree.DateRangePicker)
+	if !ok {
+		return
+	}
+	start, end := dr.Start.Get(), dr.End.Get()
+	if start != "" && end != "" && end < start {
+		start, end = end, start
+	}
+	d := DateLayoutOf(r, start, c.PickerMonth)
+	inner := tree.Rect{X: r.X + pickerPad, W: r.W - 2*pickerPad}
+	l.textIn(c.Label.Get(), l.style("labelMedium"), col.OnSurfaceVariant,
+		tree.Rect{X: inner.X, Y: r.Y + 16, W: inner.W, H: 16}, AlignStart, clip)
+	l.textIn(rangeSummary(start, end), l.style("titleMedium"), col.OnSurface,
+		tree.Rect{X: inner.X, Y: r.Y + 36, W: inner.W, H: 28}, AlignStart, clip)
+	l.textIn(d.Title(), l.style("labelLarge"), col.OnSurface,
+		tree.Rect{X: inner.X, Y: r.Y + 72, W: inner.W - 96, H: 24}, AlignStart, clip)
+	l.iconIn("chevron_left", 20, col.OnSurfaceVariant, d.Prev.X+16, d.Prev.Y+16, clip)
+	l.iconIn("chevron_right", 20, col.OnSurfaceVariant, d.Next.X+16, d.Next.Y+16, clip)
+
+	for i, wd := range [7]string{"M", "T", "W", "T", "F", "S", "S"} {
+		l.textIn(wd, l.style("labelSmall"), col.OnSurfaceVariant,
+			tree.Rect{X: d.Grid.X + float64(i)*d.Cell, Y: r.Y + 102, W: d.Cell, H: 16},
+			AlignCenter, clip)
+	}
+	day := l.style("bodyMedium")
+	for n := 1; n <= d.Days; n++ {
+		col0 := (n - 1 + d.First) % 7
+		row := (n - 1 + d.First) / 7
+		cx := d.Grid.X + float64(col0)*d.Cell + d.Cell/2
+		cy := d.Grid.Y + float64(row)*d.CellH + d.CellH/2
+		box := tree.Rect{X: cx - 16, Y: cy - 16, W: 32, H: 32}
+		iso := dateISO(d.Month, n)
+		isStart, isEnd := iso == start && start != "", iso == end && end != ""
+		inRange := start != "" && end != "" && iso >= start && iso <= end
+		fg := col.OnSurface
+		switch {
+		case isStart || isEnd:
+			l.fillRect(box, col.Primary, 16, 0, 0, clip)
+			fg = col.OnPrimary
+		case inRange:
+			l.fillRect(box, col.PrimaryContainer, 16, 0, 0, clip)
+			fg = col.OnPrimaryContainer
+		case n == d.Today:
+			l.fillRect(box, 0, 16, col.Primary, 1, clip)
+		}
+		l.textIn(itoa(n), day, fg, tree.Rect{X: cx - 16, Y: cy - 10, W: 32, H: 20}, AlignCenter, clip)
+	}
+}
+
+// rangeSummary is the header line under a range picker's label.
+func rangeSummary(start, end string) string {
+	switch {
+	case start == "":
+		return "Select a range"
+	case end == "":
+		return start + " – …"
+	}
+	return start + " – " + end
+}
+
+// dateISO is the ISO date of a day in a month index (year*12 + month-1).
+func dateISO(month, day int) string {
+	y, m := month/12, time.Month(month%12+1)
+	return time.Date(y, m, day, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+}
+
 func (l *List) paintTimePicker(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	col := l.Theme.Colors
 	l.shadow(r, m3.ShapeExtraLarge, m3.Elevation3)

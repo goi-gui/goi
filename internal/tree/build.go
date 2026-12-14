@@ -1241,6 +1241,12 @@ func newM3Component(name string) Node {
 		}
 	case "DatePicker":
 		return &DatePicker{Component: newComponent()}
+	case "DateRangePicker":
+		return &DateRangePicker{
+			Component: newComponent(),
+			Start:     newProp(nil, "start", DirtyPaint, ""),
+			End:       newProp(nil, "end", DirtyPaint, ""),
+		}
 	case "ColorPicker":
 		return &ColorPicker{Component: newComponent(), Alpha: 1}
 	case "TimePicker":

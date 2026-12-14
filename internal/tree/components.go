@@ -1509,6 +1509,52 @@ type DatePicker struct{ Component }
 func (*DatePicker) Kind() string              { return "DatePicker" }
 func (c *DatePicker) namedProps() []NamedProp { return c.props("DatePicker") }
 
+// DateRangePicker picks a start and an end date on a calendar surface. A
+// click starts a new range when the old one is complete; a second click closes
+// it, swapping the two when it lands before the start.
+type DateRangePicker struct {
+	Component
+	Start Prop[string]
+	End   Prop[string]
+	// Range fires after every pick with the two ISO dates; one may be empty
+	// while the range is open.
+	Range Event[[2]string]
+}
+
+// Kind implements Node.
+func (*DateRangePicker) Kind() string { return "DateRangePicker" }
+
+func (c *DateRangePicker) namedProps() []NamedProp {
+	return append(c.propsExcept("DateRangePicker", "start", "end"),
+		StringProp(&c.NodeBase, "start", &c.Start),
+		StringProp(&c.NodeBase, "end", &c.End),
+	)
+}
+
+// Pick applies one clicked ISO date and emits the range.
+func (c *DateRangePicker) Pick(iso string) {
+	if c == nil || iso == "" {
+		return
+	}
+	start, end := c.Start.Get(), c.End.Get()
+	switch {
+	case start == "" || end != "":
+		start, end = iso, ""
+	case iso < start:
+		start, end = iso, start
+	default:
+		end = iso
+	}
+	c.Start.Set(start)
+	c.End.Set(end)
+	c.Range.Emit([2]string{start, end})
+}
+
+// OnRange subscribes to a date range pick with its two ISO dates.
+func (c *DateRangePicker) OnRange(fn func(start, end string)) (off func()) {
+	return c.Range.On(func(v [2]string) { fn(v[0], v[1]) })
+}
+
 // ColorPicker picks a colour from a saturation/value square, a hue bar and an
 // alpha bar. The value is `#rrggbb`, or `#rrggbbaa` when translucent, in Text;
 // the hex field edits it.

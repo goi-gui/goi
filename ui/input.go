@@ -424,7 +424,7 @@ func interactive(n tree.Node) bool {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField", "NumberField", "OTPField",
 		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "MenuButton", "Accordion", "Tab", "Card", "NavigationItem",
-		"DatePicker", "TimePicker", "ColorPicker", "Terminal",
+		"DatePicker", "DateRangePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
 		return true
@@ -1685,6 +1685,10 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		if !readOnly(c) {
 			i.pickDate(n, c, x, y)
 		}
+	case "DateRangePicker":
+		if !readOnly(c) {
+			i.pickDateRange(n, c, x, y)
+		}
 	case "TimePicker":
 		if !readOnly(c) {
 			i.pickTime(n, c, x, y)
@@ -2045,6 +2049,26 @@ func (i *interactor) pickDate(n tree.Node, c *tree.Component, x, y float64) {
 		}
 		c.Text.Set(iso)
 		c.Submit.Emit(iso)
+	}
+	n.Base().MarkDirty(tree.DirtyPaint)
+}
+
+// pickDateRange moves the month or picks one endpoint of a date range.
+func (i *interactor) pickDateRange(n tree.Node, c *tree.Component, x, y float64) {
+	dr, ok := n.(*tree.DateRangePicker)
+	if !ok || readOnly(c) {
+		return
+	}
+	d := paint.DateLayoutOf(absoluteRect(n), dr.Start.Get(), c.PickerMonth)
+	switch {
+	case hitRect(d.Prev, x, y):
+		c.PickerMonth = d.Month - 1
+	case hitRect(d.Next, x, y):
+		c.PickerMonth = d.Month + 1
+	default:
+		if iso, ok := d.DateAt(x, y); ok {
+			dr.Pick(iso)
+		}
 	}
 	n.Base().MarkDirty(tree.DirtyPaint)
 }
