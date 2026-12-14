@@ -56,6 +56,15 @@ type ChartLayout struct {
 	Spokes         []chartPoint
 	// Gauge is the arc of a gauge: its box, sweep and the value it shows.
 	Gauge GaugeGeometry
+
+	// Cells holds one heatmap cell per [row/series][column/category].
+	Cells [][]tree.Rect
+	// Funnel holds one bounding rect per stage, with the top and bottom widths
+	// of its trapezoid.
+	Funnel                  []tree.Rect
+	FunnelTop, FunnelBottom []float64
+	// Tiles holds one treemap tile per category; empty for zero values.
+	Tiles []tree.Rect
 }
 
 // GaugeGeometry is where a GaugeChart draws: a ring arc around a centre, with
@@ -109,6 +118,15 @@ func ChartLayoutOf(c *tree.Chart, r tree.Rect) ChartLayout {
 		return l
 	case "RadarChart":
 		l.LayoutRadar(c, inner)
+		return l
+	case "HeatmapChart":
+		l.LayoutHeatmap(c, inner)
+		return l
+	case "FunnelChart":
+		l.LayoutFunnel(c, inner)
+		return l
+	case "TreemapChart":
+		l.LayoutTreemap(c, inner)
 		return l
 	}
 	l.Plot = tree.Rect{X: inner.X, Y: inner.Y, W: inner.W, H: inner.H}
@@ -237,6 +255,261 @@ func (l *ChartLayout) LayoutRadar(c *tree.Chart, inner tree.Rect) {
 		}
 		l.Points[s] = pts
 	}
+}
+
+// LayoutHeatmap lays the matrix cells across the plot, reserving a left gutter
+// for row labels and a bottom strip for column labels when axis is on.
+func (l *ChartLayout) LayoutHeatmap(c *tree.Chart, inner tree.Rect) {
+	l.Plot = inner
+	if c.Axis.Get() {
+		l.Plot.X += chartCatL
+		l.Plot.W = maxf(l.Plot.W-chartCatL, 0)
+		l.Plot.H = maxf(l.Plot.H-chartAxisB, 0)
+	}
+	rows := len(c.Data.Series)
+	cols := c.CategoryCount()
+	if rows == 0 || cols == 0 || l.Plot.W <= 0 || l.Plot.H <= 0 {
+		return
+	}
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for s := range c.Data.Series {
+		for i := 0; i < cols; i++ {
+			if v, ok := c.DataAt(s, i); ok {
+				lo, hi = math.Min(lo, v), math.Max(hi, v)
+			}
+		}
+	}
+	if math.IsInf(lo, 1) {
+		lo, hi = 0, 1
+	}
+	if v := c.Min.Get(); v != 0 {
+		lo = v
+	}
+	if v := c.Max.Get(); v != 0 {
+		hi = v
+	}
+	if hi <= lo {
+		hi = lo + 1
+	}
+	l.Min, l.Max = lo, hi
+	gap := 0.0
+	if c.Grid.Get() {
+		gap = 2
+	}
+	cellW := l.Plot.W / float64(cols)
+	cellH := l.Plot.H / float64(rows)
+	inset := gap / 2
+	l.Cells = make([][]tree.Rect, rows)
+	for s := 0; s < rows; s++ {
+		l.Cells[s] = make([]tree.Rect, cols)
+		for i := 0; i < cols; i++ {
+			l.Cells[s][i] = tree.Rect{
+				X: l.Plot.X + float64(i)*cellW + inset,
+				Y: l.Plot.Y + float64(s)*cellH + inset,
+				W: maxf(cellW-gap, 0),
+				H: maxf(cellH-gap, 0),
+			}
+		}
+	}
+}
+
+// LayoutFunnel stacks one centred trapezoid per category, wider for larger
+// values. The last stage tapers slightly so the funnel closes at the bottom.
+func (l *ChartLayout) LayoutFunnel(c *tree.Chart, inner tree.Rect) {
+	l.Plot = inner
+	n := c.CategoryCount()
+	if n == 0 || inner.W <= 0 || inner.H <= 0 {
+		return
+	}
+	values := make([]float64, n)
+	maxV := 0.0
+	for i := 0; i < n; i++ {
+		if v, ok := c.DataAt(0, i); ok && v > 0 {
+			values[i] = v
+			if v > maxV {
+				maxV = v
+			}
+		}
+	}
+	if maxV <= 0 {
+		return
+	}
+	gap := 4.0
+	if n > 1 && gap*float64(n-1) > inner.H*0.5 {
+		gap = inner.H * 0.5 / float64(n-1)
+	}
+	stageH := (inner.H - gap*float64(n-1)) / float64(n)
+	if stageH <= 0 {
+		return
+	}
+	l.Min, l.Max = 0, maxV
+	l.Funnel = make([]tree.Rect, n)
+	l.FunnelTop = make([]float64, n)
+	l.FunnelBottom = make([]float64, n)
+	cx := inner.X + inner.W/2
+	for i := 0; i < n; i++ {
+		top := values[i] / maxV * inner.W
+		bottom := 0.0
+		if i+1 < n {
+			bottom = values[i+1] / maxV * inner.W
+			if bottom > top {
+				bottom = top
+			}
+		} else {
+			bottom = top * 0.82
+		}
+		w := math.Max(top, bottom)
+		l.FunnelTop[i], l.FunnelBottom[i] = top, bottom
+		l.Funnel[i] = tree.Rect{
+			X: cx - w/2,
+			Y: inner.Y + float64(i)*(stageH+gap),
+			W: w,
+			H: stageH,
+		}
+	}
+}
+
+type treemapItem struct {
+	idx  int
+	area float64
+}
+
+// LayoutTreemap lays positive first-series values out with the squarified
+// treemap algorithm, then insets each tile for the grid gap.
+func (l *ChartLayout) LayoutTreemap(c *tree.Chart, inner tree.Rect) {
+	l.Plot = inner
+	n := c.CategoryCount()
+	if n == 0 || inner.W <= 0 || inner.H <= 0 {
+		return
+	}
+	tiles := make([]tree.Rect, n)
+	items := make([]treemapItem, 0, n)
+	total := 0.0
+	maxV := 0.0
+	for i := 0; i < n; i++ {
+		v, ok := c.DataAt(0, i)
+		if !ok || v <= 0 {
+			continue
+		}
+		items = append(items, treemapItem{idx: i, area: v})
+		total += v
+		if v > maxV {
+			maxV = v
+		}
+	}
+	if total <= 0 {
+		return
+	}
+	area := inner.W * inner.H
+	for i := range items {
+		items[i].area = items[i].area / total * area
+	}
+	slicesSortTreemap(items)
+	squarify(items, inner, tiles)
+	gap := 0.0
+	if c.Grid.Get() {
+		gap = 2
+	}
+	if gap > 0 {
+		for i := range tiles {
+			t := &tiles[i]
+			if t.W <= 0 || t.H <= 0 {
+				continue
+			}
+			if t.W <= gap || t.H <= gap {
+				*t = tree.Rect{}
+				continue
+			}
+			t.X += gap / 2
+			t.Y += gap / 2
+			t.W -= gap
+			t.H -= gap
+		}
+	}
+	l.Min, l.Max = 0, maxV
+	l.Tiles = tiles
+}
+
+func slicesSortTreemap(items []treemapItem) {
+	for i := 1; i < len(items); i++ {
+		for j := i; j > 0 && items[j].area > items[j-1].area; j-- {
+			items[j], items[j-1] = items[j-1], items[j]
+		}
+	}
+}
+
+func squarify(items []treemapItem, rect tree.Rect, out []tree.Rect) {
+	if len(items) == 0 || rect.W <= 0 || rect.H <= 0 {
+		return
+	}
+	if len(items) == 1 {
+		out[items[0].idx] = rect
+		return
+	}
+	side := math.Min(rect.W, rect.H)
+	row := []treemapItem{items[0]}
+	rowSum := items[0].area
+	pos := 1
+	for pos < len(items) {
+		candidate := append(row, items[pos])
+		if worstTreemapRatio(candidate, rowSum+items[pos].area, side) <= worstTreemapRatio(row, rowSum, side) {
+			row = candidate
+			rowSum += items[pos].area
+			pos++
+		} else {
+			break
+		}
+	}
+	if rect.W >= rect.H {
+		rowW := rowSum / rect.H
+		if rowW > rect.W {
+			rowW = rect.W
+		}
+		y := rect.Y
+		for k, it := range row {
+			h := it.area / rowW
+			if k == len(row)-1 {
+				h = rect.Bottom() - y
+			}
+			out[it.idx] = tree.Rect{X: rect.X, Y: y, W: rowW, H: h}
+			y += h
+		}
+		rest := tree.Rect{X: rect.X + rowW, Y: rect.Y, W: maxf(rect.W-rowW, 0), H: rect.H}
+		squarify(items[pos:], rest, out)
+		return
+	}
+	rowH := rowSum / rect.W
+	if rowH > rect.H {
+		rowH = rect.H
+	}
+	x := rect.X
+	for k, it := range row {
+		w := it.area / rowH
+		if k == len(row)-1 {
+			w = rect.Right() - x
+		}
+		out[it.idx] = tree.Rect{X: x, Y: rect.Y, W: w, H: rowH}
+		x += w
+	}
+	rest := tree.Rect{X: rect.X, Y: rect.Y + rowH, W: rect.W, H: maxf(rect.H-rowH, 0)}
+	squarify(items[pos:], rest, out)
+}
+
+func worstTreemapRatio(row []treemapItem, sum, side float64) float64 {
+	if sum <= 0 || side <= 0 || len(row) == 0 {
+		return math.Inf(1)
+	}
+	maxA, minA := row[0].area, row[0].area
+	for _, it := range row[1:] {
+		maxA = math.Max(maxA, it.area)
+		minA = math.Min(minA, it.area)
+	}
+	if minA <= 0 {
+		return math.Inf(1)
+	}
+	s2 := side * side
+	sum2 := sum * sum
+	return math.Max(s2*maxA/sum2, sum2/(s2*minA))
 }
 
 // gaugeSweep is how far a gauge arc runs: 240 degrees, leaving the gap at the
@@ -484,6 +757,29 @@ func chartHit(c *tree.Chart, r tree.Rect, x, y float64) (series, index int) {
 		return pieHit(l, x, y)
 	}
 	switch c.Node().Kind() {
+	case "HeatmapChart":
+		for s, row := range l.Cells {
+			for i, cell := range row {
+				if cell.W > 0 && cell.H > 0 && contains(cell, x, y) {
+					return s, i
+				}
+			}
+		}
+		return -1, -1
+	case "FunnelChart":
+		for i, stage := range l.Funnel {
+			if stage.W > 0 && stage.H > 0 && contains(stage, x, y) {
+				return 0, i
+			}
+		}
+		return -1, -1
+	case "TreemapChart":
+		for i, tile := range l.Tiles {
+			if tile.W > 0 && tile.H > 0 && contains(tile, x, y) {
+				return 0, i
+			}
+		}
+		return -1, -1
 	case "RadarChart":
 		return radarHit(l, c, x, y)
 	case "GaugeChart":
@@ -649,6 +945,18 @@ func (l *List) paintChart(c *tree.Chart, r tree.Rect, clip tree.Rect) {
 	case "RadarChart":
 		l.paintRadar(c, lay, cl, axisStyle)
 		l.paintLegend(c, lay, cl, axisStyle, seriesPalette(*l.Theme))
+		l.paintChartTooltip(c, lay, cl, axisStyle)
+		return
+	case "HeatmapChart":
+		l.paintHeatmap(c, lay, cl, axisStyle)
+		l.paintChartTooltip(c, lay, cl, axisStyle)
+		return
+	case "FunnelChart":
+		l.paintFunnel(c, lay, cl, axisStyle)
+		l.paintChartTooltip(c, lay, cl, axisStyle)
+		return
+	case "TreemapChart":
+		l.paintTreemap(c, lay, cl, axisStyle)
 		l.paintChartTooltip(c, lay, cl, axisStyle)
 		return
 	}
@@ -1305,6 +1613,184 @@ func (l *List) paintLegend(c *tree.Chart, lay ChartLayout, clip tree.Rect, style
 	}
 }
 
+// mixColor blends two 0xRRGGBBAA colours, t=0 giving a and t=1 giving b.
+func mixColor(a, b uint32, t float64) uint32 {
+	t = clampf(t, 0, 1)
+	mix := func(x, y uint32) uint32 {
+		return uint32(float64(x) + (float64(y)-float64(x))*t)
+	}
+	return mix((a>>24)&0xFF, (b>>24)&0xFF)<<24 |
+		mix((a>>16)&0xFF, (b>>16)&0xFF)<<16 |
+		mix((a>>8)&0xFF, (b>>8)&0xFF)<<8 |
+		mix(a&0xFF, b&0xFF)
+}
+
+// contrastColor picks a readable foreground for a filled tile or cell.
+func contrastColor(col m3.Colors, fill uint32) uint32 {
+	r := float64((fill >> 24) & 0xFF)
+	g := float64((fill >> 16) & 0xFF)
+	b := float64((fill >> 8) & 0xFF)
+	lum := (0.299*r + 0.587*g + 0.114*b) / 255
+	if lum > 0.58 {
+		return col.OnSurface
+	}
+	return col.OnPrimary
+}
+
+// paintHeatmap draws the matrix cells, their optional values and axis labels.
+func (l *List) paintHeatmap(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
+	if len(lay.Cells) == 0 {
+		return
+	}
+	col := l.Theme.Colors
+	labelColor := chartText(c, col.OnSurfaceVariant)
+	if c.Axis.Get() {
+		cols := len(lay.Cells[0])
+		for i := 0; i < cols; i++ {
+			cell := lay.Cells[0][i]
+			label := l.ellipsize(c.CategoryLabel(i), maxf(cell.W-4, 20), style)
+			box := tree.Rect{X: cell.X + cell.W/2 - 30, Y: lay.Plot.Bottom() + 2, W: 60, H: 16}
+			l.textIn(label, style, labelColor, box, AlignCenter, clip)
+		}
+		for s, row := range lay.Cells {
+			if len(row) == 0 {
+				continue
+			}
+			label := strconv.Itoa(s + 1)
+			if s < len(c.Data.Series) && c.Data.Series[s].Label != "" {
+				label = c.Data.Series[s].Label
+			}
+			label = l.ellipsize(label, chartCatL-10, style)
+			box := tree.Rect{X: lay.Plot.X - chartCatL + 4, Y: row[0].Y + row[0].H/2 - 8, W: chartCatL - 10, H: 16}
+			l.textIn(label, style, labelColor, box, AlignEnd, clip)
+		}
+	}
+	span := lay.Max - lay.Min
+	if span <= 0 {
+		span = 1
+	}
+	low := chartGrid(c, col.SurfaceContainerHighest)
+	high := col.Primary
+	for s, row := range lay.Cells {
+		if c.SeriesHidden(s) {
+			continue
+		}
+		for i, cell := range row {
+			if cell.W <= 0 || cell.H <= 0 {
+				continue
+			}
+			v, _ := c.DataAt(s, i)
+			t := clampf((v-lay.Min)/span, 0, 1)
+			fill := mixColor(low, high, t)
+			if c.HoverSeries == s && c.HoverIndex == i {
+				fill = lighten(fill, 0.18)
+			}
+			border, bw := uint32(0), 0.0
+			if c.SelectedSeries == s && c.SelectedIndex == i {
+				border, bw = col.OnSurface, 2
+			}
+			l.fillRect(cell, fill, 4, border, bw, clip)
+			if c.Values.Get() && cell.W >= 18 && cell.H >= 14 {
+				text := l.ellipsize(chartValueLabel(v), maxf(cell.W-6, 0), style)
+				l.textIn(text, style, contrastColor(col, fill), cell, AlignCenter, clip)
+			}
+		}
+	}
+}
+
+// fillTrapezoid fills a centred trapezoid by drawing one thin horizontal strip
+// per dp, matching the top and bottom widths layout computed.
+func (l *List) fillTrapezoid(r tree.Rect, topW, bottomW float64, color uint32, clip tree.Rect) {
+	if r.H <= 0 || color&0xFF == 0 {
+		return
+	}
+	cx := r.X + r.W/2
+	for y := r.Y; y < r.Y+r.H; y++ {
+		t := (y - r.Y) / r.H
+		w := topW + (bottomW-topW)*t
+		if w <= 0 {
+			continue
+		}
+		h := math.Min(1.2, r.Y+r.H-y)
+		l.Ops = append(l.Ops, Op{
+			Kind: Fill, Shape: RoundedRect,
+			Rect:  [4]float32{float32(cx - w/2), float32(y), float32(w), float32(h)},
+			Color: color, Clip: clipArr(clip),
+		})
+	}
+}
+
+// paintFunnel draws the stacked stages and their centred labels.
+func (l *List) paintFunnel(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
+	if len(lay.Funnel) == 0 {
+		return
+	}
+	col := l.Theme.Colors
+	pal := seriesPalette(*l.Theme)
+	for i, stage := range lay.Funnel {
+		if stage.W <= 0 || stage.H <= 0 {
+			continue
+		}
+		color := pointColor(c, *l.Theme, pal, 0, i)
+		if c.HoverIndex == i {
+			color = lighten(color, 0.18)
+		}
+		l.fillTrapezoid(stage, lay.FunnelTop[i], lay.FunnelBottom[i], color, clip)
+		v, _ := c.DataAt(0, i)
+		label := c.CategoryLabel(i)
+		if c.Values.Get() && lay.Max > 0 {
+			label += "  " + chartValueLabel(v) + " (" + strconv.Itoa(int(math.Round(v/lay.Max*100))) + "%)"
+		}
+		w := math.Max(lay.FunnelTop[i], lay.FunnelBottom[i]) - 8
+		if w <= 8 {
+			continue
+		}
+		label = l.ellipsize(label, w, style)
+		l.textIn(label, style, contrastColor(col, color), stage, AlignCenter, clip)
+	}
+}
+
+// paintTreemap draws the squarified tiles and their labels.
+func (l *List) paintTreemap(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
+	if len(lay.Tiles) == 0 {
+		return
+	}
+	col := l.Theme.Colors
+	pal := seriesPalette(*l.Theme)
+	for i, tile := range lay.Tiles {
+		if tile.W <= 0 || tile.H <= 0 {
+			continue
+		}
+		v, ok := c.DataAt(0, i)
+		if !ok || v <= 0 {
+			continue
+		}
+		color := pointColor(c, *l.Theme, pal, 0, i)
+		if c.HoverIndex == i {
+			color = lighten(color, 0.18)
+		}
+		border, bw := uint32(0), 0.0
+		if c.SelectedIndex == i {
+			border, bw = col.OnSurface, 1.5
+		}
+		l.fillRect(tile, color, 4, border, bw, clip)
+		fg := contrastColor(col, color)
+		box := tree.Rect{X: tile.X + 6, Y: tile.Y + 4, W: tile.W - 12, H: tile.H - 8}
+		if box.W <= 0 || box.H <= 0 {
+			continue
+		}
+		label := l.ellipsize(c.CategoryLabel(i), box.W, style)
+		if box.H >= 32 && c.Values.Get() {
+			l.textIn(label, style, fg, tree.Rect{X: box.X, Y: box.Y + 2, W: box.W, H: 16}, AlignStart, clip)
+			l.textIn(chartValueLabel(v), style, fg, tree.Rect{X: box.X, Y: box.Y + 18, W: box.W, H: 16}, AlignStart, clip)
+			continue
+		}
+		if box.H >= 12 {
+			l.textIn(label, style, fg, box, AlignStart, clip)
+		}
+	}
+}
+
 // paintChartTooltip draws the point under the pointer as a small panel: the
 // category and the value, or the slice's share.
 func (l *List) paintChartTooltip(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
@@ -1313,7 +1799,8 @@ func (l *List) paintChartTooltip(c *tree.Chart, lay ChartLayout, clip tree.Rect,
 	}
 	var text string
 	var anchor chartPoint
-	if c.Node().Kind() == "PieChart" {
+	kind := c.Node().Kind()
+	if kind == "PieChart" {
 		if c.HoverIndex >= len(lay.Slices) {
 			return
 		}
@@ -1323,6 +1810,40 @@ func (l *List) paintChartTooltip(c *tree.Chart, lay ChartLayout, clip tree.Rect,
 		mid := (s.Start + s.End) / 2
 		rr := (s.Outer + s.In) / 2
 		anchor = chartPoint{X: s.CX + math.Sin(mid)*rr, Y: s.CY - math.Cos(mid)*rr}
+	} else if kind == "HeatmapChart" {
+		if c.HoverSeries < 0 || c.HoverSeries >= len(lay.Cells) || c.HoverIndex < 0 || c.HoverIndex >= len(lay.Cells[c.HoverSeries]) {
+			return
+		}
+		cell := lay.Cells[c.HoverSeries][c.HoverIndex]
+		anchor = chartPoint{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2}
+		text = c.CategoryLabel(c.HoverIndex)
+		if c.HoverSeries < len(c.Data.Series) && c.Data.Series[c.HoverSeries].Label != "" {
+			text += " · " + c.Data.Series[c.HoverSeries].Label
+		}
+		if v, ok := c.DataAt(c.HoverSeries, c.HoverIndex); ok {
+			text += ": " + chartValueLabel(v)
+		}
+	} else if kind == "FunnelChart" || kind == "TreemapChart" {
+		if c.HoverIndex < 0 {
+			return
+		}
+		var rect tree.Rect
+		if kind == "FunnelChart" {
+			if c.HoverIndex >= len(lay.Funnel) {
+				return
+			}
+			rect = lay.Funnel[c.HoverIndex]
+		} else {
+			if c.HoverIndex >= len(lay.Tiles) {
+				return
+			}
+			rect = lay.Tiles[c.HoverIndex]
+		}
+		anchor = chartPoint{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+		text = c.CategoryLabel(c.HoverIndex)
+		if v, ok := c.DataAt(0, c.HoverIndex); ok {
+			text += ": " + chartValueLabel(v)
+		}
 	} else {
 		if c.HoverSeries < 0 || c.HoverSeries >= len(lay.Points) {
 			return

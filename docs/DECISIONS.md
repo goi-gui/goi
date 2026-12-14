@@ -3939,3 +3939,13 @@ second deadline covers an app that never draws.
   index.html fallback and other same-origin GETs cache-first, and names the
   cache from a SHA-256 of the wasm, manifest and icons so rebuilds replace old
   caches.
+- **Advanced flat chart kinds reuse ChartData and the shared chart input
+  pipeline.** HeatmapChart treats series as rows and categories as columns,
+  colouring cells between surfaceContainerHighest and primary with optional
+  cell values and axis labels; FunnelChart and TreemapChart read the first
+  series, colour stages/tiles from the query's per-category colors or the theme
+  palette, and expose their hit rectangles through ChartLayout fields
+  (Cells/Funnel/Tiles). Treemap uses a squarified layout with a 2dp grid inset;
+  funnel trapezoids are drawn as thin horizontal strips so they use the existing
+  rounded-rect display list, and all three kinds share hover tooltips, click
+  selection and ChartLayoutOf geometry so paint and input cannot drift.

@@ -474,6 +474,57 @@ func (c *GaugeChart) namedProps() []NamedProp {
 	)
 }
 
+// HeatmapChart draws one cell per (series row, category column) value on a
+// sequential colour scale. Categories name the columns and each series' label
+// names its row; Min and Max, when non-zero, pin the colour scale.
+type HeatmapChart struct{ Chart }
+
+func (*HeatmapChart) Kind() string     { return "HeatmapChart" }
+func (c *HeatmapChart) M3() *Component { return &c.Component }
+func (c *HeatmapChart) namedProps() []NamedProp {
+	return chartProps(&c.Chart, "HeatmapChart",
+		BoolProp(&c.NodeBase, "grid", DirtyPaint, &c.Grid),
+		BoolProp(&c.NodeBase, "axis", DirtyPaint, &c.Axis),
+		BoolProp(&c.NodeBase, "values", DirtyPaint, &c.Values),
+		ListPropOf(&c.NodeBase, "categories", DirtyLayout, &c.Categories),
+		ColorProp(&c.NodeBase, "textColor", DirtyPaint, &c.TextColor),
+		ColorProp(&c.NodeBase, "gridColor", DirtyPaint, &c.GridColor),
+		NumberProp(&c.NodeBase, "min", DirtyPaint, &c.Min),
+		NumberProp(&c.NodeBase, "max", DirtyPaint, &c.Max),
+	)
+}
+
+// FunnelChart draws the first series' values as stacked, centred stages whose
+// width follows each value. Categories name the stages; per-category colours
+// come from the first series' colors list, as on a pie chart.
+type FunnelChart struct{ Chart }
+
+func (*FunnelChart) Kind() string     { return "FunnelChart" }
+func (c *FunnelChart) M3() *Component { return &c.Component }
+func (c *FunnelChart) namedProps() []NamedProp {
+	return chartProps(&c.Chart, "FunnelChart",
+		BoolProp(&c.NodeBase, "values", DirtyPaint, &c.Values),
+		ListPropOf(&c.NodeBase, "categories", DirtyLayout, &c.Categories),
+		ColorProp(&c.NodeBase, "textColor", DirtyPaint, &c.TextColor),
+	)
+}
+
+// TreemapChart draws the first series' positive values as rectangles sized by
+// share, squarified for readable aspect ratios. Categories name the tiles;
+// per-tile colours come from the first series' colors list, as on a pie chart.
+type TreemapChart struct{ Chart }
+
+func (*TreemapChart) Kind() string     { return "TreemapChart" }
+func (c *TreemapChart) M3() *Component { return &c.Component }
+func (c *TreemapChart) namedProps() []NamedProp {
+	return chartProps(&c.Chart, "TreemapChart",
+		BoolProp(&c.NodeBase, "grid", DirtyPaint, &c.Grid),
+		BoolProp(&c.NodeBase, "values", DirtyPaint, &c.Values),
+		ListPropOf(&c.NodeBase, "categories", DirtyLayout, &c.Categories),
+		ColorProp(&c.NodeBase, "textColor", DirtyPaint, &c.TextColor),
+	)
+}
+
 // newChart is the zero value of a chart: the props a design may write, and the
 // runtime point set to "none".
 func newChart() Chart {
