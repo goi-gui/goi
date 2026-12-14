@@ -845,7 +845,7 @@ func newNode(name string) Node {
 			Fullscreen:      newProp(nil, "fullscreen", DirtyPaint, false),
 			BarIcons:        newProp(nil, "barIcons", DirtyPaint, "auto"),
 		}
-	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "ContextMenu", "Router", "Route", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
+	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "ContextMenu", "Router", "Route", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator":
 		c := Container{
 			NodeBase:   b(),
 			Spacing:    newProp(nil, "spacing", DirtyLayout, 0.0),
@@ -921,6 +921,18 @@ func newNode(name string) Node {
 			return &DropTarget{
 				Container: c,
 				Accepts:   newProp(nil, "accepts", DirtyPaint, "any"),
+			}
+		case "Dismissible":
+			return &Dismissible{
+				Container: c,
+				Direction: newProp(nil, "direction", DirtyLayout, "horizontal"),
+				Disabled:  newProp(nil, "disabled", DirtyPaint, false),
+			}
+		case "RefreshIndicator":
+			return &RefreshIndicator{
+				Container:  c,
+				Refreshing: newProp(nil, "refreshing", DirtyPaint, false),
+				Disabled:   newProp(nil, "disabled", DirtyPaint, false),
 			}
 		case "Hero":
 			return &Hero{

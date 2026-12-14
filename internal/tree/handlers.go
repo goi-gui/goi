@@ -493,6 +493,18 @@ func (t *Tree) bindEvent(b *NodeBase, name string, p *syntax.Property) error {
 		case "onMouseLeave":
 			g.MouseLeave.On(func(MouseEvent) { fire(nil) })
 		}
+	case "onDismiss":
+		d, ok := b.node.(*Dismissible)
+		if !ok {
+			return fmt.Errorf("%s does not have %s", b.node.Kind(), name)
+		}
+		d.Dismiss.On(func(direction string) { fire([]any{direction}) })
+	case "onRefresh":
+		r, ok := b.node.(*RefreshIndicator)
+		if !ok {
+			return fmt.Errorf("%s does not have %s", b.node.Kind(), name)
+		}
+		r.Refresh.On(func(struct{}) { fire(nil) })
 	case "onDragStart", "onDragEnd":
 		d, ok := b.node.(*Draggable)
 		if !ok {

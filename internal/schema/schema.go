@@ -269,6 +269,8 @@ var eventDefs = []EventDef{
 	}},
 	{Name: "onScrollToEnd"},
 	{Name: "onScrollToStart"},
+	{Name: "onDismiss", Payload: []syntax.Field{stringParam("direction")}},
+	{Name: "onRefresh"},
 	{Name: "onToggle", Payload: []syntax.Field{boolParam("value")}, Component: true},
 	{Name: "onChange", Payload: []syntax.Field{numberParam("value")}, Component: true},
 	{Name: "onEdit", Payload: []syntax.Field{stringParam("value")}, Component: true},
@@ -553,6 +555,18 @@ var elements = func() []Element {
 		)},
 		{Name: "DropTarget", Children: true, Attrs: withCommon(
 			Prop{Name: "accepts", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"any", "files", "all"}, Default: "any"},
+		)},
+		{Name: "Dismissible", Children: true, Attrs: withCommon(
+			Prop{Name: "direction", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"horizontal", "vertical", "left", "right", "up", "down"}, Default: "horizontal"},
+			Prop{Name: "disabled", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
+			Prop{Name: "mainAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
+		)},
+		{Name: "RefreshIndicator", Children: true, Attrs: withCommon(
+			Prop{Name: "refreshing", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+			Prop{Name: "disabled", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
+			Prop{Name: "mainAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
 		)},
 		{Name: "Positioned", Children: true, Attrs: withCommon(
 			Prop{Name: "left", Type: TypeNumber, Dirty: DirtyLayout, Default: -1.0}, // -1 = auto
@@ -862,6 +876,12 @@ var elements = func() []Element {
 		case "DropTarget":
 			out[i].Events = append(out[i].Events,
 				"onDragEnter", "onDragLeave", "onDrop", "onDropFile")
+			continue
+		case "Dismissible":
+			out[i].Events = append(out[i].Events, "onDismiss")
+			continue
+		case "RefreshIndicator":
+			out[i].Events = append(out[i].Events, "onRefresh")
 			continue
 		case "Flex":
 			out[i].Events = append(out[i].Events, "onMove", "onDrop", "onDropFile")

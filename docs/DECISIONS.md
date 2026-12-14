@@ -3709,3 +3709,14 @@ second deadline covers an app that never draws.
   combination. Bind clears the table because a hot reload re-runs Bind. A
   shortcut requires Mod, Ctrl, Alt or Super, so plain and Shift-only typing
   never triggers an accelerator.
+- **Dismissible and RefreshIndicator are gesture wrappers, not paint tricks.**
+  `Dismissible` keeps the offset on the wrapper and paint, hit-testing and
+  `absoluteRect` shift its child by it, so a button inside a moving row stays
+  where it is drawn. A swipe starts only after the 8dp slop and only on the
+  wrapper's allowed axis; release past 40% eases the child out, hides the
+  wrapper and emits the direction, while a shorter swipe eases back. The node
+  is hidden rather than deleted because the framework has no delete API; the
+  app drops its data row and may call `Reset`. `RefreshIndicator` watches a drag
+  that could not scroll further at the top of a scrollable child; it consumes
+  the excess pull (the edge glow stays out of the way), fires after 64dp and
+  keeps a spinner frame loop while `refreshing` is true.

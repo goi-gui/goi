@@ -447,6 +447,10 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 		kx, ky := b.ChildScrollShift(k)
 		kb.X += kx
 		kb.Y += ky
+		if d, ok := b.Node().(*tree.Dismissible); ok {
+			kb.X += d.OffsetX
+			kb.Y += d.OffsetY
+		}
 		if m, ok := b.Node().(*tree.Map); ok {
 			if p, ok := k.Node().(*tree.Point); ok {
 				if ax, ay, ok := p.Anchor(m); ok {
@@ -604,6 +608,10 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 		kx, ky := b.ChildScrollShift(k)
 		kb.X += kx
 		kb.Y += ky
+		if d, ok := b.Node().(*tree.Dismissible); ok {
+			kb.X += d.OffsetX
+			kb.Y += d.OffsetY
+		}
 		if m, ok := b.Node().(*tree.Map); ok {
 			if p, ok := k.Node().(*tree.Point); ok {
 				if ax, ay, ok := p.Anchor(m); ok {
@@ -645,6 +653,9 @@ func (l *List) paintOverlay(b *tree.NodeBase, r tree.Rect, clip tree.Rect) {
 	if item, ok := b.Node().(*tree.CarouselItem); ok {
 		l.paintCarouselItemOverlay(&item.Component, r, clip)
 	}
+	if ri, ok := b.Node().(*tree.RefreshIndicator); ok {
+		l.paintRefreshIndicator(ri, r, clip)
+	}
 }
 
 // paintContent draws one node's own visuals: its shadow, its fill and its
@@ -675,6 +686,9 @@ func (l *List) paintContent(b *tree.NodeBase, r tree.Rect, clip, shadowClip tree
 		l.paintComponentBox(b, r, clip, from)
 	} else {
 		l.paintBox(b, r, clip)
+		if d, ok := b.Node().(*tree.Dismissible); ok {
+			l.paintDismissible(d, r, clip)
+		}
 	}
 	if !isText {
 		// An inset shadow belongs on top of the fill and below the content, the

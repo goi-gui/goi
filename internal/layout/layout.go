@@ -183,7 +183,7 @@ func (e *Engine) growAutoHeight(b *tree.NodeBase, h float64) {
 		return
 	}
 	switch b.Node().Kind() {
-	case "Column", "Row", "Flex", "Wrap", "Grid", "TreeView", "Stack", "ClipRRect", "Draggable", "DropTarget":
+	case "Column", "Row", "Flex", "Wrap", "Grid", "TreeView", "Stack", "ClipRRect", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator":
 	default:
 		return
 	}
@@ -322,7 +322,7 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 		e.linear(b, kids, cw, ch, pe.Left+be.Left, true, pe.Top+be.Top)
 	case "Flex":
 		e.linear(b, kids, cw, ch, pe.Left+be.Left, flowHorizontal(b), pe.Top+be.Top)
-	case "Stack", "ClipRRect", "Positioned", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget":
+	case "Stack", "ClipRRect", "Positioned", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator":
 		e.stackChildren(b, w, h, pe.Left+be.Left, pe.Top+be.Top, pe.Right+be.Right, pe.Bottom+be.Bottom)
 	case "Wrap":
 		e.wrap(b, kids, cw, ch, pe.Left+be.Left, pe.Top+be.Top)
@@ -2000,6 +2000,10 @@ func containerOf(b *tree.NodeBase) *tree.Container {
 		return &n.Container
 	case *tree.GestureDetector:
 		return &n.Container
+	case *tree.Dismissible:
+		return &n.Container
+	case *tree.RefreshIndicator:
+		return &n.Container
 	case *tree.Hero:
 		return &n.Container
 	case *tree.TreeView:
@@ -2037,6 +2041,10 @@ func containerKind(b *tree.NodeBase) (*tree.Container, bool) {
 	case *tree.AspectRatio:
 		return &n.Container, true
 	case *tree.GestureDetector:
+		return &n.Container, true
+	case *tree.Dismissible:
+		return &n.Container, true
+	case *tree.RefreshIndicator:
 		return &n.Container, true
 	case *tree.Hero:
 		return &n.Container, true
@@ -2488,7 +2496,7 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 
 	horizontal := flowHorizontal(k)
 	stack := kind == "Stack" || kind == "Hero" || kind == "GestureDetector" || kind == "Point" ||
-		kind == "Draggable" || kind == "DropTarget"
+		kind == "Draggable" || kind == "DropTarget" || kind == "Dismissible" || kind == "RefreshIndicator"
 	innerH := maxf(availH-insetH, 0)
 	var mainSum, maxW, maxH float64
 	widths := make([]float64, len(kids))
@@ -2585,7 +2593,7 @@ func (e *Engine) containerNatural(k *tree.NodeBase, availW, availH float64) (flo
 func isContainer(k *tree.NodeBase) bool {
 	switch k.Node().Kind() {
 	case "Window", "Column", "Row", "Flex", "TreeView", "ContextMenu", "Menubar", "TitleBar", "Stack", "Positioned", "Wrap", "Grid",
-		"AspectRatio", "GestureDetector", "Draggable", "DropTarget",
+		"AspectRatio", "GestureDetector", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator",
 		"Card", "Dialog", "BottomSheet", "SideSheet", "List", "Menu",
 		"NavigationDrawer", "NavigationBar", "NavigationRail", "Tabs",
 		"ButtonGroup", "Carousel":

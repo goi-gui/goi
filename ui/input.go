@@ -215,6 +215,24 @@ type interactor struct {
 	// glow lives there and the tick below fades it out.
 	overscrollNode tree.Node
 
+	// Dismissible state: the wrapper under the press, where the press landed,
+	// whether it has become a swipe, and the slide running after release.
+	dismissNode       *tree.Dismissible
+	dismissStartX     float64
+	dismissStartY     float64
+	dismissMoved      bool
+	dismissHorizontal bool
+	dismissAnim       *tree.Dismissible
+	dismissFrom       float64
+	dismissTo         float64
+	dismissT          float64
+	dismissDir        string
+	dismissFire       bool
+
+	// RefreshIndicator state: the wrapper being pulled and the one whose
+	// spinner is running after release.
+	refreshPull *tree.RefreshIndicator
+
 	// pausedMedia is what a background pause stopped, so the app comes back
 	// playing the same things.
 	pausedMedia []tree.Node
@@ -319,6 +337,10 @@ func (i *interactor) resetPointerState() {
 		i.overscrollNode.Base().ClearOverscroll()
 		i.overscrollNode = nil
 	}
+	i.dismissNode, i.dismissAnim = nil, nil
+	i.dismissMoved, i.dismissFire = false, false
+	i.dismissDir = ""
+	i.refreshPull = nil
 	i.gestureDown, i.gesturePanned, i.gestureLong = false, false, false
 	i.resizeCol = nil
 	i.dragCandidate, i.dragNode, i.dragLast = nil, nil, nil
@@ -880,6 +902,9 @@ func (i *interactor) MouseMove(x, y float64) {
 		}
 		return
 	}
+	if i.dismissMove(x, y) {
+		return
+	}
 	if i.dragScroll(x, y) {
 		return
 	}
@@ -1129,6 +1154,12 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		return
 	}
 	hit := i.hit(x, y)
+	i.dismissNode = nil
+	i.dismissMoved = false
+	if button == 0 {
+		i.dismissNode = dismissibleAt(hit)
+		i.dismissStartX, i.dismissStartY = x, y
+	}
 	if button == 2 {
 		if cm := contextMenuAt(hit); cm != nil {
 			i.openContextMenu(cm, x, y)
@@ -1588,6 +1619,8 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 // picker drag, a swallowed gesture. A scrollNode left behind is the one that
 // bites: every later move would drag the page as if the button were still down.
 func (i *interactor) endPress() {
+	i.finishDismiss()
+	i.finishRefresh()
 	if i.scrolled && i.scrollNode != nil {
 		i.settleSnap(i.scrollNode, tree.AxisNone)
 	}
@@ -3211,8 +3244,22 @@ func (i *interactor) dragScroll(x, y float64) bool {
 	if i.windowRTL() && panX != 0 {
 		panX = -panX
 	}
+	// A RefreshIndicator owns a downward pull at the top of its own scrollable
+	// before the chain can hand the drag to an outer page scroller.
+	if i.dragAxis == tree.AxisY {
+		if i.refreshPull != nil ||
+			(panY < 0 && scrollsVertically(n) && n.Base().ScrollOffsetFor(tree.AxisY) <= 0.5) {
+			if i.pullRefresh(n, panY) {
+				i.flingNode, i.flingV = nil, 0
+				return i.scrolled
+			}
+		}
+	}
 	last, _, _ := scrollChain(n, panX, panY)
 	if last == nil {
+		if i.pullRefresh(n, panY) {
+			return i.scrolled
+		}
 		// Nothing moved: the drag is pulling past an edge, and the glow at that
 		// edge is what answers it.
 		i.pullEdge(n, panX, panY)
@@ -4060,6 +4107,219 @@ func (i *interactor) fireContextMenu() {
 	i.openContextMenu(cm, i.menuDownX, i.menuDownY)
 }
 
+// scrollsVertically reports whether a node's own scroll axis includes Y.
+func scrollsVertically(n tree.Node) bool {
+	if n == nil {
+		return false
+	}
+	a := n.Base().ScrollAxis()
+	return a == tree.AxisY || a == tree.AxisBoth
+}
+
+// dismissibleAt returns the nearest Dismissible at or above n.
+func dismissibleAt(n tree.Node) *tree.Dismissible {
+	for ; n != nil; n = n.Base().Parent() {
+		if d, ok := n.(*tree.Dismissible); ok {
+			return d
+		}
+	}
+	return nil
+}
+
+// refreshIndicatorAt returns the nearest RefreshIndicator at or above n.
+func refreshIndicatorAt(n tree.Node) *tree.RefreshIndicator {
+	for ; n != nil; n = n.Base().Parent() {
+		if r, ok := n.(*tree.RefreshIndicator); ok {
+			return r
+		}
+	}
+	return nil
+}
+
+// dismissMove turns a press that has left the slop into a swipe. The wrapper's
+// direction decides whether the movement belongs to it; otherwise a vertical
+// scroll still owns the gesture.
+func (i *interactor) dismissMove(x, y float64) bool {
+	d := i.dismissNode
+	if d == nil || d.Disabled.Get() {
+		return false
+	}
+	if !i.dismissMoved {
+		dx, dy := x-i.dismissStartX, y-i.dismissStartY
+		if math.Hypot(dx, dy) < gestureSlop {
+			return false
+		}
+		horizontal := math.Abs(dx) >= math.Abs(dy)
+		sign := 1.0
+		if (horizontal && dx < 0) || (!horizontal && dy < 0) {
+			sign = -1
+		}
+		if !d.Allows(horizontal, sign) {
+			i.dismissNode = nil
+			return false
+		}
+		i.dismissMoved = true
+		i.dismissHorizontal = horizontal
+		// A swipe is not a click, and it owns the gesture instead of the page.
+		if target := i.pressed; target != nil {
+			target.Base().SetStatePressed(false)
+			target.Base().MarkDirty(tree.DirtyPaint)
+			if c := comp(target); c != nil && c.Pressed {
+				c.Pressed = false
+			}
+		}
+		i.pressed = nil
+		i.scrollNode = nil
+		i.dragging = false
+		i.scrolled = false
+		i.stopGestureTimer()
+		i.gesture, i.gestureNode, i.gestureDown = nil, nil, false
+	}
+	if i.dismissHorizontal {
+		d.OffsetX = d.ClampOffset(true, x-i.dismissStartX)
+		d.OffsetY = 0
+	} else {
+		d.OffsetY = d.ClampOffset(false, y-i.dismissStartY)
+		d.OffsetX = 0
+	}
+	d.Base().MarkDirty(tree.DirtyPaint)
+	i.markDirty()
+	return true
+}
+
+// finishDismiss releases a swipe: past the threshold it slides off and emits
+// Dismiss, short of it it slides back.
+func (i *interactor) finishDismiss() {
+	d := i.dismissNode
+	i.dismissNode = nil
+	if d == nil || !i.dismissMoved {
+		i.dismissMoved = false
+		return
+	}
+	i.dismissMoved = false
+	offset := d.OffsetX
+	dir := tree.DismissName(true, offset)
+	if !i.dismissHorizontal {
+		offset = d.OffsetY
+		dir = tree.DismissName(false, offset)
+	}
+	r := absoluteRect(d)
+	extent := r.W
+	if !i.dismissHorizontal {
+		extent = r.H
+	}
+	if i.tree.ReducedMotion() || extent <= 0 {
+		d.OffsetX, d.OffsetY = 0, 0
+		if math.Abs(offset) >= extent*tree.DismissThreshold {
+			d.Base().SetVisible(false)
+			d.Dismiss.Emit(dir)
+		}
+		d.Base().MarkDirty(tree.DirtyPaint)
+		i.markDirty()
+		return
+	}
+	to := 0.0
+	fire := false
+	if math.Abs(offset) >= extent*tree.DismissThreshold {
+		fire = true
+		to = math.Copysign(extent+24, offset)
+	}
+	i.startDismiss(d, offset, to, fire, dir)
+}
+
+// startDismiss begins the slide a swipe ends in.
+func (i *interactor) startDismiss(d *tree.Dismissible, from, to float64, fire bool, dir string) {
+	i.dismissAnim = d
+	i.dismissFrom = from
+	i.dismissTo = to
+	i.dismissT = 0
+	i.dismissFire = fire
+	i.dismissDir = dir
+	i.markDirty()
+}
+
+// tickDismiss advances the release slide and reports whether it needs a frame.
+func (i *interactor) tickDismiss(dt float64) bool {
+	d := i.dismissAnim
+	if d == nil {
+		return false
+	}
+	i.dismissT += dt
+	p := min(i.dismissT/tree.DismissDur, 1)
+	v := i.dismissFrom + (i.dismissTo-i.dismissFrom)*Standard(p)
+	if i.dismissHorizontal {
+		d.OffsetX = v
+	} else {
+		d.OffsetY = v
+	}
+	d.Base().MarkDirty(tree.DirtyPaint)
+	i.markDirty()
+	if p >= 1 {
+		i.dismissAnim = nil
+		d.OffsetX, d.OffsetY = 0, 0
+		if i.dismissFire {
+			d.Base().SetVisible(false)
+			d.Dismiss.Emit(i.dismissDir)
+		}
+		i.dismissFire = false
+		i.dismissDir = ""
+	}
+	return true
+}
+
+// pullRefresh turns a pull at the top edge of a scrollable into a refresh
+// indicator drag. It returns false when the wrapper does not own the pull.
+func (i *interactor) pullRefresh(n tree.Node, panY float64) bool {
+	ri := i.refreshPull
+	if ri == nil {
+		if i.dragAxis != tree.AxisY || panY >= 0 {
+			return false
+		}
+		ri = refreshIndicatorAt(n)
+		if ri == nil || ri.Disabled.Get() || ri.Refreshing.Get() {
+			return false
+		}
+		i.refreshPull = ri
+	}
+	if ri.Disabled.Get() {
+		return false
+	}
+	amount := -panY * 0.45
+	ri.Pull += amount
+	if ri.Pull < 0 {
+		ri.Pull = 0
+	}
+	if ri.Pull > tree.RefreshMaxPull {
+		ri.Pull = tree.RefreshMaxPull
+	}
+	if i.overscrollNode != nil {
+		i.overscrollNode.Base().ClearOverscroll()
+		i.overscrollNode = nil
+	}
+	ri.Base().MarkDirty(tree.DirtyPaint)
+	i.markDirty()
+	return true
+}
+
+// finishRefresh releases a pull: past the threshold it starts the spinner and
+// fires Refresh, short of it the pull drops back.
+func (i *interactor) finishRefresh() {
+	ri := i.refreshPull
+	i.refreshPull = nil
+	if ri == nil {
+		return
+	}
+	if ri.Pull >= tree.RefreshThreshold && !ri.Disabled.Get() && !ri.Refreshing.Get() {
+		ri.Pull = 0
+		ri.Refreshing.Set(true)
+		ri.Refresh.Emit(struct{}{})
+	} else {
+		ri.Pull = 0
+	}
+	ri.Base().MarkDirty(tree.DirtyPaint)
+	i.markDirty()
+}
+
 // syncPaletteFocus keeps keyboard focus on an open command palette and drops
 // it when the palette closes, including a close the app did from Go.
 func (i *interactor) syncPaletteFocus() {
@@ -4675,6 +4935,10 @@ func walkHit(b *tree.NodeBase, ox, oy float64, x, y float64, clip, scroll tree.R
 		kx, ky := b.ChildScrollShift(kids[n])
 		kb.X += kx
 		kb.Y += ky
+		if d, ok := b.Node().(*tree.Dismissible); ok {
+			kb.X += d.OffsetX
+			kb.Y += d.OffsetY
+		}
 		if m, ok := b.Node().(*tree.Map); ok {
 			if p, ok := kids[n].Node().(*tree.Point); ok {
 				if ax, ay, ok := p.Anchor(m); ok {
@@ -4717,6 +4981,10 @@ func walkHitOffset(b *tree.NodeBase, ox, oy float64, bounds tree.Rect, x, y floa
 		kx, ky := b.ChildScrollShift(kids[n])
 		kb.X += kx
 		kb.Y += ky
+		if d, ok := b.Node().(*tree.Dismissible); ok {
+			kb.X += d.OffsetX
+			kb.Y += d.OffsetY
+		}
 		if m, ok := b.Node().(*tree.Map); ok {
 			if p, ok := kids[n].Node().(*tree.Point); ok {
 				if ax, ay, ok := p.Anchor(m); ok {
@@ -6097,6 +6365,10 @@ func unshiftedAbsoluteRect(n tree.Node) tree.Rect {
 		sx, sy := p.Base().ScrollShift()
 		x += sx
 		y += sy
+		if d, ok := p.(*tree.Dismissible); ok {
+			x += d.OffsetX
+			y += d.OffsetY
+		}
 	}
 	return tree.Rect{X: x, Y: y, W: b.W, H: b.H}
 }

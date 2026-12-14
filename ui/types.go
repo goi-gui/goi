@@ -197,6 +197,8 @@ type (
 	MenuButton       = tree.MenuButton
 	CommandPalette   = tree.CommandPalette
 	Command          = tree.Command
+	Dismissible      = tree.Dismissible
+	RefreshIndicator = tree.RefreshIndicator
 	ContextMenu      = tree.ContextMenu
 	Popover          = tree.Popover
 	Snackbar         = tree.Snackbar

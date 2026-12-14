@@ -49,6 +49,9 @@ func (i *interactor) tick(dt float64) (bool, time.Duration) {
 	if i.tickOverscroll(dt) {
 		scrolling = true
 	}
+	if i.tickDismiss(dt) {
+		scrolling = true
+	}
 	if i.tickSwitches(dt) {
 		scrolling = true
 	}
