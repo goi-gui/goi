@@ -1169,6 +1169,9 @@ func newM3Component(name string) Node {
 			SelectedRow:    newProp(nil, "selectedRow", DirtyPaint, -1.0),
 			SelectionColor: newProp(nil, "selectionColor", DirtyPaint, uint32(0)),
 			Resizable:      newProp(nil, "resizable", DirtyPaint, false),
+			Filter:         newProp(nil, "filter", DirtyLayout, ""),
+			GroupKey:       newProp(nil, "groupBy", DirtyLayout, ""),
+			FrozenColumns:  newProp(nil, "frozenColumns", DirtyLayout, 0.0),
 		}
 	case "TableColumn":
 		return &TableColumn{
@@ -1185,6 +1188,7 @@ func newM3Component(name string) Node {
 			Component: newComponent(),
 			Value:     newProp(nil, "value", DirtyLayout, ""),
 			Align:     newProp(nil, "align", DirtyPaint, ""),
+			Editable:  newProp(nil, "editable", DirtyPaint, false),
 		}
 	case "Menu":
 		return &Menu{Component: newComponent()}

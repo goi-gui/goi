@@ -1069,10 +1069,21 @@ type Table struct {
 	// Resizable lets the pointer drag a column border to change that column's
 	// width. The width is fixed in pixels after the first drag.
 	Resizable Prop[bool]
+	// Filter narrows the visible rows to those whose values contain every
+	// whitespace-separated word of the query, case-insensitively.
+	Filter Prop[string]
+	// GroupKey groups rows by the values of the column with this key, when the
+	// table is not windowed. GroupBy from Go sets it.
+	GroupKey Prop[string]
+	// FrozenColumns keeps this many leading columns fixed while the rest of
+	// the table scrolls sideways.
+	FrozenColumns Prop[float64]
 	// SortEvent fires when a header is clicked, with the column index and the
 	// new direction. SortBy from Go does not fire it, because the caller
 	// already knows.
 	SortEvent Event[SortOrder]
+	// CellEdit fires after an editable cell commits a changed value.
+	CellEdit Event[CellEditEvent]
 
 	// VirtualLead is the blank row area above the first built row, and
 	// VirtualExtent the full row area height, when a virtual loop fills the
@@ -1094,7 +1105,7 @@ func (*Table) Kind() string { return "Table" }
 func (c *Table) namedProps() []NamedProp {
 	return append(c.propsExcept("Table",
 		"striped", "showHeader", "stickyHeader", "rowHeight", "headerHeight",
-		"sortColumn", "sortAscending", "selectable", "selectedRow", "selectionColor", "resizable"),
+		"sortColumn", "sortAscending", "selectable", "selectedRow", "selectionColor", "resizable", "filter", "groupBy", "frozenColumns"),
 		BoolProp(&c.NodeBase, "striped", DirtyPaint, &c.Striped),
 		BoolProp(&c.NodeBase, "showHeader", DirtyLayout, &c.ShowHeader),
 		BoolProp(&c.NodeBase, "stickyHeader", DirtyLayout, &c.StickyHeader),
@@ -1106,6 +1117,9 @@ func (c *Table) namedProps() []NamedProp {
 		NumberProp(&c.NodeBase, "selectedRow", DirtyPaint, &c.SelectedRow),
 		ColorProp(&c.NodeBase, "selectionColor", DirtyPaint, &c.SelectionColor),
 		BoolProp(&c.NodeBase, "resizable", DirtyPaint, &c.Resizable),
+		StringProp(&c.NodeBase, "filter", &c.Filter),
+		StringProp(&c.NodeBase, "groupBy", &c.GroupKey),
+		NumberProp(&c.NodeBase, "frozenColumns", DirtyLayout, &c.FrozenColumns),
 	)
 }
 
@@ -1168,17 +1182,22 @@ func (c *TableRow) namedProps() []NamedProp { return c.props("TableRow") }
 // date).
 type TableCell struct {
 	Component
-	Value Prop[string]
-	Align Prop[string]
+	Value    Prop[string]
+	Align    Prop[string]
+	Editable Prop[bool]
+	// Editing is true while the inline editor holds the cell; Text is the edit
+	// buffer then and Value stays the committed text.
+	Editing bool
 }
 
 // Kind implements Node.
 func (*TableCell) Kind() string { return "TableCell" }
 
 func (c *TableCell) namedProps() []NamedProp {
-	return append(c.propsExcept("TableCell", "value", "align"),
+	return append(c.propsExcept("TableCell", "value", "align", "editable"),
 		ScalarProp(&c.NodeBase, "value", DirtyLayout, &c.Value),
 		EnumProp(&c.NodeBase, "align", DirtyPaint, &c.Align, AlignValues),
+		BoolProp(&c.NodeBase, "editable", DirtyPaint, &c.Editable),
 	)
 }
 

@@ -151,10 +151,10 @@ var props = map[string][]string{
 	"List":             {},
 	"ListItem":         {"label", "supporting", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "labelColor", "supportingColor", "disabled", "selected"},
 	"TreeItem":         {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "labelColor", "disabled", "selected", "expanded"},
-	"Table":            {"variant", "striped", "showHeader", "stickyHeader", "rowHeight", "headerHeight", "sortColumn", "sortAscending", "selectable", "selectedRow", "selectionColor", "resizable"},
+	"Table":            {"variant", "striped", "showHeader", "stickyHeader", "rowHeight", "headerHeight", "sortColumn", "sortAscending", "selectable", "selectedRow", "selectionColor", "resizable", "filter", "groupBy", "frozenColumns"},
 	"TableColumn":      {"label", "icon", "filledIcon", "columnKey", "align", "sortable", "numeric"},
 	"TableRow":         {"selected", "disabled"},
-	"TableCell":        {"value", "icon", "filledIcon", "align"},
+	"TableCell":        {"value", "icon", "filledIcon", "align", "editable"},
 	"Menu":             {},
 	"MenuItem":         {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "disabled", "selected", "open"},
 	"Menubar":          {},
@@ -402,14 +402,14 @@ func TypeOfFor(kind, name string) PropType {
 // TypeOf returns the literal type of a component property.
 func TypeOf(name string) PropType {
 	switch name {
-	case "disabled", "readOnly", "checked", "selected", "expanded", "show", "showCopy", "showTooltip", "animated", "obscureText", "autoFocus", "resizable", "wrap", "truncate", "devtools", "error", "open", "multiple", "searchable",
+	case "disabled", "readOnly", "checked", "selected", "expanded", "show", "showCopy", "showTooltip", "animated", "obscureText", "autoFocus", "resizable", "wrap", "truncate", "devtools", "error", "open", "multiple", "searchable", "editable",
 		"filledIcon", "filledLeadingIcon", "filledTrailingIcon",
 		"sortable", "numeric", "striped", "showHeader", "stickyHeader", "sortAscending",
 		"grid", "axis", "legend", "values", "stacked", "horizontal", "smooth", "points",
 		"disablePan", "disableZoom", "reverseTileColors":
 		return Bool
 	case "value", "end", "center", "min", "max", "step", "length", "spacing", "gap", "size", "hourFormat", "separatorSize",
-		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink",
+		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink", "frozenColumns",
 		"innerRadius", "startAngle", "thickness", "zoom",
 		"barRadius", "barGap", "barBorderThickness", "fontSize", "scrollback",
 		"leadingIconSize", "leadingIconWidth", "leadingIconHeight",

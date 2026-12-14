@@ -215,6 +215,9 @@ type interactor struct {
 	// glow lives there and the tick below fades it out.
 	overscrollNode tree.Node
 
+	// editingCell is the table cell whose inline editor owns the keyboard.
+	editingCell *tree.TableCell
+
 	// Dismissible state: the wrapper under the press, where the press landed,
 	// whether it has become a swipe, and the slide running after release.
 	dismissNode       *tree.Dismissible
@@ -336,6 +339,10 @@ func (i *interactor) resetPointerState() {
 	if i.overscrollNode != nil {
 		i.overscrollNode.Base().ClearOverscroll()
 		i.overscrollNode = nil
+	}
+	if i.editingCell != nil {
+		i.editingCell.CancelEdit()
+		i.editingCell = nil
 	}
 	i.dismissNode, i.dismissAnim = nil, nil
 	i.dismissMoved, i.dismissFire = false, false
@@ -521,7 +528,7 @@ func tableTarget(n tree.Node) bool {
 	default:
 		if cell := cellAt(n); cell != nil {
 			if t := tableOf(cell); t != nil {
-				return t.SelectableMode() != tree.SelectNone
+				return t.SelectableMode() != tree.SelectNone || cell.Editable.Get()
 			}
 		}
 	}
@@ -1742,6 +1749,9 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		i.toggleSort(n)
 	case "TableCell":
 		i.selectRow(n)
+		if cell, ok := n.(*tree.TableCell); ok && cell.Editable.Get() {
+			i.startCellEdit(cell)
+		}
 	case "LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart", "GaugeChart":
 		i.selectChartPoint(n, x, y)
 	case "NavigationItem":
@@ -2737,6 +2747,81 @@ func (i *interactor) activateSegment(n tree.Node, c *tree.Component) {
 
 // toggleSort flips a table's sort when its header is pressed: the same column
 // reverses, a new column starts ascending.
+// startCellEdit opens a cell's inline editor and gives it the keyboard.
+func (i *interactor) startCellEdit(cell *tree.TableCell) {
+	if cell == nil || !cell.Editable.Get() {
+		return
+	}
+	if i.editingCell != nil && i.editingCell != cell {
+		i.commitCellEdit(i.editingCell)
+	}
+	if !cell.BeginEdit() {
+		return
+	}
+	i.editingCell = cell
+	i.setKbd(cell.Base().Node())
+	// The press may already have made the cell the keyboard target before it
+	// became a text field, so setKbd returned early; give the editor focus.
+	if i.focus != &cell.Component {
+		i.setFocus(&cell.Component)
+	}
+	i.markDirty()
+}
+
+// commitCellEdit commits a cell's buffer, emits the table's CellEdit event when
+// the value changed, and releases the editing marker.
+func (i *interactor) commitCellEdit(cell *tree.TableCell) {
+	if cell == nil || !cell.Editing {
+		return
+	}
+	value, changed := cell.CommitEdit()
+	if i.editingCell == cell {
+		i.editingCell = nil
+	}
+	if changed {
+		i.emitCellEdit(cell, value)
+	}
+	i.markDirty()
+}
+
+// cancelCellEdit discards a cell's buffer and releases the editing marker.
+func (i *interactor) cancelCellEdit(cell *tree.TableCell) {
+	if cell == nil || !cell.Editing {
+		return
+	}
+	cell.CancelEdit()
+	if i.editingCell == cell {
+		i.editingCell = nil
+	}
+	i.markDirty()
+}
+
+// emitCellEdit tells a table that one of its editable cells committed a new
+// value. Row and Column are display indexes, matching the rows the reader sees.
+func (i *interactor) emitCellEdit(cell *tree.TableCell, value string) {
+	n := cell.Base().Node()
+	row, ok := n.Base().Parent().(*tree.TableRow)
+	if !ok {
+		return
+	}
+	table, ok := row.Base().Parent().(*tree.Table)
+	if !ok {
+		return
+	}
+	rowIdx := table.RowIndex(row)
+	colIdx := -1
+	for idx, c := range tree.CellNodes(row) {
+		if c == cell {
+			colIdx = idx
+			break
+		}
+	}
+	if rowIdx < 0 || colIdx < 0 {
+		return
+	}
+	table.CellEdit.Emit(tree.CellEditEvent{Row: rowIdx, Column: colIdx, Value: value})
+}
+
 func (i *interactor) toggleSort(n tree.Node) {
 	tc, ok := n.(*tree.TableColumn)
 	if !ok || !tc.Sortable.Get() {
@@ -3593,6 +3678,22 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 			return
 		}
 	}
+	if cell := i.editingCell; cell != nil && cell.Editing {
+		switch k {
+		case tree.KeyEnter:
+			i.commitCellEdit(cell)
+			i.setKbd(nil)
+			i.setFocus(nil)
+			i.markDirty()
+			return
+		case tree.KeyEscape:
+			i.cancelCellEdit(cell)
+			i.setKbd(nil)
+			i.setFocus(nil)
+			i.markDirty()
+			return
+		}
+	}
 	// A terminal owns the keyboard while it has focus: Tab, Escape and the
 	// control letters belong to the shell, not to focus traversal or copy.
 	if term, ok := i.kbd.(*tree.Terminal); ok && i.focus == nil {
@@ -3898,6 +3999,9 @@ func isTextField(c *tree.Component) bool {
 		return ok && sel.Searchable.Get()
 	case "CommandPalette":
 		return true
+	case "TableCell":
+		cell, ok := n.(*tree.TableCell)
+		return ok && cell.Editing
 	}
 	return false
 }
@@ -4132,6 +4236,10 @@ func (i *interactor) clearFormError(n tree.Node) {
 // form, otherwise it is the field's own onSubmit value event.
 func (i *interactor) submitField(f *tree.Component) {
 	if f == nil {
+		return
+	}
+	if cell, ok := f.Base().Node().(*tree.TableCell); ok && cell.Editing {
+		i.commitCellEdit(cell)
 		return
 	}
 	if form := formAt(f.Base().Node()); form != nil {
@@ -4916,6 +5024,101 @@ func (i *interactor) hit(x, y float64) tree.Node {
 	return found
 }
 
+// frozenTableHit finds the frozen header column or row cell drawn at a point
+// inside a table's leading frozen strip. The strip is painted above the
+// scrolled content, so it takes presses before the normal child walk.
+func frozenTableHit(t *tree.Table, box, clip tree.Rect, x, y float64) tree.Node {
+	n := t.FrozenCount()
+	if n <= 0 {
+		return nil
+	}
+	cols := t.TableColumns()
+	widths := t.ColumnWidths()
+	if len(cols) < n || len(widths) < n {
+		return nil
+	}
+	total := 0.0
+	for i := 0; i < n; i++ {
+		total += widths[i]
+	}
+	if total <= 0 {
+		return nil
+	}
+	pe, be := t.Base().PaddingEdges(), t.Base().BorderEdges()
+	rtl := t.Base().RTL()
+	regionX := box.X + pe.Left + be.Left
+	if rtl {
+		regionX = box.Right() - pe.Right - be.Right - total
+	}
+	region := intersectRect(clip, tree.Rect{X: regionX, Y: box.Y, W: total, H: box.H})
+	if !region.Contains(x, y) {
+		return nil
+	}
+	_, oy := t.Base().ScrollShift()
+	hh := t.HeaderBand()
+	sticky := hh > 0 && t.StickyHeader.Get()
+	if hh > 0 && len(cols) > 0 {
+		hb := cols[0].Base().Bounds()
+		hy := box.Y + hb.Y
+		if !sticky {
+			hy += oy
+		}
+		if region.Contains(x, y) && y >= hy && y < hy+hb.H {
+			if i := frozenColumnIndex(regionX, total, widths, n, rtl, x); i >= 0 {
+				return cols[i]
+			}
+		}
+	}
+	rowsClip := clip
+	if sticky && len(cols) > 0 {
+		top := box.Y + cols[0].Base().Bounds().Y + hh
+		rowsClip = intersectRect(clip, tree.Rect{X: box.X, Y: top, W: box.W, H: box.Bottom() - top})
+	}
+	if !rowsClip.Contains(x, y) {
+		return nil
+	}
+	j := frozenColumnIndex(regionX, total, widths, n, rtl, x)
+	if j < 0 {
+		return nil
+	}
+	for _, row := range t.TableRows() {
+		rb := row.Base().Bounds()
+		ry := box.Y + rb.Y + oy
+		if y < ry || y >= ry+rb.H {
+			continue
+		}
+		cells := tree.CellNodes(row)
+		if j < len(cells) {
+			return cells[j]
+		}
+		return nil
+	}
+	return nil
+}
+
+// frozenColumnIndex maps an x inside the frozen strip to one of the frozen
+// columns, counting from the leading edge in the table's direction.
+func frozenColumnIndex(regionX, total float64, widths []float64, n int, rtl bool, x float64) int {
+	if !rtl {
+		left := regionX
+		for i := 0; i < n; i++ {
+			if x >= left && x < left+widths[i] {
+				return i
+			}
+			left += widths[i]
+		}
+		return -1
+	}
+	right := regionX + total
+	for i := 0; i < n; i++ {
+		if x <= right && x > right-widths[i] {
+			return i
+		}
+		right -= widths[i]
+	}
+	return -1
+}
+
 // panelHitPlace gives a popover panel the same bounds and clip paint gives it,
 // so a press on the floating surface lands where it is drawn. ox, oy is the
 // parent's absolute origin, and anchor its absolute box.
@@ -4986,6 +5189,12 @@ func walkHit(b *tree.NodeBase, ox, oy float64, x, y float64, clip, scroll tree.R
 	if b.ScrollAxis() != tree.AxisNone && b.ClipsChildren() {
 		scroll = intersectRect(scroll, inner)
 	}
+	if t, ok := b.Node().(*tree.Table); ok {
+		if hit := frozenTableHit(t, box, kidClip, x, y); hit != nil {
+			*found = hit
+			return
+		}
+	}
 	kids := b.PaintOrder()
 	for n := len(kids) - 1; n >= 0; n-- {
 		kb := kids[n].Bounds()
@@ -5031,6 +5240,12 @@ func walkHitOffset(b *tree.NodeBase, ox, oy float64, bounds tree.Rect, x, y floa
 	}
 	if b.ScrollAxis() != tree.AxisNone && b.ClipsChildren() {
 		scroll = intersectRect(scroll, inner)
+	}
+	if t, ok := b.Node().(*tree.Table); ok {
+		if hit := frozenTableHit(t, box, kidClip, x, y); hit != nil {
+			*found = hit
+			return
+		}
 	}
 	kids := b.PaintOrder()
 	for n := len(kids) - 1; n >= 0; n-- {
@@ -5101,6 +5316,11 @@ func (i *interactor) windowH() float64 {
 func (i *interactor) setFocus(c *tree.Component) {
 	if i.focus == c {
 		return
+	}
+	if old := i.focus; old != nil {
+		if cell, ok := old.Base().Node().(*tree.TableCell); ok && cell.Editing {
+			i.commitCellEdit(cell)
+		}
 	}
 	if i.selMenu != nil && i.selMenu != c {
 		i.closeSelMenu()
@@ -5424,6 +5644,9 @@ func (i *interactor) commitNumber(nf *tree.NumberField) {
 // would swallow the control's click.
 func fieldAt(n tree.Node) *tree.Component {
 	for n != nil {
+		if cell, ok := n.(*tree.TableCell); ok && cell.Editing {
+			return &cell.Component
+		}
 		switch n.Kind() {
 		case "TextField", "NumberField", "OTPField", "SearchBar", "TextArea":
 			return comp(n)

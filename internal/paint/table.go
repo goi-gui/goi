@@ -109,8 +109,24 @@ func (l *List) paintTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
 	for _, i := range t.SelectedRows() {
 		selected[i] = true
 	}
+	var prevRow *tree.TableRow
 	for i, row := range rows {
-		// The layout already resolved the content-driven row height.
+		// The layout already resolved the content-driven row height, including
+		// the group bands that open a new group above the row.
+		y = r.Y + row.Base().Bounds().Y + oy
+		if t.StartsGroup(row, prevRow) {
+			gy := y - tree.TableGroupHeaderHeight
+			label := t.GroupLabel(row)
+			band(tree.Rect{X: contentX, Y: gy, W: contentW, H: tree.TableGroupHeaderHeight},
+				col.SurfaceContainerHigh, rowsClip)
+			align := AlignStart
+			box := tree.Rect{X: contentX + 16, Y: gy, W: contentW - 32, H: tree.TableGroupHeaderHeight}
+			if l.RTL {
+				align = AlignEnd
+			}
+			l.textIn(label, l.style("titleSmall"), col.OnSurfaceVariant, box, align, rowsClip)
+		}
+		prevRow = row
 		rh := row.Base().Bounds().H
 		// A windowed table holds only the visible rows, so the data index is
 		// what stripes and the selection name.
@@ -306,4 +322,199 @@ func (l *List) vLine(x, y, h float64, color uint32, clip tree.Rect) {
 		Rect:  [4]float32{float32(x), float32(y), 1, float32(h)},
 		Color: color, Clip: clipArr(clip),
 	})
+}
+
+// paintTableCellEditor draws the inline editor over an editable cell: an
+// opaque surface with a primary outline, the edit buffer and the caret. The
+// cell's usual children stay underneath, so nothing has to rebuild the row.
+func (l *List) paintTableCellEditor(cell *tree.TableCell, r tree.Rect, clip tree.Rect) {
+	col := l.Theme.Colors
+	l.fillRect(r, col.SurfaceContainerHighest, 4, col.Primary, 2, clip)
+	style := l.style("bodyMedium")
+	box := tree.Rect{X: r.X + 12, Y: r.Y, W: r.W - 24, H: r.H}
+	if box.W <= 0 {
+		return
+	}
+	textClip := intersect(clip, box)
+	text := cell.Text.Get()
+	shift := 0.0
+	if cell.Focused && !l.RTL {
+		shift = textShift(fieldCaretX(l, &cell.Component, style), box.W)
+	}
+	cell.TextScroll = shift
+	align := AlignStart
+	if l.RTL {
+		align = AlignEnd
+	}
+	if text != "" {
+		l.textIn(text, style, col.OnSurface,
+			tree.Rect{X: box.X - shift, Y: box.Y, W: box.W + shift, H: box.H}, align, textClip)
+	}
+	if cell.Focused && cell.CaretBlink {
+		caretX := box.X - shift + fieldCaretX(l, &cell.Component, style)
+		l.Ops = append(l.Ops, Op{
+			Kind: Fill, Shape: RoundedRect,
+			Rect:  [4]float32{float32(caretX), float32(box.Y + box.H/2 - 10), 2, 20},
+			Color: col.Primary, Clip: clipArr(textClip),
+		})
+	}
+}
+
+// paintFrozenTable repaints the leading frozen columns above the horizontally
+// scrolled table: an opaque surface in the frozen strip, the header and row
+// cells at their unscrolled positions, and the same row bands behind them.
+func (l *List) paintFrozenTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
+	n := t.FrozenCount()
+	if n <= 0 {
+		return
+	}
+	cols := t.TableColumns()
+	widths := t.ColumnWidths()
+	if len(cols) < n || len(widths) < n {
+		return
+	}
+	total := 0.0
+	for i := 0; i < n; i++ {
+		total += widths[i]
+	}
+	if total <= 0 {
+		return
+	}
+	view := t.Base().ScrollViewport(r)
+	tableClip := intersect(clip, view)
+	if tableClip.W <= 0 || tableClip.H <= 0 {
+		return
+	}
+	pe, be := t.Base().PaddingEdges(), t.Base().BorderEdges()
+	var regionX float64
+	if l.RTL {
+		regionX = r.Right() - pe.Right - be.Right - total
+	} else {
+		regionX = r.X + pe.Left + be.Left
+	}
+	regionClip := intersect(tableClip, tree.Rect{X: regionX, Y: tableClip.Y, W: total, H: tableClip.H})
+	if regionClip.W <= 0 {
+		return
+	}
+	col := l.Theme.Colors
+	baseColor := col.Surface
+	switch variant(&t.Component, "outlined") {
+	case "filled":
+		baseColor = col.SurfaceContainerLow
+	case "plain":
+		baseColor = col.Surface
+	}
+	l.fillRect(tree.Rect{X: regionX, Y: tableClip.Y, W: total, H: tableClip.H},
+		baseColor, 0, 0, 0, tableClip)
+
+	_, oy := t.Base().ScrollShift()
+	hh := t.HeaderBand()
+	sticky := hh > 0 && t.StickyHeader.Get()
+	rowsClip := tableClip
+	if sticky {
+		rowsClip = t.RowsClip(r, tableClip)
+	}
+	headerY := r.Y + hh
+	if len(cols) > 0 {
+		headerY = r.Y + cols[0].Base().Bounds().Y
+	}
+	if hh > 0 {
+		if !sticky {
+			headerY += oy
+		}
+		l.fillRect(tree.Rect{X: regionX, Y: headerY, W: total, H: hh},
+			withAlpha(col.OnSurface, 0.04), 0, 0, 0, tableClip)
+		l.hLine(regionX, headerY+hh, total, col.OutlineVariant, tableClip)
+	} else {
+		headerY = r.Y
+	}
+
+	rows := t.TableRows()
+	selected := make(map[int]bool, len(rows))
+	for _, i := range t.SelectedRows() {
+		selected[i] = true
+	}
+	prevRow := (*tree.TableRow)(nil)
+	for i, row := range rows {
+		rh := row.Base().Bounds().H
+		y := r.Y + row.Base().Bounds().Y + oy
+		idx := i
+		if t.Virtual {
+			idx = row.VirtualIndex
+		}
+		if t.StartsGroup(row, prevRow) {
+			gy := y - tree.TableGroupHeaderHeight
+			l.fillRect(tree.Rect{X: regionX, Y: gy, W: total, H: tree.TableGroupHeaderHeight},
+				col.SurfaceContainerHigh, 0, 0, 0, rowsClip)
+			label := t.GroupLabel(row)
+			align := AlignStart
+			if l.RTL {
+				align = AlignEnd
+			}
+			l.textIn(label, l.style("titleSmall"), col.OnSurfaceVariant,
+				tree.Rect{X: regionX + 16, Y: gy, W: total - 32, H: tree.TableGroupHeaderHeight}, align, rowsClip)
+		}
+		prevRow = row
+		if selected[idx] {
+			band := col.SecondaryContainer
+			if v := t.SelectionColor.Get(); v != 0 {
+				band = v
+			}
+			l.fillRect(tree.Rect{X: regionX, Y: y, W: total, H: rh}, band, 0, 0, 0, rowsClip)
+		} else if t.Striped.Get() && idx%2 == 1 {
+			l.fillRect(tree.Rect{X: regionX, Y: y, W: total, H: rh},
+				withAlpha(col.OnSurface, 0.03), 0, 0, 0, rowsClip)
+		}
+	}
+
+	// The header columns stay at the leading edge.
+	if hh > 0 {
+		for i := 0; i < n; i++ {
+			b := cols[i].Base().Bounds()
+			dx := regionX + widths[i]
+			if l.RTL {
+				dx = regionX + total
+				for k := 0; k < i; k++ {
+					dx -= widths[k]
+				}
+			} else {
+				dx = regionX
+				for k := 0; k < i; k++ {
+					dx += widths[k]
+				}
+			}
+			dy := r.Y + b.Y
+			if !sticky {
+				dy += oy
+			}
+			l.walk(cols[i].Base(), dx-b.X, dy-b.Y, regionClip, regionClip)
+		}
+	}
+
+	// The frozen cells of every visible row.
+	cellClip := intersect(regionClip, rowsClip)
+	for _, row := range rows {
+		cells := tree.CellNodes(row)
+		if len(cells) == 0 {
+			continue
+		}
+		rb := row.Base().Bounds()
+		for i := 0; i < n && i < len(cells); i++ {
+			cb := cells[i].Base().Bounds()
+			var dx float64
+			if l.RTL {
+				dx = regionX + total
+				for k := 0; k <= i; k++ {
+					dx -= widths[k]
+				}
+			} else {
+				dx = regionX
+				for k := 0; k < i; k++ {
+					dx += widths[k]
+				}
+			}
+			dy := r.Y + rb.Y + cb.Y + oy
+			l.walk(cells[i].Base(), dx-cb.X, dy-cb.Y, cellClip, cellClip)
+		}
+	}
 }

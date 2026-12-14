@@ -656,6 +656,12 @@ func (l *List) paintOverlay(b *tree.NodeBase, r tree.Rect, clip tree.Rect) {
 	if ri, ok := b.Node().(*tree.RefreshIndicator); ok {
 		l.paintRefreshIndicator(ri, r, clip)
 	}
+	if t, ok := b.Node().(*tree.Table); ok {
+		l.paintFrozenTable(t, r, clip)
+	}
+	if cell, ok := b.Node().(*tree.TableCell); ok && cell.Editing {
+		l.paintTableCellEditor(cell, r, clip)
+	}
 }
 
 // paintContent draws one node's own visuals: its shadow, its fill and its

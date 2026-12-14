@@ -14,6 +14,18 @@ const (
 	TableColumnMin = 80.0
 )
 
+// CellEditEvent is a committed inline cell change. Row and Column are display
+// indexes: after filtering, sorting and column moves, they are what the table
+// currently shows.
+type CellEditEvent struct {
+	Row, Column int
+	Value       string
+}
+
+// TableGroupHeaderHeight is the band above a group; layout reserves it and
+// paint draws the label in it.
+const TableGroupHeaderHeight = 36.0
+
 // TableColumns returns the TableColumn children, in declaration order.
 func (t *Table) TableColumns() []*TableColumn {
 	var out []*TableColumn
@@ -83,41 +95,75 @@ func (t *Table) TableRows() []*TableRow {
 		}
 		rows = append(rows, c)
 	}
+	// Filtering is a display concern: rows keep their nodes and cells, only
+	// the list paint, layout and hit-testing read is narrowed.
+	if tokens := strings.Fields(strings.ToLower(t.Filter.Get())); len(tokens) > 0 {
+		kept := rows[:0]
+		for _, row := range rows {
+			var text strings.Builder
+			for _, cell := range CellNodes(row) {
+				text.WriteString(strings.ToLower(cell.Value.Get()))
+				text.WriteByte(' ')
+			}
+			hay := text.String()
+			match := true
+			for _, tok := range tokens {
+				if !strings.Contains(hay, tok) {
+					match = false
+					break
+				}
+			}
+			if match {
+				kept = append(kept, row)
+			}
+		}
+		rows = kept
+	}
 	col := t.SortIndex()
-	if col < 0 || len(rows) < 2 || t.Virtual {
-		// A windowed table only holds part of the data; sorting the window
-		// would scramble it. The app sorts the store and lets the fill rebuild
-		// the window in the new order.
+	if t.Virtual {
+		// A windowed table only holds part of the data; sorting or grouping
+		// the window would scramble it. The app sorts the store instead.
 		return rows
 	}
-	numeric := false
-	if cols := t.TableColumns(); col < len(cols) {
-		numeric = cols[col].Numeric.Get()
-	}
-	asc := t.SortAscending.Get()
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := CellValue(rows[i], col), CellValue(rows[j], col)
-		// Two numeric values compare as numbers whether or not the column says
-		// `numeric`, so `value: 42` sorts after `value: 7`; anything else
-		// compares as text, which is what a mixed column wants.
-		if af, aok := numberIn(a); aok {
-			if bf, bok := numberIn(b); bok {
-				if asc {
-					return af < bf
+	if col >= 0 && len(rows) >= 2 {
+		numeric := false
+		if cols := t.TableColumns(); col < len(cols) {
+			numeric = cols[col].Numeric.Get()
+		}
+		asc := t.SortAscending.Get()
+		sort.SliceStable(rows, func(i, j int) bool {
+			a, b := CellValue(rows[i], col), CellValue(rows[j], col)
+			// Two numeric values compare as numbers whether or not the column says
+			// `numeric`, so `value: 42` sorts after `value: 7`; anything else
+			// compares as text, which is what a mixed column wants.
+			if af, aok := numberIn(a); aok {
+				if bf, bok := numberIn(b); bok {
+					if asc {
+						return af < bf
+					}
+					return af > bf
 				}
-				return af > bf
+			} else if numeric {
+				// A numeric column with one unparsable value keeps a stable order.
+				if _, bok := numberIn(b); bok {
+					return false
+				}
 			}
-		} else if numeric {
-			// A numeric column with one unparsable value keeps a stable order.
-			if _, bok := numberIn(b); bok {
-				return false
+			if asc {
+				return strings.ToLower(a) < strings.ToLower(b)
 			}
+			return strings.ToLower(a) > strings.ToLower(b)
+		})
+	}
+	// Groups stay contiguous; the sort above still decides the order inside
+	// each group, and the group order follows the value.
+	if len(rows) > 1 {
+		if gi := t.GroupIndex(); gi >= 0 {
+			sort.SliceStable(rows, func(i, j int) bool {
+				return strings.ToLower(CellValue(rows[i], gi)) < strings.ToLower(CellValue(rows[j], gi))
+			})
 		}
-		if asc {
-			return strings.ToLower(a) < strings.ToLower(b)
-		}
-		return strings.ToLower(a) > strings.ToLower(b)
-	})
+	}
 	return rows
 }
 
@@ -158,6 +204,180 @@ func (t *Table) SortBy(key string, ascending bool) bool {
 	}
 	return false
 }
+
+// SetFilter narrows the rows to those whose values contain every whitespace-
+// separated word in query. An empty query shows every row.
+func (t *Table) SetFilter(query string) {
+	if t == nil {
+		return
+	}
+	t.Filter.Set(query)
+	t.MarkDirty(DirtyLayout)
+}
+
+// GroupBy groups the rows by the values of the column with key. It reports
+// false when no column declares that key. An empty key clears grouping.
+func (t *Table) GroupBy(key string) bool {
+	if t == nil {
+		return false
+	}
+	if key == "" {
+		t.GroupKey.Set("")
+		t.MarkDirty(DirtyLayout)
+		return true
+	}
+	for _, c := range t.TableColumns() {
+		if c.Key.Get() == key {
+			t.GroupKey.Set(key)
+			t.MarkDirty(DirtyLayout)
+			return true
+		}
+	}
+	return false
+}
+
+// ColumnWidths returns the layout widths of the columns in display order. It
+// reads the header columns, or the first row's cells when the header is hidden.
+func (t *Table) ColumnWidths() []float64 {
+	if t == nil {
+		return nil
+	}
+	cols := t.TableColumns()
+	if len(cols) == 0 {
+		return nil
+	}
+	out := make([]float64, len(cols))
+	if t.HeaderBand() > 0 && cols[0].Base().Bounds().W > 0 {
+		for i, c := range cols {
+			out[i] = c.Base().Bounds().W
+		}
+		return out
+	}
+	for _, row := range t.TableRows() {
+		cells := CellNodes(row)
+		for i := 0; i < len(out) && i < len(cells); i++ {
+			out[i] = cells[i].Base().Bounds().W
+		}
+		if out[0] > 0 {
+			return out
+		}
+	}
+	return out
+}
+
+// FrozenCount returns how many leading columns stay fixed while scrolling,
+// clamped to the columns the table has.
+func (t *Table) FrozenCount() int {
+	if t == nil {
+		return 0
+	}
+	n := int(t.FrozenColumns.Get())
+	if cols := len(t.TableColumns()); n > cols {
+		n = cols
+	}
+	if n < 0 {
+		n = 0
+	}
+	return n
+}
+
+// GroupIndex returns the column index grouping uses, or -1.
+func (t *Table) GroupIndex() int {
+	if t == nil || t.GroupKey.Get() == "" {
+		return -1
+	}
+	for i, c := range t.TableColumns() {
+		if c.Key.Get() == t.GroupKey.Get() {
+			return i
+		}
+	}
+	return -1
+}
+
+// GroupLabel returns a row's group value, "" when grouping is off.
+func (t *Table) GroupLabel(row *TableRow) string {
+	i := t.GroupIndex()
+	if i < 0 || row == nil {
+		return ""
+	}
+	return CellValue(row, i)
+}
+
+// StartsGroup reports whether row opens a new group after prev.
+func (t *Table) StartsGroup(row, prev *TableRow) bool {
+	return t.GroupIndex() >= 0 && row != nil && (prev == nil ||
+		!strings.EqualFold(t.GroupLabel(prev), t.GroupLabel(row)))
+}
+
+// MoveColumn moves a column and every row's matching cell from one display
+// position to another. The sorted column follows its column. It reports false
+// for an out-of-range move.
+func (t *Table) MoveColumn(from, to int) bool {
+	if t == nil {
+		return false
+	}
+	cols := t.TableColumns()
+	if from < 0 || from >= len(cols) || to < 0 || to >= len(cols) {
+		return false
+	}
+	if from == to {
+		return true
+	}
+	old := make([]*TableColumn, len(cols))
+	copy(old, cols)
+	moved := make([]*TableColumn, 0, len(cols))
+	moved = append(moved, old[:from]...)
+	moved = append(moved, old[from+1:]...)
+	moved = append(moved[:to], append([]*TableColumn{old[from]}, moved[to:]...)...)
+	pos := 0
+	for i, k := range t.kids {
+		if k.Node().Kind() == "TableColumn" {
+			t.kids[i] = &moved[pos].NodeBase
+			pos++
+		}
+	}
+	for _, row := range t.TableRows() {
+		cells := CellNodes(row)
+		if from >= len(cells) || to >= len(cells) {
+			continue
+		}
+		movedCells := make([]*TableCell, 0, len(cells))
+		movedCells = append(movedCells, cells[:from]...)
+		movedCells = append(movedCells, cells[from+1:]...)
+		movedCells = append(movedCells[:to], append([]*TableCell{cells[from]}, movedCells[to:]...)...)
+		pos = 0
+		for i, k := range row.Base().kids {
+			if k.Node().Kind() == "TableCell" {
+				row.Base().kids[i] = &movedCells[pos].NodeBase
+				pos++
+			}
+		}
+	}
+	if sc := int(t.SortColumn.Get()); sc >= 0 && sc < len(old) {
+		want := old[sc]
+		for i, c := range moved {
+			if c == want {
+				t.SortColumn.Set(float64(i))
+				break
+			}
+		}
+	}
+	t.MarkDirty(DirtyLayout)
+	return true
+}
+
+// MoveColumnByKey moves the column with key to a display position.
+func (t *Table) MoveColumnByKey(key string, to int) bool {
+	for i, c := range t.TableColumns() {
+		if c.Key.Get() == key {
+			return t.MoveColumn(i, to)
+		}
+	}
+	return false
+}
+
+// OnCellEdit subscribes to committed inline edits.
+func (t *Table) OnCellEdit(fn func(CellEditEvent)) (off func()) { return t.CellEdit.On(fn) }
 
 // Rows returns the rows in display order, as the shared component type.
 func (t *Table) Rows() []*Component {
@@ -501,6 +721,68 @@ func CellNodes(row *TableRow) []*TableCell {
 		}
 	}
 	return out
+}
+
+// firstText returns the first Text child a cell displays, if any.
+func (c *TableCell) firstText() *Text {
+	for _, k := range c.Kids() {
+		if t, ok := k.Node().(*Text); ok {
+			return t
+		}
+	}
+	return nil
+}
+
+// BeginEdit opens the inline editor when the cell is editable. Value seeds the
+// edit buffer, and the first Text child is the fallback when Value is empty.
+func (c *TableCell) BeginEdit() bool {
+	if c == nil || !c.Editable.Get() || c.Editing {
+		return false
+	}
+	value := c.Value.Get()
+	if value == "" {
+		if txt := c.firstText(); txt != nil {
+			value = txt.Text.Get()
+		}
+	}
+	c.Editing = true
+	c.Text.Set(value)
+	c.Caret = len(value)
+	c.SelAnchor = -1
+	c.ResetCaretBlink()
+	c.Base().MarkDirty(DirtyPaint)
+	return true
+}
+
+// CommitEdit writes the buffer into Value and the first Text child and closes
+// the editor. It reports whether the value changed.
+func (c *TableCell) CommitEdit() (string, bool) {
+	if c == nil || !c.Editing {
+		return "", false
+	}
+	value := c.Text.Get()
+	changed := value != c.Value.Get()
+	c.Value.Set(value)
+	if txt := c.firstText(); txt != nil {
+		txt.Text.Set(value)
+	}
+	c.Editing = false
+	c.ClearSelection()
+	c.ClearPreedit()
+	c.Base().MarkDirty(DirtyLayout)
+	return value, changed
+}
+
+// CancelEdit closes the editor without changing Value or the visible text.
+func (c *TableCell) CancelEdit() {
+	if c == nil || !c.Editing {
+		return
+	}
+	c.Editing = false
+	c.Text.Set(c.Value.Get())
+	c.ClearSelection()
+	c.ClearPreedit()
+	c.Base().MarkDirty(DirtyPaint)
 }
 
 // CellValue returns the value of a row's cell at a column index, "" when the

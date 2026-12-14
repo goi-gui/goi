@@ -128,7 +128,12 @@ func (e *Engine) tableNatural(b *tree.NodeBase, availW, availH float64) (float64
 		// height of the whole row area.
 		h += t.VirtualExtent
 	} else {
+		var prev *tree.TableRow
 		for _, r := range rows {
+			if t.StartsGroup(r, prev) {
+				h += tree.TableGroupHeaderHeight
+			}
+			prev = r
 			h += e.tableRowHeight(r, widths, tableRowMin(t, r))
 		}
 	}
@@ -172,7 +177,12 @@ func (e *Engine) tableChildren(b *tree.NodeBase, w, h float64) {
 	}
 
 	y := top + hh + t.VirtualLead
+	var prev *tree.TableRow
 	for _, row := range t.TableRows() {
+		if t.StartsGroup(row, prev) {
+			y += tree.TableGroupHeaderHeight
+		}
+		prev = row
 		rh := e.tableRowHeight(row, widths, tableRowMin(t, row))
 		row.SetBounds(tree.Rect{X: left, Y: y, W: rowW, H: rh})
 		// Cells are placed inside the row, so their bounds are row-relative,

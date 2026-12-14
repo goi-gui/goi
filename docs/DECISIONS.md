@@ -3747,3 +3747,16 @@ second deadline covers an app that never draws.
   Unix timestamps. The design builtins (`tn`, `tg`, `formatNumber`,
   `formatPercent`, `formatCurrency`, `formatDate`) and the App methods share the
   same functions, so Go and `.goi` cannot disagree.
+- **Advanced table features stay on the node table, not a parallel data
+  grid.** Filtering and grouping only change `TableRows`, which layout, paint
+  and hit-testing already share, so hidden rows leave no stale cells behind.
+  Group bands are layout-reserved gaps (`TableGroupHeaderHeight`) painted by the
+  table; panic-free hit-testing comes from the rows' real bounds. Column order
+  moves the column and each row's cell node together so selection, sorting and
+  cell values keep their existing meaning. Frozen columns are a paint overlay
+  plus a hit-test pre-pass over the frozen strip; the overlay repaints the
+  surface, header band, stripes and cells at fixed positions over the scrolled
+  content, so no second copy of the tree is needed. Cell editing reuses the
+  common text editing path with a `TableCell` edit buffer and a compact overlay
+  surface; the committed value updates the cell's `value` and first `Text`
+  child and emits a display-indexed `CellEditEvent`.
