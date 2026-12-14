@@ -43,6 +43,11 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"private static native void goiSecureResult(int id, String value, String error);",
 		"static native String goiMediaState();",
 		"static native void goiMediaCommand(String action, long position);",
+		"private static native String goiScheduledNotification();",
+		"handleScheduledNotification(scheduled);",
+		"scheduleNotificationAlarm(",
+		"cancelScheduledNotification(",
+		"GoiAlarmReceiver.class",
 		"GoiMediaService.running",
 		"startForegroundService(new Intent(MainActivity.this, GoiMediaService.class))",
 		"while ((secure = goiSecureRequest()) != null)",
@@ -82,6 +87,7 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"android.permission.WAKE_LOCK",
 		"GoiMediaService",
 		`android:foregroundServiceType="mediaPlayback"`,
+		"GoiAlarmReceiver",
 	} {
 		if !strings.Contains(string(manifest), want) {
 			t.Errorf("the manifest does not carry %q", want)
@@ -91,6 +97,21 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"com", "example", "counter", "GoiMediaService.java"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	receiver, err := os.ReadFile(filepath.Join(project.dir, "app", "src", "main", "java",
+		"com", "example", "counter", "GoiAlarmReceiver.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"class GoiAlarmReceiver extends BroadcastReceiver",
+		"context.checkSelfPermission(\"android.permission.POST_NOTIFICATIONS\")",
+		"R.drawable.ic_stat_goi",
+		"manager.notify(id, builder.build());",
+	} {
+		if !strings.Contains(string(receiver), want) {
+			t.Errorf("the alarm receiver does not carry %q", want)
+		}
 	}
 	for _, want := range []string{
 		"class GoiMediaService extends Service",
@@ -127,6 +148,8 @@ func TestAndroidInsetsAndBarIconsWiring(t *testing.T) {
 		"ui.TakeMediaState()",
 		"Java_com_example_counter_MainActivity_goiMediaCommand",
 		"ui.SetMediaCommand(",
+		"Java_com_example_counter_MainActivity_goiScheduledNotification",
+		"ui.TakeScheduledNotification()",
 		"Java_com_example_counter_MainActivity_goiPermissionRequest",
 		"Java_com_example_counter_MainActivity_goiPermissionResult",
 		"Java_com_example_counter_MainActivity_goiFileRequest",

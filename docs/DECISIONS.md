@@ -3805,3 +3805,14 @@ second deadline covers an app that never draws.
   bitmap slots so the renderer updates the atlas region in place instead of
   allocating a new image every frame. Painting is clipped to the canvas box and
   radius; repaint follows normal dirty tracking and `Invalidate()`.
+- **Scheduled notifications use OS alarms on Android and a process timer on
+  desktop.** `NotifyAt` returns an ID and `CancelNotification` removes it; the
+  desktop flavor keeps a `time.AfterFunc` map for as long as the process runs,
+  since no cross-platform desktop scheduler exists without a background service.
+  Android queues JSON schedule/cancel requests through the existing 200ms poll;
+  the generated activity arms `AlarmManager` (exact when permitted, otherwise
+  `setAndAllowWhileIdle`) and a generated `GoiAlarmReceiver` posts the
+  notification from intent extras, so delivery does not depend on the app
+  process staying alive. IDs are timestamp-derived so a restarted process is
+  unlikely to replace an old alarm. Notification permission requests hold both
+  immediate notes and pending schedules until answered.
