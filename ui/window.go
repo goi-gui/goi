@@ -71,6 +71,15 @@ func (w *Window) SetReducedMotion(on bool) {
 	}
 }
 
+// Router returns the window's one root Router, or nil when the design has
+// none. Nested routers live inside its pages and are reached by their id.
+func (w *Window) Router() *Router {
+	if w == nil || w.tree == nil {
+		return nil
+	}
+	return w.tree.RootRouter()
+}
+
 // noteMissingFonts checks the effective family of every node. A family the app
 // did not register (and not the built-in Roboto) draws with Roboto and gets one
 // warning, so a typo is visible instead of silent.

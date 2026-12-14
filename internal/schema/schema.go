@@ -165,11 +165,26 @@ var ScrollMethods = []string{
 	"autoScroll", "autoScrollSmooth",
 }
 
+// RouterMethods are the Router actions an event can call through the window's
+// `router` handle or a Router element's id, as in `router.push("/users")`.
+var RouterMethods = []string{"push", "replace", "back", "forward", "reset", "openURL"}
+
+// RouterMethod reports whether name is a Router action.
+func RouterMethod(name string) bool {
+	for _, m := range RouterMethods {
+		if m == name {
+			return true
+		}
+	}
+	return false
+}
+
 // NodeMethods are the methods an event can call on an element by id, as in
 // `onClick: spin.pause`. They are the transport of an animated Image or SVG,
 // the transport of a player, and the scroll shortcuts.
 var NodeMethods = append([]string{"play", "pause", "stop", "toggle", "seek", "volume",
-	"fullscreen", "windowed", "toggleFullscreen", "audioTrack", "expand", "setObscureText", "show", "clear"},
+	"fullscreen", "windowed", "toggleFullscreen", "audioTrack", "expand", "setObscureText", "show", "clear",
+	"push", "replace", "back", "forward", "reset", "openURL"},
 	ScrollMethods...)
 
 // WindowMethods are the window controls an event can call, as in

@@ -601,6 +601,15 @@ func (t *Tree) eventFunc(b *NodeBase, name string, p *syntax.Property) (funcValu
 				return t.inlineFunc(t.instances[scopeID], lit, ip.Scope)
 			}
 			return funcValue{}, fmt.Errorf("%s.%s: props.%s is not an inline function", b.node.Kind(), name, x.Prop)
+		case "router":
+			method := x.Prop
+			if !schema.RouterMethod(method) {
+				return funcValue{}, fmt.Errorf("%s.%s: router has no method %q", b.node.Kind(), name, method)
+			}
+			return funcValue{call: func(args []any) (any, error) {
+				t.CallRouterMethod(method, args)
+				return nil, nil
+			}}, nil
 		case "window":
 			method := x.Prop
 			if !schema.WindowMethod(method) {
@@ -741,6 +750,10 @@ func (t *Tree) callNodeMethodX(id, method string, args []any) {
 	n, ok := t.ByID(id)
 	if !ok {
 		t.storeErr(fmt.Errorf("goi: no element with id %q", id))
+		return
+	}
+	if router, ok := n.(*Router); ok {
+		t.callRouterMethod(router, method, args)
 		return
 	}
 	if sel, ok := n.(*Select); ok {

@@ -165,6 +165,11 @@ func (p *program) compile() error {
 					p.m.window(method, args)
 				}
 			}),
+			"RouterCall": reflect.ValueOf(func(method string, args []any) {
+				if p.m.router != nil {
+					p.m.router(method, args)
+				}
+			}),
 		},
 	}); err != nil {
 		p.compileErr = err
@@ -644,15 +649,14 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	if stateStore {
 		fmt.Fprintf(&b, "func goiCurrentStore() *goiStore {\nv, ok := %s.Store().(*goiStore)\nif !ok { panic(\"goi: store is not available outside an instance\") }\nreturn v\n}\n\n", storePkg)
 	}
-	if len(inlines) > 0 {
-		writeNodeProxies(&b, storePkg, ids, takenSet)
-	}
+	writeNodeProxies(&b, storePkg)
 	b.WriteString("type goiSetup struct {\nValue func(string) any\nCall func(string, []any) (any, error)\n")
 	if len(inlines) > 0 {
 		b.WriteString("Inline func(int, []any, map[string]any) (any, error)\n")
 	}
 	b.WriteString("BeforeMount func()\nMount func()\nUnmount func()\nSyncProps func()\nSyncStore func()\nProps func() any\nStore func() any\n}\n\n")
 	b.WriteString("func goiNewSetup(goiGet func() map[string]any) *goiSetup {\n")
+	writeProxyVars(&b, takenSet, "\t")
 	if len(st.Props) > 0 {
 		b.WriteString("props := goiProps{}\n")
 		b.WriteString("setProps := func(m map[string]any) {\n")
@@ -1312,7 +1316,7 @@ func argConversion(name, expr, storePkg string) (string, bool) {
 // writeNodeProxies generates the element and window handles an inline body can
 // call: `spin.pause()` and `window.close()`. A method takes any arguments, so
 // the runtime keeps the arity check in one place.
-func writeNodeProxies(b *strings.Builder, pkg string, ids []string, taken map[string]bool) {
+func writeNodeProxies(b *strings.Builder, pkg string) {
 	b.WriteString("type goiNode string\n\n")
 	for _, m := range schema.NodeMethods {
 		fmt.Fprintf(b, "func (n goiNode) %s(goiArgs ...any) { %s.NodeCall(string(n), %q, goiArgs) }\n", m, pkg, m)
@@ -1321,10 +1325,22 @@ func writeNodeProxies(b *strings.Builder, pkg string, ids []string, taken map[st
 	for _, m := range schema.WindowMethods {
 		fmt.Fprintf(b, "func (goiWindow) %s(goiArgs ...any) { %s.WindowCall(%q, goiArgs) }\n", m, pkg, m)
 	}
-	if !taken["window"] {
-		b.WriteString("\nvar window = goiWindow{}\n")
+	b.WriteString("\ntype goiRouter struct{}\n\n")
+	for _, m := range schema.RouterMethods {
+		fmt.Fprintf(b, "func (goiRouter) %s(goiArgs ...any) { %s.RouterCall(%q, goiArgs) }\n", m, pkg, m)
 	}
 	b.WriteString("\n")
+}
+
+// writeProxyVars declares the window and router handles. The generated factory
+// keeps them as locals; the fallback source writes them beside goiInline.
+func writeProxyVars(b *strings.Builder, taken map[string]bool, indent string) {
+	if !taken["window"] {
+		fmt.Fprintf(b, "%svar window = goiWindow{}\n", indent)
+	}
+	if !taken["router"] {
+		fmt.Fprintf(b, "%svar router = goiRouter{}\n", indent)
+	}
 }
 
 // generatedLocal reports a name the factory already uses, so an element id

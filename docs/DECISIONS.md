@@ -3653,3 +3653,11 @@ second deadline covers an app that never draws.
   the high-contrast scheme under the same name as the standard one lets the
   design keep its `theme:` and the change crossfade like any scheme (or snap
   under reduced motion).
+- **One root Router per window, with a direct handle.** Two roots make the
+  window's `router` ambiguous, so the checker and the loader reject a second one;
+  a Router inside a Route is nested and still allowed. Go finds the root with
+  `Window.Router()`, and setup/inline code gets a `router` proxy wired to the
+  tree (`push`, `replace`, `back`, `forward`, `reset`, `openURL`). A nested router
+  keeps its id proxy (`settingsTabs.push(...)`) and composes the outer prefix.
+  The router proxy is emitted inside the generated setup factory, like the
+  window proxy, so no mutable package global is shared across interpreted files.

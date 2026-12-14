@@ -135,6 +135,7 @@ type Scope struct {
 	call    func(string, []any) (any, error)
 	node    func(string, string, []any)
 	window  func(string, []any)
+	router  func(string, []any)
 	// synced is the last DataVersion copied into the interpreted bridge.
 	synced   uint64
 	hasStore bool
@@ -312,6 +313,11 @@ func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataSh
 					s.window(method, args)
 				}
 			}),
+			"RouterCall": reflect.ValueOf(func(method string, args []any) {
+				if s.router != nil {
+					s.router(method, args)
+				}
+			}),
 		},
 	})
 	// The generated bridge and shape types come first: Yaegi rejects a setup
@@ -378,6 +384,7 @@ func (r *Registry) Bind(tr *tree.Tree) {
 		r.m.set = r.set
 		r.m.node = tr.CallNodeMethod
 		r.m.window = tr.CallWindowMethod
+		r.m.router = tr.CallRouterMethod
 	}
 	for _, sc := range r.scopes {
 		switch x := sc.(type) {
@@ -401,6 +408,7 @@ func (r *Registry) bind(sc *Scope) {
 	if r.m != nil {
 		sc.node = r.m.node
 		sc.window = r.m.window
+		sc.router = r.m.router
 	}
 	sc.synced = ^uint64(0)
 	_ = sc.syncStore()

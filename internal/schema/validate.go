@@ -58,6 +58,9 @@ func validateFile(f *syntax.File, entry bool) (*Result, syntax.Diagnostics) {
 	v.checkStores()
 	v.checkProps()
 	v.walk(f.Root, "")
+	if at, ok := v.secondRootRouter(f.Root); ok {
+		v.add(at, at+syntax.Pos(len("Router")), "a window can have one root Router; nest another inside a Route", "")
+	}
 	if v.diag.Empty() {
 		v.walkRefs(f.Root)
 	}
@@ -65,6 +68,41 @@ func validateFile(f *syntax.File, entry bool) (*Result, syntax.Diagnostics) {
 		return nil, v.diag
 	}
 	return &Result{IDs: v.ids}, nil
+}
+
+// secondRootRouter reports the second Router that has no Router above it. A
+// nested Router belongs to its outer page; two roots make the window's single
+// `router` handle ambiguous.
+func (v *validator) secondRootRouter(root *syntax.Element) (syntax.Pos, bool) {
+	first, second := syntax.Pos(-1), syntax.Pos(-1)
+	add := func(at syntax.Pos) {
+		switch {
+		case first < 0 || at < first:
+			second, first = first, at
+		case second < 0 || at < second:
+			second = at
+		}
+	}
+	if root != nil && root.Name == "Router" {
+		add(root.NameAt)
+	}
+	for e := range v.parentOf {
+		if e.Name != "Router" || v.routerAncestor(e) {
+			continue
+		}
+		add(e.NameAt)
+	}
+	return second, second >= 0
+}
+
+// routerAncestor reports whether any element above e is a Router.
+func (v *validator) routerAncestor(e *syntax.Element) bool {
+	for p := v.parentOf[e]; p != nil; p = v.parentOf[p] {
+		if p.Name == "Router" {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateStore checks a `*.store.goi` file: exactly one store, its fields and
@@ -2157,7 +2195,7 @@ func isInlineKnownName(msg string, ids map[string]bool) bool {
 	for _, prefix := range []string{"undefined: ", "undefined selector: "} {
 		if strings.HasPrefix(msg, prefix) {
 			name := strings.TrimPrefix(msg, prefix)
-			if name == "window" || ids[name] {
+			if name == "window" || name == "router" || ids[name] {
 				return true
 			}
 		}
@@ -2850,6 +2888,19 @@ func (v *validator) checkEventRef(e *syntax.Element, ev EventDef, p *syntax.Prop
 			return
 		}
 		v.checkFuncType(e, p.Name, at, end, x.Prop, &syntax.Type{Kind: syntax.TypeFunc, Args: sig.args, Result: sig.result}, ev.Payload, true)
+	case "router":
+		if !RouterMethod(x.Prop) {
+			v.add(at, end, fmt.Sprintf("%s.%s: router has no method %q", e.Name, p.Name, x.Prop),
+				syntax.Suggest(x.Prop, RouterMethods))
+			return
+		}
+		if routerMethodTakesArgs(x.Prop) {
+			v.add(at, end,
+				fmt.Sprintf("%s.%s: router.%s takes arguments; write onClick: func() { router.%s(…) }",
+					e.Name, p.Name, x.Prop, x.Prop), "")
+			return
+		}
+		v.checkNoPayload(e, p.Name, at, end, x.Text(), ev.Payload)
 	case "window":
 		if !WindowMethod(x.Prop) {
 			v.add(at, end, fmt.Sprintf("%s.%s: window has no method %q", e.Name, p.Name, x.Prop),
@@ -2887,7 +2938,17 @@ func MethodTakesArgs(name string) bool { return nodeMethodTakesArgs(name) }
 func nodeMethodTakesArgs(name string) bool {
 	switch name {
 	case "play", "pause", "stop", "toggle", "expand", "clear", "toggleFullscreen",
-		"fullscreen", "windowed":
+		"fullscreen", "windowed", "back", "forward":
+		return false
+	}
+	return true
+}
+
+// routerMethodTakesArgs reports whether a Router action needs an inline call in
+// an event position.
+func routerMethodTakesArgs(name string) bool {
+	switch name {
+	case "back", "forward":
 		return false
 	}
 	return true
@@ -2917,6 +2978,14 @@ func (v *validator) checkNodeMethodTarget(e *syntax.Element, pname string, at, e
 		case "TextField", "SearchBar", "TextArea":
 		default:
 			v.add(at, end, fmt.Sprintf("%s.%s: only a text input has clear", e.Name, pname), "")
+		}
+	case "push", "replace", "reset", "openURL":
+		if target.Name != "Router" {
+			v.add(at, end, fmt.Sprintf("%s.%s: only a Router has %s", e.Name, pname, method), "")
+		}
+	case "back", "forward":
+		if target.Name != "Router" {
+			v.add(at, end, fmt.Sprintf("%s.%s: only a Router has %s", e.Name, pname, method), "")
 		}
 	case "setObscureText":
 		if def.Prop("obscureText") == nil {

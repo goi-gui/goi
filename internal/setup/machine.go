@@ -14,6 +14,7 @@ type machine struct {
 	set        func(string, any)
 	node       func(string, string, []any)
 	window     func(string, []any)
+	router     func(string, []any)
 }
 
 func newMachine() *machine {

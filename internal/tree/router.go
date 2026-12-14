@@ -461,6 +461,9 @@ func (r *Router) target(loc string) (*Router, string) {
 	base := r.base
 	if base == "" {
 		if parent := r.parentRouter(); parent != nil {
+			// A source that navigates before the frame's router pass still
+			// composes with the outer match, not the raw inner path.
+			parent.Sync()
 			base = parent.matchPrefix
 		}
 	}
