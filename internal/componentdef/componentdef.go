@@ -180,7 +180,7 @@ var props = map[string][]string{
 	"CarouselItem":     {"label", "supporting", "labelColor", "supportingColor"},
 	"Toolbar":          {},
 	"TextArea":         {"label", "text", "placeholder", "supporting", "error", "variant", "disabled", "readOnly", "keyboardType", "autoFocus"},
-	"Select":           {"label", "placeholder", "options", "selectedIndex", "open", "supporting", "error", "variant", "disabled", "readOnly", "leadingIcon", "filledIcon", "filledLeadingIcon"},
+	"Select":           {"label", "placeholder", "options", "selectedIndex", "selectedIndices", "multiple", "open", "supporting", "error", "variant", "disabled", "readOnly", "leadingIcon", "filledIcon", "filledLeadingIcon"},
 	"Code":             {"text", "language", "variant", "showCopy"},
 	"Terminal":         {"fontSize", "scrollback", "foreground"},
 	"WebView":          {"src", "html", "baseURL", "userAgent", "zoom", "devtools"},
@@ -392,7 +392,7 @@ func TypeOfFor(kind, name string) PropType {
 // TypeOf returns the literal type of a component property.
 func TypeOf(name string) PropType {
 	switch name {
-	case "disabled", "readOnly", "checked", "selected", "expanded", "show", "showCopy", "showTooltip", "animated", "obscureText", "autoFocus", "resizable", "wrap", "truncate", "devtools", "error", "open",
+	case "disabled", "readOnly", "checked", "selected", "expanded", "show", "showCopy", "showTooltip", "animated", "obscureText", "autoFocus", "resizable", "wrap", "truncate", "devtools", "error", "open", "multiple",
 		"filledIcon", "filledLeadingIcon", "filledTrailingIcon",
 		"sortable", "numeric", "striped", "showHeader", "stickyHeader", "sortAscending",
 		"grid", "axis", "legend", "values", "stacked", "horizontal", "smooth", "points",
@@ -416,7 +416,7 @@ func TypeOf(name string) PropType {
 		"selectedLabelColor", "selectedIconColor", "selectedContainerColor", "selectionColor",
 		"separatorColor", "iconColor", "foreground", "decorationColor":
 		return Color
-	case "categories", "bbox", "data", "coordinate", "coordinates", "options":
+	case "categories", "bbox", "data", "coordinate", "coordinates", "options", "selectedIndices":
 		return List
 	}
 	return String
@@ -427,7 +427,7 @@ func TypeOf(name string) PropType {
 // four numbers.
 func ListElem(name string) PropType {
 	switch name {
-	case "bbox", "coordinate":
+	case "bbox", "coordinate", "selectedIndices":
 		return Number
 	case "data", "coordinates":
 		return Coords

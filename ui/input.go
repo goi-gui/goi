@@ -4006,7 +4006,11 @@ func (i *interactor) selectActivate(n tree.Node, sel *tree.Select, x, y float64)
 		panel, rows := sel.Panel(absoluteRect(n), tree.Rect{X: 0, Y: 0, W: i.windowW(), H: i.windowH()})
 		if rows > 0 && panel.Contains(x, y) {
 			if idx := sel.RowAt(panel, y); idx >= 0 {
-				sel.SelectIndex(idx)
+				if sel.Multiple.Get() {
+					sel.ToggleIndex(idx)
+				} else {
+					sel.SelectIndex(idx)
+				}
 				i.markDirty()
 			}
 			return
@@ -4070,7 +4074,11 @@ func (i *interactor) selectKey(sel *tree.Select, k tree.Key, mods tree.Mods) boo
 		sel.Active = options - 1
 		sel.EnsureVisible(rows)
 	case tree.KeyEnter, tree.KeySpace:
-		sel.SelectIndex(sel.Active)
+		if sel.Multiple.Get() {
+			sel.ToggleIndex(sel.Active)
+		} else {
+			sel.SelectIndex(sel.Active)
+		}
 	case tree.KeyEscape:
 		sel.SetOpen(false)
 	default:

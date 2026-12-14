@@ -1,6 +1,11 @@
 package tree
 
-import "github.com/goi-gui/goi/internal/schema"
+import (
+	"sort"
+	"strings"
+
+	"github.com/goi-gui/goi/internal/schema"
+)
 
 // A Select is a field that opens a list of options and keeps one. The options
 // are a plain string list, the way a chart's categories are, so a design can
@@ -21,9 +26,13 @@ type Select struct {
 
 	// Options are the choices, in order.
 	Options ListProp[string]
-	// SelectedIndex is the chosen option; -1 means none, which shows the
-	// placeholder.
+	// SelectedIndex is the chosen option in single mode; -1 means none, which
+	// shows the placeholder.
 	SelectedIndex Prop[float64]
+	// Multiple keeps several choices in Indices instead of one SelectedIndex.
+	Multiple Prop[bool]
+	// Indices holds the chosen options in multiple mode.
+	Indices ListProp[float64]
 	// Shown is the `open` property: whether the list is showing.
 	Shown Prop[bool]
 	// Active is the row the keyboard is on while the list is open.
@@ -49,17 +58,23 @@ const (
 func (*Select) Kind() string { return "Select" }
 
 func (s *Select) namedProps() []NamedProp {
-	return append(s.propsExcept("Select", "options", "selectedIndex", "open"),
+	return append(s.propsExcept("Select", "options", "selectedIndex", "selectedIndices", "multiple", "open"),
 		ListPropOf(&s.NodeBase, "options", DirtyPaint, &s.Options),
 		NumberProp(&s.NodeBase, "selectedIndex", DirtyLayout, &s.SelectedIndex),
+		ListPropOf(&s.NodeBase, "selectedIndices", DirtyLayout, &s.Indices),
+		BoolProp(&s.NodeBase, "multiple", DirtyLayout, &s.Multiple),
 		BoolProp(&s.NodeBase, "open", DirtyLayout, &s.Shown),
 	)
 }
 
-// Selected returns the chosen option, or "" when none is chosen.
+// Selected returns the chosen option, or the chosen options joined by a comma
+// in multiple mode. It is what the field draws and what a screen reader reads.
 func (s *Select) Selected() string {
 	if s == nil {
 		return ""
+	}
+	if s.Multiple.Get() {
+		return strings.Join(s.SelectedValues(), ", ")
 	}
 	options := s.Options.Get()
 	i := int(s.SelectedIndex.Get())
@@ -69,6 +84,89 @@ func (s *Select) Selected() string {
 	return options[i]
 }
 
+// SelectedIndices returns the chosen indexes in multiple mode, ascending and
+// without duplicates. An index outside the options is ignored.
+func (s *Select) SelectedIndices() []int {
+	if s == nil || !s.Multiple.Get() {
+		return nil
+	}
+	options := len(s.Options.Get())
+	seen := make(map[int]bool, len(s.Indices.Get()))
+	out := make([]int, 0, len(s.Indices.Get()))
+	for _, v := range s.Indices.Get() {
+		i := int(v)
+		if i < 0 || i >= options || seen[i] {
+			continue
+		}
+		seen[i] = true
+		out = append(out, i)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// SelectedValues returns the chosen options in multiple mode.
+func (s *Select) SelectedValues() []string {
+	if s == nil {
+		return nil
+	}
+	options := s.Options.Get()
+	out := make([]string, 0, len(s.Indices.Get()))
+	for _, i := range s.SelectedIndices() {
+		out = append(out, options[i])
+	}
+	return out
+}
+
+// SetSelectedIndices replaces the choice in multiple mode, dropping indexes
+// outside the options and duplicates.
+func (s *Select) SetSelectedIndices(list []int) {
+	if s == nil || !s.Multiple.Get() {
+		return
+	}
+	options := len(s.Options.Get())
+	seen := make(map[int]bool, len(list))
+	out := make([]float64, 0, len(list))
+	for _, i := range list {
+		if i < 0 || i >= options || seen[i] {
+			continue
+		}
+		seen[i] = true
+		out = append(out, float64(i))
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a] < out[b] })
+	s.Indices.Set(out)
+}
+
+// ToggleIndex adds or removes one option in multiple mode, as a click on its
+// row does, and fires onSelect with its index.
+func (s *Select) ToggleIndex(i int) bool {
+	if s == nil || !s.Multiple.Get() {
+		return false
+	}
+	if i < 0 || i >= len(s.Options.Get()) {
+		return false
+	}
+	list := s.SelectedIndices()
+	found := -1
+	for k, v := range list {
+		if v == i {
+			found = k
+			break
+		}
+	}
+	if found >= 0 {
+		list = append(list[:found], list[found+1:]...)
+	} else {
+		list = append(list, i)
+		sort.Ints(list)
+	}
+	s.SetSelectedIndices(list)
+	s.Select.Emit(i)
+	s.Base().MarkDirty(DirtyPaint)
+	return true
+}
+
 // SetOpen opens or closes the list.
 func (s *Select) SetOpen(on bool) {
 	if s == nil || s.Shown.Get() == on {
@@ -76,6 +174,9 @@ func (s *Select) SetOpen(on bool) {
 	}
 	s.Shown.Set(on)
 	s.Active = int(s.SelectedIndex.Get())
+	if s.Multiple.Get() {
+		s.Active = 0
+	}
 	if s.Active < 0 {
 		s.Active = 0
 	}
@@ -214,6 +315,8 @@ func newSelect() *Select {
 		Component:     newComponent(),
 		Options:       ListProp[string]{parse: listParse[string](schema.TypeString)},
 		SelectedIndex: newProp(nil, "selectedIndex", DirtyLayout, -1.0),
+		Multiple:      newProp(nil, "multiple", DirtyLayout, false),
+		Indices:       ListProp[float64]{parse: listParse[float64](schema.TypeNumber)},
 		Shown:         newProp(nil, "open", DirtyLayout, false),
 	}
 	return s

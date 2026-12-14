@@ -180,6 +180,14 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	l.shadow(panel, m3.ShapeExtraSmall, m3.Elevation3)
 	l.fillRect(panel, col.SurfaceContainer, m3.ShapeExtraSmall, 0, 0, clip)
 	selectedIndex := int(s.SelectedIndex.Get())
+	multiple := s.Multiple.Get()
+	var chosen map[int]bool
+	if multiple {
+		chosen = make(map[int]bool, len(s.Indices.Get()))
+		for _, idx := range s.SelectedIndices() {
+			chosen[idx] = true
+		}
+	}
 	for i := 0; i < rows; i++ {
 		idx := s.Scroll + i
 		if idx < 0 || idx >= len(s.Options.Get()) {
@@ -191,16 +199,40 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			W: panel.W,
 			H: tree.SelectRowHeight,
 		}
-		if idx == selectedIndex || (idx == s.Active && c.Focused) {
+		// A picked single row stays tinted; with several the tint marks the
+		// row the keyboard is on.
+		if (!multiple && idx == selectedIndex) || (idx == s.Active && c.Focused) {
 			l.fillRect(row, col.SurfaceContainerHighest, 0, 0, 0, clip)
 		}
 		rowX, rowW, rowAlign := row.X+16, row.W-56, AlignStart
+		if multiple {
+			// The checkbox takes the leading edge and the label follows it.
+			rowW = row.W - 62
+			box := 18.0
+			bx := row.X + 16
+			if l.RTL {
+				bx = row.Right() - 16 - box
+			}
+			br := tree.Rect{X: bx, Y: row.Y + (row.H-box)/2, W: box, H: box}
+			if chosen[idx] {
+				l.fillRect(br, col.Primary, 2, 0, 0, clip)
+				l.iconIn("check", box, col.OnPrimary, br.X+box/2, br.Y+box/2, clip)
+			} else {
+				l.fillRect(br, 0, 2, col.OnSurfaceVariant, 2, clip)
+			}
+			rowX += 30
+		}
 		if l.RTL {
-			rowX, rowW, rowAlign = row.X+56, row.W-72, AlignEnd
+			if multiple {
+				rowX, rowW = row.X+16, row.W-62
+			} else {
+				rowX, rowW = row.X+56, row.W-72
+			}
+			rowAlign = AlignEnd
 		}
 		l.textIn(s.Options.Get()[idx], l.style("labelLarge"), disabledAlpha(c, col.OnSurface),
 			tree.Rect{X: rowX, Y: row.Y, W: rowW, H: row.H}, rowAlign, clip)
-		if idx == selectedIndex {
+		if !multiple && idx == selectedIndex {
 			cx := row.Right() - 24
 			if l.RTL {
 				cx = row.X + 24
