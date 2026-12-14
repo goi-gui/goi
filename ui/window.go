@@ -22,6 +22,9 @@ type Window struct {
 	// menuMu guards menuHandlers, which native menu item clicks read.
 	menuMu       sync.Mutex
 	menuHandlers map[string]func()
+	// trayMu guards trayHandlers, which system tray item clicks read.
+	trayMu       sync.Mutex
+	trayHandlers map[string]func()
 	// lifecycle is the app's callback for foreground changes, registered in
 	// Bind. The driver calls it from the UI goroutine.
 	lifecycle func(paused bool)

@@ -376,6 +376,9 @@ func (w *Window) Bind(fn func(*Window) error) error {
 	w.menuMu.Lock()
 	w.menuHandlers = nil
 	w.menuMu.Unlock()
+	w.trayMu.Lock()
+	w.trayHandlers = nil
+	w.trayMu.Unlock()
 	if fn == nil {
 		return nil
 	}

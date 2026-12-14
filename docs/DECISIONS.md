@@ -3956,3 +3956,12 @@ second deadline covers an app that never draws.
   wick/body geometry (ChartCandle) shared by paint, hit-testing and tooltips.
   Rising candles use scheme primary and falling candles error; wicks are 1dp
   lines and bodies rounded fills with an OnSurface outline when selected.
+- **System tray uses SDL3's tray API in one desktop backend.** Window.SetTray
+  converts an image.Image to RGBA, creates an SDL surface/tray/menu through
+  purego, keeps the pixel slice and callbacks alive in the process tray state,
+  and replaces the old tray on subsequent calls; ClearTray or a nil icon
+  removes it and sdlQuit destroys any tray before SDL_Quit. Tray callbacks
+  route through Window.traySelected and App.Post like native menu clicks;
+  Bind clears tray handlers. Android and browser stubs return
+  ErrTrayUnsupported. SDL tray menus support checkable buttons and submenus but
+  not separators, so TrayItem has no Separator field.
