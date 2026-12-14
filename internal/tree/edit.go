@@ -105,6 +105,8 @@ func (t *Tree) syncPinned() {
 		switch p := n.(type) {
 		case *MenuButton:
 			open = p.Open.Get()
+		case *MenuItem:
+			open = p.Open.Get()
 		case *ContextMenu:
 			open = p.Open.Get()
 		}

@@ -837,6 +837,7 @@ func (i *interactor) MouseMove(x, y float64) {
 		return
 	}
 	hit := i.hit(x, y)
+	i.hoverSubmenus(hit)
 	i.trackMouse(hit, x, y)
 	if i.seekNode != nil {
 		if m, ok := tree.MediaNode(i.seekNode); ok {
@@ -1664,6 +1665,15 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 			}
 		}
 		if n.Kind() == "MenuItem" {
+			if mi, ok := n.(*tree.MenuItem); ok && mi.Panel != nil {
+				// A submenu row opens its branch; the panel's items are the
+				// actions that end the menu.
+				if !mi.Open.Get() {
+					mi.Open.Set(true)
+					i.markDirty()
+				}
+				return
+			}
 			// A menu item is the end of the menu it was picked from.
 			i.closeAllMenus()
 		}
@@ -3975,19 +3985,29 @@ func (i *interactor) fireContextMenu() {
 func (i *interactor) toggleMenuButton(mb *tree.MenuButton) {
 	if mb.Open.Get() {
 		mb.Open.Set(false)
+		i.tree.Walk(func(n tree.Node) {
+			if mi, ok := n.(*tree.MenuItem); ok && mi.Open.Get() && isDescendantOf(n, mb) {
+				mi.Open.Set(false)
+			}
+		})
 		return
 	}
 	i.closeAllMenus()
 	mb.Open.Set(true)
 }
 
-// closeAllMenus closes every open menu button and context menu, and reports
-// whether one was open.
+// closeAllMenus closes every open menu button, submenu and context menu, and
+// reports whether one was open.
 func (i *interactor) closeAllMenus() bool {
 	closed := false
 	i.tree.WalkVisible(func(n tree.Node) {
 		switch p := n.(type) {
 		case *tree.MenuButton:
+			if p.Open.Get() {
+				p.Open.Set(false)
+				closed = true
+			}
+		case *tree.MenuItem:
 			if p.Open.Get() {
 				p.Open.Set(false)
 				closed = true
@@ -4002,6 +4022,34 @@ func (i *interactor) closeAllMenus() bool {
 	return closed
 }
 
+// hoverSubmenus opens the submenu of the row under the pointer and closes the
+// ones the pointer left. Walking past sibling rows therefore swaps the open
+// branch, while moving into a submenu keeps the chain it belongs to.
+func (i *interactor) hoverSubmenus(hit tree.Node) {
+	if hit == nil {
+		return
+	}
+	i.tree.WalkVisible(func(n tree.Node) {
+		mi, ok := n.(*tree.MenuItem)
+		if ok && mi.Panel != nil && mi.Open.Get() && !isDescendantOf(hit, n) &&
+			!mi.Component.Disabled.Get() {
+			mi.Open.Set(false)
+			i.markDirty()
+		}
+	})
+	for n := hit; n != nil; n = n.Base().Parent() {
+		mi, ok := n.(*tree.MenuItem)
+		if !ok || mi.Panel == nil {
+			continue
+		}
+		if !mi.Open.Get() && !mi.Component.Disabled.Get() {
+			mi.Open.Set(true)
+			i.markDirty()
+		}
+		break
+	}
+}
+
 // closeMenusOutside closes a menu a press did not land in. A menu button owns
 // its whole box; a context menu only owns its floating panel, so a press on the
 // content itself closes it and still does what the content says.
@@ -4009,6 +4057,10 @@ func (i *interactor) closeMenusOutside(hit tree.Node) {
 	i.tree.WalkVisible(func(n tree.Node) {
 		switch p := n.(type) {
 		case *tree.MenuButton:
+			if p.Open.Get() && !isDescendantOf(hit, n) {
+				p.Open.Set(false)
+			}
+		case *tree.MenuItem:
 			if p.Open.Get() && !isDescendantOf(hit, n) {
 				p.Open.Set(false)
 			}

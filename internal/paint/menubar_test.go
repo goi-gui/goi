@@ -90,3 +90,66 @@ func TestContextMenuPaintsInsideTheWindow(t *testing.T) {
 		t.Fatalf("the menu item is drawn at %v, outside the 320x200 window", op.Rect)
 	}
 }
+
+// TestMenuItemSubmenuPaintsChevron: a row with a $menu shows a trailing
+// chevron, and opening it paints its items beside the row.
+func TestMenuItemSubmenuPaintsChevron(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	Column {
+		Menubar {
+			width: 300
+			MenuButton {
+				id:    file
+				label: "File"
+				$menu {
+					Menu {
+						MenuItem {
+							id:    export
+							label: "Export"
+							$menu {
+								Menu { MenuItem { label: "PDF" } }
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	fileNode, _ := tr.ByID("file")
+	exportNode, _ := tr.ByID("export")
+	fileNode.(*tree.MenuButton).Open.Set(true)
+	exportNode.(*tree.MenuItem).Open.Set(true)
+	layout.New(nil).Layout(tr.Root, 500, 400)
+	layout.New(nil).Layout(tr.Root, 500, 400)
+	l := &List{}
+	l.Build(tr, 500, 400)
+	var chevron, label *Op
+	for i := range l.Ops {
+		if l.Ops[i].Kind == Text && l.Ops[i].Icon && l.Ops[i].Text == "chevron_right" {
+			chevron = &l.Ops[i]
+		}
+		if l.Ops[i].Kind == Text && l.Ops[i].Text == "Export" {
+			label = &l.Ops[i]
+		}
+	}
+	if chevron == nil {
+		t.Fatal("the submenu row has no chevron")
+	}
+	if label == nil {
+		t.Fatal("the submenu row label is missing")
+	}
+	if chevron.Rect[0] <= label.Rect[0] {
+		t.Fatalf("chevron at %v is not trailing the label at %v", chevron.Rect, label.Rect)
+	}
+	pdf := labelOp(l, "PDF")
+	if pdf == nil {
+		t.Fatal("the open submenu did not paint its item")
+	}
+	if pdf.Rect[0] < label.Rect[0] {
+		t.Fatalf("PDF at %v is not beside the Export row at %v", pdf.Rect, label.Rect)
+	}
+}

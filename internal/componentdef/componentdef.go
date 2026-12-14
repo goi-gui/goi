@@ -155,7 +155,7 @@ var props = map[string][]string{
 	"TableRow":         {"selected", "disabled"},
 	"TableCell":        {"value", "icon", "filledIcon", "align"},
 	"Menu":             {},
-	"MenuItem":         {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "disabled", "selected"},
+	"MenuItem":         {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "disabled", "selected", "open"},
 	"Menubar":          {},
 	"MenuButton":       {"label", "open"},
 	"Popover":          {"align", "show"},
@@ -329,6 +329,7 @@ var slots = map[string][]string{
 	"SearchBar":   {"leading", "trailing"},
 	"TreeItem":    {"leading", "trailing"},
 	"MenuButton":  {"menu"},
+	"MenuItem":    {"menu"},
 	"ContextMenu": {"menu"},
 }
 

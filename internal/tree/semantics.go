@@ -75,6 +75,8 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		}
 	case *MenuButton:
 		s.Expanded = n.Open.Get()
+	case *MenuItem:
+		s.Expanded = n.Open.Get()
 	case *Select:
 		s.Expanded = n.Shown.Get()
 		if n.Searchable.Get() {

@@ -1189,12 +1189,26 @@ type Menu struct{ Component }
 func (*Menu) Kind() string              { return "Menu" }
 func (c *Menu) namedProps() []NamedProp { return c.props("Menu") }
 
-// MenuItem is one action in a menu.
-type MenuItem struct{ Component }
+// MenuItem is one action in a menu. A $menu slot turns it into a submenu:
+// hovering or picking it opens the nested panel beside the row.
+type MenuItem struct {
+	Component
+	// Open is the submenu panel's state.
+	Open Prop[bool]
+	// Panel is the node built from the $menu slot, nil when the design wrote
+	// none.
+	Panel Node
+	// pinnedOpen is the state the pinned flags were last built from.
+	pinnedOpen bool
+}
 
 // Kind implements Node.
-func (*MenuItem) Kind() string              { return "MenuItem" }
-func (c *MenuItem) namedProps() []NamedProp { return c.props("MenuItem") }
+func (*MenuItem) Kind() string { return "MenuItem" }
+
+func (c *MenuItem) namedProps() []NamedProp {
+	return append(c.propsExcept("MenuItem", "open"),
+		BoolProp(&c.NodeBase, "open", DirtyLayout, &c.Open))
+}
 
 // Rating is a row of stars for a small score.
 type Rating struct {

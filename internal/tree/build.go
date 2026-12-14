@@ -646,7 +646,7 @@ func (t *Tree) buildSlot(el *syntax.Element, parent *NodeBase, hooks *Hooks) (No
 			a.floats = true
 		}
 		return n, nil
-	case *MenuButton, *ContextMenu:
+	case *MenuButton, *MenuItem, *ContextMenu:
 		n, err := t.build(wrap, parent, hooks)
 		if err != nil {
 			return nil, err
@@ -655,6 +655,8 @@ func (t *Tree) buildSlot(el *syntax.Element, parent *NodeBase, hooks *Hooks) (No
 		var open bool
 		switch p := parent.Node().(type) {
 		case *MenuButton:
+			panel, open = &p.Panel, p.Open.Get()
+		case *MenuItem:
 			panel, open = &p.Panel, p.Open.Get()
 		case *ContextMenu:
 			panel, open = &p.Panel, p.Open.Get()
@@ -1172,7 +1174,10 @@ func newM3Component(name string) Node {
 	case "Menu":
 		return &Menu{Component: newComponent()}
 	case "MenuItem":
-		return &MenuItem{Component: newComponent()}
+		return &MenuItem{
+			Component: newComponent(),
+			Open:      newProp(nil, "open", DirtyLayout, false),
+		}
 	case "Menubar":
 		c := newComponent()
 		c.CrossAlign = newProp(nil, "crossAxisAlign", DirtyLayout, "stretch")

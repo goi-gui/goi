@@ -2320,11 +2320,15 @@ func (l *List) paintMenuItem(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.fillRect(r, col.SurfaceContainerHighest, 0, 0, 0, clip)
 	}
 	l.stateLayer(c, r, 0, col.OnSurface, clip)
+	trailing := c.Trailing.Get()
+	if mi, ok := c.Node().(*tree.MenuItem); ok && mi.Panel != nil {
+		trailing = "chevron_right"
+	}
 	lead, trail := 0.0, 0.0
 	if c.Icon.Get() != "" {
 		lead = 36
 	}
-	if c.Trailing.Get() != "" {
+	if trailing != "" {
 		trail = 36
 	}
 	textW := r.W - 24 - lead - trail
@@ -2338,15 +2342,15 @@ func (l *List) paintMenuItem(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if c.Icon.Get() != "" {
 			l.leadingIconIn(c.Icon.Get(), 24, col.OnSurfaceVariant, r.Right()-24, r.Y+r.H/2, clip)
 		}
-		if c.Trailing.Get() != "" {
-			l.trailingIconIn(c.Trailing.Get(), 24, col.OnSurfaceVariant, r.X+24, r.Y+r.H/2, clip)
+		if trailing != "" {
+			l.trailingIconIn(trailing, 24, col.OnSurfaceVariant, r.X+24, r.Y+r.H/2, clip)
 		}
 	} else {
 		if c.Icon.Get() != "" {
 			l.leadingIconIn(c.Icon.Get(), 24, col.OnSurfaceVariant, r.X+24, r.Y+r.H/2, clip)
 		}
-		if c.Trailing.Get() != "" {
-			l.trailingIconIn(c.Trailing.Get(), 24, col.OnSurfaceVariant, r.Right()-24, r.Y+r.H/2, clip)
+		if trailing != "" {
+			l.trailingIconIn(trailing, 24, col.OnSurfaceVariant, r.Right()-24, r.Y+r.H/2, clip)
 		}
 	}
 	l.textIn(c.Label.Get(), l.style("labelLarge"), disabledAlpha(c, col.OnSurface),

@@ -54,6 +54,40 @@ func (c *MenuButton) ShiftPanel(anchor, panel Rect, winW, winH float64) (dx, dy 
 	return placePanel(anchor, panel, MenuGap, winW, winH)
 }
 
+// PinnedOpen reports the state the pinned paint flags were last built from.
+func (c *MenuItem) PinnedOpen() bool { return c.pinnedOpen }
+
+// SetPinnedOpen records the state the pinned flags were just built from.
+func (c *MenuItem) SetPinnedOpen(open bool) { c.pinnedOpen = open }
+
+// PanelNode returns the submenu panel, or nil when the design wrote none.
+func (c *MenuItem) PanelNode() Node { return c.Panel }
+
+// ShiftPanel moves the submenu into the window: it flips to the other side of
+// the row when it would run off that edge, then stays inside the window.
+func (c *MenuItem) ShiftPanel(anchor, panel Rect, winW, winH float64) (dx, dy float64) {
+	return placeSubmenu(anchor, panel, MenuGap, winW, winH, c.RTL())
+}
+
+// placeSubmenu keeps a submenu beside its row: on the trailing side, flipping
+// to the leading side when it would leave the window, and clamped vertically.
+func placeSubmenu(anchor, panel Rect, gap, winW, winH float64, rtl bool) (dx, dy float64) {
+	if winW <= 0 || winH <= 0 {
+		return 0, 0
+	}
+	x, y := panel.X, panel.Y
+	if rtl {
+		if panel.X < 0 && anchor.Right()+gap+panel.W <= winW {
+			x = anchor.Right() + gap
+		}
+	} else if panel.Right() > winW && anchor.X-gap-panel.W >= 0 {
+		x = anchor.X - gap - panel.W
+	}
+	y = clampRange(y, 0, winH-panel.H)
+	x = clampRange(x, 0, winW-panel.W)
+	return x - panel.X, y - panel.Y
+}
+
 // ContextMenu wraps content and holds a $menu panel it opens where the pointer
 // was: a right press on the desktop, a long press on a touch screen. The
 // content lays out as a Column, and the menu floats over it.

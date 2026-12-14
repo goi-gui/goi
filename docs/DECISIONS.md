@@ -3686,3 +3686,12 @@ second deadline covers an app that never draws.
   keeps ticking a published audio so its clock, state and commands still move
   while the phone draws no surface. Desktop has no session; the props are
   ignored there.
+- **Submenus are `MenuItem`s with their own `$menu` slot.** A `MenuItem` that
+  declares `$menu` behaves like a menu surface of its own: it paints a trailing
+  `chevron_right`, reports expanded state to screen readers, and its `Panel`
+  floats beside the row. Layout places it on the trailing side (mirrored in
+  RTL); paint and hit-testing share `placeSubmenu`, which flips the panel to
+  the other side near an edge and clamps it vertically. Hover opens the branch
+  under the pointer and closes branches left behind; a press opens it on touch.
+  Picking a nested item closes every open menu, while the parent row no longer
+  fires a click of its own.

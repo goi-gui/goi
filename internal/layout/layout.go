@@ -248,6 +248,12 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 		e.menuButtonChildren(b, mb, w, h)
 		return
 	}
+	if mi, ok := b.Node().(*tree.MenuItem); ok {
+		if mi.Panel != nil {
+			e.menuItemChildren(b, mi, w, h)
+		}
+		return
+	}
 	if len(kids) == 0 {
 		return
 	}
@@ -2296,6 +2302,32 @@ func (e *Engine) menuButtonChildren(b *tree.NodeBase, mb *tree.MenuButton, w, h 
 		x = b.Bounds().W - pw
 	}
 	panel.SetBounds(tree.Rect{X: x, Y: b.Bounds().H + tree.MenuGap, W: pw, H: ph})
+	e.children(panel, pw, ph)
+}
+
+// menuItemChildren hides or shows a submenu panel and hangs it beside the row:
+// on the trailing side, mirrored in a right-to-left window. Paint and
+// hit-testing shift it back inside the window when it would leave an edge.
+func (e *Engine) menuItemChildren(b *tree.NodeBase, mi *tree.MenuItem, w, h float64) {
+	panel := mi.Panel.Base()
+	isOpen := mi.Open.Get()
+	if isOpen != mi.PinnedOpen() {
+		mi.SetPinnedOpen(isOpen)
+		b.TreeRef().SyncPinned()
+	}
+	panel.SetVisible(isOpen)
+	pw, ph := e.natural(panel, maxf(w, 112), h)
+	if v := panel.Width(); v >= 0 {
+		pw = v
+	}
+	if v := panel.Height(); v >= 0 {
+		ph = v
+	}
+	x := b.Bounds().W + tree.MenuGap
+	if e.rtl {
+		x = -pw - tree.MenuGap
+	}
+	panel.SetBounds(tree.Rect{X: x, Y: 0, W: pw, H: ph})
 	e.children(panel, pw, ph)
 }
 
