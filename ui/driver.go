@@ -486,6 +486,12 @@ func (a *App) frame() {
 	if a.win.tree.AdvanceTransitions(dt) {
 		a.needsFrame = true
 	}
+	// A path change picks the next Route and starts its page transition, so
+	// the visibility pass below sees both pages. An idle wake-up has nothing
+	// to match, so the walk only runs when a cell changed.
+	if a.needsFrame {
+		a.win.tree.SyncRouters()
+	}
 	// A visibility change starts its in or out effect here, before layout: an
 	// outgoing node has to keep its box so the effect can play in place.
 	if a.win.tree.SyncEnterExit() {

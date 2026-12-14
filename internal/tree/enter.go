@@ -28,6 +28,9 @@ type Effect struct {
 	Start float64
 	// Axis is "x" or "y" for slide.
 	Axis string
+	// Sign picks the side a slide comes from or leaves to: positive is the
+	// end (right or bottom), negative the start (left or top).
+	Sign float64
 	// Amount is the blur radius; blur is not drawn yet.
 	Amount float64
 }
@@ -46,6 +49,7 @@ func effectFromSyntax(e *syntax.Effect) Effect {
 		Opacity:  1,
 		Start:    0.9,
 		Axis:     "x",
+		Sign:     -1,
 		Amount:   10,
 	}
 	switch e.Name {
@@ -112,10 +116,14 @@ func (e Effect) off(w, h float64) (dx, dy, scale, opacity float64) {
 	case "scale":
 		scale = e.Start
 	case "slide":
+		sign := e.Sign
+		if sign == 0 {
+			sign = -1
+		}
 		if e.Axis == "y" {
-			dy = -h
+			dy = h * sign
 		} else {
-			dx = -w
+			dx = w * sign
 		}
 	}
 	if e.HasOpacity {
@@ -412,7 +420,7 @@ func (t *Tree) SyncEnterExit() bool {
 		ee.lastVisible = vis
 		if vis {
 			ee.leaving = false
-			if b.enter.Get().Kind == "" || b.enter.Get().Kind == "none" {
+			if b.enterEffect().Kind == "" || b.enterEffect().Kind == "none" {
 				b.resetPaint()
 				ee.active, ee.entering, ee.pendingIn = false, false, false
 				// An out that was cut short still owes the room it closed.
@@ -457,8 +465,25 @@ func (t *Tree) SyncEnterExit() bool {
 
 // beginEnter starts the enter effect from the current state, or from the
 // effect's far state when nothing is running.
+// enterEffect is the effect a node enters from: a Route the owning Router
+// drives uses the page effect, every other node its design's in.
+func (b *NodeBase) enterEffect() Effect {
+	if r, ok := b.Node().(*Route); ok && r.hasPageFx {
+		return r.pageEnter
+	}
+	return b.enter.Get()
+}
+
+// exitEffect is the matching out effect.
+func (b *NodeBase) exitEffect() Effect {
+	if r, ok := b.Node().(*Route); ok && r.hasPageFx {
+		return r.pageExit
+	}
+	return b.exit.Get()
+}
+
 func (b *NodeBase) beginEnter() bool {
-	eff := b.enter.Get()
+	eff := b.enterEffect()
 	if eff.Kind == "" || eff.Kind == "none" {
 		b.resetPaint()
 		b.ee.active, b.ee.entering, b.ee.leaving = false, false, false
@@ -490,7 +515,7 @@ func (b *NodeBase) beginEnter() bool {
 
 // beginExit starts the out effect from whatever the node currently shows.
 func (b *NodeBase) beginExit() bool {
-	eff := b.exit.Get()
+	eff := b.exitEffect()
 	ee := &b.ee
 	if eff.Kind == "" || eff.Kind == "none" {
 		b.resetPaint()

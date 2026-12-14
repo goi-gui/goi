@@ -237,6 +237,19 @@ func (t *Tree) WalkVisible(fn func(Node)) {
 	}
 }
 
+// SyncRouters matches every visible Router, outer before inner, so a path
+// change starts its page transition before the frame's visibility pass.
+func (t *Tree) SyncRouters() {
+	if t == nil {
+		return
+	}
+	t.WalkVisible(func(n Node) {
+		if r, ok := n.(*Router); ok {
+			r.Sync()
+		}
+	})
+}
+
 func (t *Tree) Walk(fn func(Node)) {
 	var walk func(*NodeBase)
 	walk = func(b *NodeBase) {
@@ -862,13 +875,16 @@ func newNode(name string) Node {
 			return &TreeView{Container: c}
 		case "Router":
 			return &Router{
-				Container: c,
-				Path:      newProp(nil, "path", DirtyLayout, "/"),
+				Container:  c,
+				Path:       newProp(nil, "path", DirtyLayout, "/"),
+				Transition: newProp(nil, "pageTransition", DirtyPaint, "fade"),
+				Duration:   newProp(nil, "duration", DirtyPaint, DefaultPageTransitionDuration),
 			}
 		case "Route":
 			return &Route{
-				Container: c,
-				Path:      newProp(nil, "path", DirtyLayout, "*"),
+				Container:  c,
+				Path:       newProp(nil, "path", DirtyLayout, "*"),
+				Transition: newProp(nil, "pageTransition", DirtyPaint, "inherit"),
 			}
 		case "ContextMenu":
 			return &ContextMenu{

@@ -2310,13 +2310,14 @@ func (e *Engine) routerChildren(b *tree.NodeBase, r *tree.Router, w, h float64) 
 		W: maxf(w-pe.Left-pe.Right-be.Left-be.Right, 0),
 		H: maxf(h-pe.Top-pe.Bottom-be.Top-be.Bottom, 0),
 	}
+	// Both pages of a running transition take the box: the outgoing route is
+	// no longer Visible, but still paints until its effect ends.
 	for _, k := range b.Kids() {
-		if !k.Visible() {
+		if !k.TakesSpace() {
 			continue
 		}
 		k.SetBounds(box)
 		e.children(k, box.W, box.H)
-		return
 	}
 }
 

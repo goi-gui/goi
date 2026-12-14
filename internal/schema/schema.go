@@ -450,6 +450,13 @@ var textRoles = []string{
 	"labelLarge", "labelMedium", "labelSmall",
 }
 
+// pageTransitionValues mirrors tree.PageTransitions; schema cannot import the
+// tree, so the names live here too.
+var (
+	pageTransitionValues  = []string{"none", "fade", "slide", "slideUp", "zoom", "fadeThrough"}
+	routeTransitionValues = append([]string{"inherit"}, pageTransitionValues...)
+)
+
 var elements = func() []Element {
 	out := []Element{
 		{Name: "Window", Children: true, Attrs: withCommon(
@@ -568,9 +575,12 @@ var elements = func() []Element {
 		)},
 		{Name: "Router", Children: true, Attrs: withCommon(
 			Prop{Name: "path", Type: TypeString, Dirty: DirtyLayout, Default: "/"},
+			Prop{Name: "pageTransition", Type: TypeEnum, Dirty: DirtyPaint, Enum: pageTransitionValues, Default: "fade"},
+			Prop{Name: "duration", Type: TypeDuration, Dirty: DirtyPaint, Default: 300 * time.Millisecond},
 		)},
 		{Name: "Route", Children: true, Attrs: withCommon(
 			Prop{Name: "path", Type: TypeString, Dirty: DirtyLayout, Default: "*"},
+			Prop{Name: "pageTransition", Type: TypeEnum, Dirty: DirtyPaint, Enum: routeTransitionValues, Default: "inherit"},
 			Prop{Name: "spacing", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
 			Prop{Name: "gap", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
 			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},

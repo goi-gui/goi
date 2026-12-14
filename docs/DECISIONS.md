@@ -3621,3 +3621,19 @@ second deadline covers an app that never draws.
   read from Go (`Param`, `Query`) because the design language has no call
   expression. The phone's back button steps the first visible router with an
   earlier entry before it closes the window.
+- **Page transitions are the Router's, driven by the enter/exit engine.**
+  A path change picks the Route before the frame's visibility pass; the
+  outgoing Route keeps its box while its effect plays, and the entering page
+  paints above (on Back the leaving page stays above, so the page beneath is
+  revealed). `pageTransition` names fade, slide, slideUp, zoom or fadeThrough,
+  `duration` sets the length, and a Route can override the animation. The
+  direction comes from the root history index, so nested routers mirror a Back
+  too. The Router owns a Route's `in`/`out`; the design's effect cells do not
+  drive a page move.
+- **A nested Router matches the outer `*` capture.** The inner router reads
+  the remainder of the nearest ancestor router's active match, so `/settings/*`
+  gives `/settings/profile` to an inner router as `/profile`. A push on the
+  inner router composes the outer matched prefix and goes through the root's
+  history; inner Back/Forward/CanBack are the root's. A leaving page keeps its
+  inner router frozen instead of re-matching in the background, and only the
+  root fires `Changed`.
