@@ -412,6 +412,9 @@ var common = []Prop{
 	{Name: "semanticsHidden", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},
 	{Name: "flex", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0, Common: true},
 	{Name: "alignSelf", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "", Common: true},
+	// Grid spans: how many grid columns and rows a Grid child occupies.
+	{Name: "colSpan", Type: TypeNumber, Dirty: DirtyLayout, Default: 1.0, Common: true},
+	{Name: "rowSpan", Type: TypeNumber, Dirty: DirtyLayout, Default: 1.0, Common: true},
 	{Name: "scroll", Type: TypeBool, Dirty: DirtyPaint, Default: false, Common: true},
 	// virtual turns a scroll container's direct range loop into a windowed list:
 	// only the rows its viewport shows are built, and the rest are blank extent.

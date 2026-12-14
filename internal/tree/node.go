@@ -138,6 +138,7 @@ type NodeBase struct {
 	borderBottomColor, borderLeftColor Prop[uint32]
 	flex                               Prop[float64]
 	alignSelf                          Prop[string]
+	colSpan, rowSpan                   Prop[float64]
 	// rotate turns the node and its subtree; layout ignores it, the way CSS
 	// rotate does.
 	rotate Prop[Rotation]
@@ -1124,6 +1125,30 @@ func (b *NodeBase) PointerEventsEnabled() bool {
 
 // ZIndex returns the node's paint order among its siblings.
 func (b *NodeBase) ZIndex() float64 { return b.zIndex.Get() }
+
+// ColSpan is how many Grid columns the child occupies, at least one.
+func (b *NodeBase) ColSpan() int {
+	if b == nil {
+		return 1
+	}
+	n := int(b.colSpan.Get() + 0.5)
+	if n < 1 {
+		return 1
+	}
+	return n
+}
+
+// RowSpan is how many Grid rows the child occupies, at least one.
+func (b *NodeBase) RowSpan() int {
+	if b == nil {
+		return 1
+	}
+	n := int(b.rowSpan.Get() + 0.5)
+	if n < 1 {
+		return 1
+	}
+	return n
+}
 
 // SetZIndex restacks the node among its siblings. It marks the tree dirty, so
 // raising a popover while it is open needs no repaint call.

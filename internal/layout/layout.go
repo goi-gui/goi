@@ -1189,29 +1189,7 @@ func (e *Engine) grid(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH, o
 	if cellW < 0 {
 		cellW = 0
 	}
-
-	n := len(kids)
-	widths := make([]float64, n)
-	heights := make([]float64, n)
-	rowH := make([]float64, (n+cols-1)/cols)
-	for i, k := range kids {
-		_, mh := e.natural(k, cellW, availH)
-		// A cell is tight in width, like GridView; a declared width is aligned
-		// inside the cell instead.
-		mw := cellW
-		if v := k.Width(); v >= 0 {
-			mw = minf(v, cellW)
-		}
-		if v := k.Height(); v >= 0 {
-			mh = v
-		}
-		widths[i], heights[i] = mw, mh
-		if r := i / cols; mh > rowH[r] {
-			rowH[r] = mh
-		}
-	}
-	// A grid's main axis runs down: the leftover vertical space can centre the
-	// block of rows or spread the rows apart.
+	slots, rowH := e.gridSlots(kids, availW, availH, cols, spacing)
 	var gridH float64
 	for _, h := range rowH {
 		gridH += h + spacing
@@ -1220,16 +1198,29 @@ func (e *Engine) grid(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH, o
 		gridH -= spacing
 	}
 	lead, extra := distribute(mainAlign, availH-gridH, len(rowH))
+	rowTop := make([]float64, len(rowH))
 	y := offsetY + lead
+	for r, h := range rowH {
+		rowTop[r] = y
+		y += h + spacing + extra
+	}
 	for i, k := range kids {
-		r, col := i/cols, i%cols
+		s := slots[i]
 		a := k.AlignSelf()
 		if a == "" {
 			a = align
 		}
-		h := heights[i]
+		h := s.height
 		if a == "stretch" && k.Height() < 0 {
-			h = rowH[r]
+			if s.rowSpan == 1 {
+				h = rowH[s.row]
+			} else {
+				h = 0
+				for r := s.row; r < s.row+s.rowSpan; r++ {
+					h += rowH[r]
+				}
+				h += float64(s.rowSpan-1) * (spacing + extra)
+			}
 		}
 		if e.rtl {
 			switch a {
@@ -1240,16 +1231,104 @@ func (e *Engine) grid(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH, o
 			}
 		}
 		me := k.MarginEdges()
-		x := offsetX + float64(col)*(cellW+spacing) + crossAlign(a, cellW, widths[i])
+		spanW := float64(s.colSpan)*cellW + float64(s.colSpan-1)*spacing
+		x := offsetX + float64(s.col)*(cellW+spacing) + crossAlign(a, spanW, s.width)
 		if e.rtl {
-			x = offsetX + availW - (x - offsetX) - widths[i]
+			x = offsetX + availW - (x - offsetX) - s.width
 		}
-		k.SetBounds(tree.Rect{X: x + me.Left, Y: y + me.Top, W: widths[i], H: h})
-		e.children(k, widths[i], h)
-		if col == cols-1 || i == n-1 {
-			y += rowH[r] + spacing + extra
+		k.SetBounds(tree.Rect{X: x + me.Left, Y: rowTop[s.row] + me.Top, W: s.width, H: h})
+		e.children(k, s.width, h)
+	}
+}
+
+// gridSlot is where one Grid child lands, including its span.
+type gridSlot struct {
+	row, col, rowSpan, colSpan int
+	width, height              float64
+}
+
+// gridSlots places children in row-major order, skipping cells occupied by
+// earlier spans, and returns the row heights needed for the result. A child
+// spanning rows taller than the rows it covers grows its last row.
+func (e *Engine) gridSlots(kids []*tree.NodeBase, availW, availH float64, cols int, spacing float64) ([]gridSlot, []float64) {
+	cellW := (availW - spacing*float64(cols-1)) / float64(cols)
+	if cellW < 0 {
+		cellW = 0
+	}
+	occupied := map[[2]int]bool{}
+	free := func(r, c, rs, cs int) bool {
+		for rr := r; rr < r+rs; rr++ {
+			for cc := c; cc < c+cs; cc++ {
+				if occupied[[2]int{rr, cc}] {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	slots := make([]gridSlot, len(kids))
+	row, col := 0, 0
+	maxRow := 0
+	for i, k := range kids {
+		cs := k.ColSpan()
+		if cs > cols {
+			cs = cols
+		}
+		rs := k.RowSpan()
+		for {
+			if col+cs > cols {
+				row++
+				col = 0
+				continue
+			}
+			if free(row, col, rs, cs) {
+				break
+			}
+			col++
+		}
+		for rr := row; rr < row+rs; rr++ {
+			for cc := col; cc < col+cs; cc++ {
+				occupied[[2]int{rr, cc}] = true
+			}
+		}
+		if end := row + rs; end > maxRow {
+			maxRow = end
+		}
+		spanW := float64(cs)*cellW + float64(cs-1)*spacing
+		mw := spanW
+		if v := k.Width(); v >= 0 {
+			mw = minf(v, spanW)
+		}
+		_, mh := e.natural(k, spanW, availH)
+		if v := k.Height(); v >= 0 {
+			mh = v
+		}
+		slots[i] = gridSlot{row: row, col: col, rowSpan: rs, colSpan: cs, width: mw, height: mh}
+		col += cs
+		if col >= cols {
+			row++
+			col = 0
 		}
 	}
+	rowH := make([]float64, maxRow)
+	for _, s := range slots {
+		if s.rowSpan == 1 && s.height > rowH[s.row] {
+			rowH[s.row] = s.height
+		}
+	}
+	for _, s := range slots {
+		if s.rowSpan <= 1 {
+			continue
+		}
+		sum := float64(s.rowSpan-1) * spacing
+		for r := s.row; r < s.row+s.rowSpan; r++ {
+			sum += rowH[r]
+		}
+		if s.height > sum {
+			rowH[s.row+s.rowSpan-1] += s.height - sum
+		}
+	}
+	return slots, rowH
 }
 
 // gridColumns reads the column count, defaulting to one for a bad value.
@@ -1407,24 +1486,13 @@ func (e *Engine) masonryHeight(kids []*tree.NodeBase, availW float64, cols int, 
 
 // gridHeight is the total height of the grid rows at the given width.
 func (e *Engine) gridHeight(kids []*tree.NodeBase, availW float64, cols int, spacing float64) float64 {
-	cellW := (availW - spacing*float64(cols-1)) / float64(cols)
-	if cellW < 0 {
-		cellW = 0
-	}
+	_, rowH := e.gridSlots(kids, availW, 0, cols, spacing)
 	total := 0.0
-	for i := 0; i < len(kids); i += cols {
-		rowH := 0.0
-		for j := i; j < i+cols && j < len(kids); j++ {
-			_, mh := e.natural(kids[j], cellW, 0)
-			if v := kids[j].Height(); v >= 0 {
-				mh = v
-			}
-			rowH = maxf(rowH, mh)
-		}
+	for i, h := range rowH {
 		if i > 0 {
 			total += spacing
 		}
-		total += rowH
+		total += h
 	}
 	return total
 }
@@ -1432,12 +1500,24 @@ func (e *Engine) gridHeight(kids []*tree.NodeBase, availW float64, cols int, spa
 // gridNaturalWidth is the sum of the widest child in each column.
 func (e *Engine) gridNaturalWidth(kids []*tree.NodeBase, availW float64, cols int, spacing float64) float64 {
 	colW := make([]float64, cols)
-	for i, k := range kids {
+	col := 0
+	for _, k := range kids {
 		w, _ := e.natural(k, availW, 0)
 		if v := k.Width(); v >= 0 {
 			w = v
 		}
-		colW[i%cols] = maxf(colW[i%cols], w)
+		cs := k.ColSpan()
+		if cs > cols {
+			cs = cols
+		}
+		share := maxf((w-spacing*float64(cs-1))/float64(cs), 0)
+		for j := 0; j < cs && col+j < cols; j++ {
+			colW[col+j] = maxf(colW[col+j], share)
+		}
+		col += cs
+		if col >= cols {
+			col = 0
+		}
 	}
 	total := spacing * float64(cols-1)
 	for _, w := range colW {

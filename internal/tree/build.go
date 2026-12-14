@@ -773,6 +773,8 @@ func newNodeBase() NodeBase {
 		borderLeftColor:   newProp(nil, "borderLeftColor", DirtyPaint, uint32(0)),
 		flex:              newProp(nil, "flex", DirtyLayout, 0.0),
 		alignSelf:         newProp(nil, "alignSelf", DirtyLayout, ""),
+		colSpan:           newProp(nil, "colSpan", DirtyLayout, 1.0),
+		rowSpan:           newProp(nil, "rowSpan", DirtyLayout, 1.0),
 		scale:             newProp(nil, "scale", DirtyPaint, IdentityScale),
 		scroll:            newProp(nil, "scroll", DirtyPaint, false),
 		virtual:           newProp(nil, "virtual", DirtyLayout, "none"),

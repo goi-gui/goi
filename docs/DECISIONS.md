@@ -3780,3 +3780,10 @@ second deadline covers an app that never draws.
   starts at the right edge and the existing offset-driven shrink/grow logic
   keeps working. ScrollShift, drag and scrollbar mapping no longer special-case
   Carousel, and the overlay labels align end in RTL.
+- **Grid spans use one shared placement pass.** `colSpan` and `rowSpan` are
+  common child properties; a Grid runs a row-major occupancy pass that skips
+  occupied cells and wraps a span that does not fit, then derives row heights
+  from single-row children and grows the last row of a spanning item when its
+  height needs more room. Normal grid layout, natural height and the span-aware
+  width estimate all read the same placement. Masonry keeps its shorter-column
+  packing and ignores spans.
