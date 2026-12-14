@@ -4,6 +4,7 @@ package render
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"unsafe"
 
@@ -623,6 +624,8 @@ type GPU struct {
 	passBinds []*wgpu.BindGroup
 
 	closed bool
+	// headlessImage is the last offscreen frame captured by RenderOffscreen.
+	headlessImage *image.RGBA
 }
 
 // TargetKind names the native handle pair passed to NewGPU.
@@ -1149,7 +1152,7 @@ func (g *GPU) SetVSync(on bool) error {
 }
 
 func (g *GPU) configure() error {
-	if g.closed || g.width <= 0 || g.height <= 0 {
+	if g.closed || g.width <= 0 || g.height <= 0 || g.surface == nil {
 		return nil
 	}
 	mode := gputypes.PresentModeFifo
@@ -1370,6 +1373,12 @@ func (g *GPU) Render(list *paint.List, width, height int) error {
 		}
 	}
 
+	if g.surface == nil {
+		if len(panels) > 0 || wipe != nil {
+			return fmt.Errorf("render: headless screenshots do not support backdrop blur or wipe")
+		}
+		return g.renderHeadless(list, width, height)
+	}
 	if len(panels) > 0 {
 		return g.renderBackdrop(list, width, height, panels, blit, wipe)
 	}

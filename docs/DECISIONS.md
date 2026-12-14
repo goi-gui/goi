@@ -3850,3 +3850,12 @@ second deadline covers an app that never draws.
   bounds, and fills it via the accessibility setText action. Obscured fields
   default to `password`; `off` disables. Desktop has no standard custom-window
   autofill hook, so apps use SecureStore prefill/save there.
+- **Pixel screenshot goldens reuse the real renderer offscreen.** `render.NewHeadless`
+  requests an adapter without a surface, picks RGBA8Unorm, initializes the same
+  text/image atlases and pipelines, and draws into an offscreen texture that is
+  copied back to an RGBA image. `uitest.Scene.Image/ImageAt` expose it;
+  `GoldenImage` compares PNG goldens with a small per-channel tolerance for
+  driver rounding and updates with `-update`. Backdrop blur and theme wipe need
+  the surface passes and return an error in headless mode; the UI test package
+  blank-imports purego so goffi has its fake C runtime even when a test binary
+  does not import the platform package.
