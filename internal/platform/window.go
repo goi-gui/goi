@@ -11,10 +11,16 @@ import (
 	"unsafe"
 )
 
+// MultiWindowSupported reports whether the platform can open more than one
+// native window in this process. Desktop does; a phone activity or a browser
+// page has one surface.
+func MultiWindowSupported() bool { return runtime.GOOS != "android" }
+
 // Window is a native window with no graphics context of its own: WebGPU draws
 // into it through the handles below.
 type Window struct {
 	win    unsafe.Pointer
+	id     uint32
 	input  Input
 	width  int
 	height int
@@ -134,10 +140,11 @@ func New(title string, width, height int, decorated bool) (*Window, error) {
 	// request passed to CreateWindow.
 	sdlShowWindow(win)
 	sdlSyncWindow(win)
-	p := &Window{win: win, width: width, height: height, scale: 1, resizable: true, minimizable: true, maximizable: true}
+	p := &Window{win: win, width: width, height: height, scale: 1, resizable: true, minimizable: true, maximizable: true, id: sdlWindowID(win)}
 	if s := sdlWindowScale(win); s > 0 {
 		p.scale = s
 	}
+	registerWindow(p)
 	// The compositor may send a second configure right after the one Sync
 	// waited for; drain it before the starting size is read.
 	p.PollEvents()
@@ -247,42 +254,33 @@ func Terminate() {
 // PollEvents and WaitEvents rather than callbacks.
 func (p *Window) SetInput(in Input) { p.input = in }
 
-// currentHitTest is read by SDL's hit-test callback. There is one window per
-// process today and the callback runs on the UI goroutine, so no lock is needed.
-var currentHitTest func(x, y float64) HitTest
-
 // SetHitTest installs the region callback a borderless window needs: a press in
 // a title bar asks the compositor to move the window, and the outer pixels ask
-// it to resize. The callback runs on the UI goroutine.
+// it to resize. Each window has its own callback keyed by the SDL window
+// pointer, and the callback runs on the UI goroutine.
 func (p *Window) SetHitTest(fn func(x, y float64) HitTest) {
-	if p.win == nil || fn == nil {
+	if p.win == nil {
 		return
 	}
-	currentHitTest = fn
-	sdlInstallHitTest(p.win)
+	sdlInstallHitTest(p.win, fn)
 }
 
-// PollEvents dispatches every pending event without blocking.
+// PollEvents dispatches every pending event for this window without blocking.
 func (p *Window) PollEvents() {
-	for {
-		ev, ok := sdlPollEvent()
-		if !ok {
-			break
-		}
-		p.dispatch(ev)
-	}
-	if ev, ok := takeLifecycle(); ok {
+	pumpSDLEvents()
+	evMu.Lock()
+	q := evQueues[p.id]
+	delete(evQueues, p.id)
+	evMu.Unlock()
+	for _, ev := range q {
 		p.dispatch(ev)
 	}
 }
 
-// WaitEvents blocks until an event arrives, then dispatches it and any others
-// already queued. PostEmptyEvent wakes it from another goroutine.
+// WaitEvents blocks until an event arrives, then dispatches this window's
+// queued events. PostEmptyEvent wakes it from another goroutine.
 func (p *Window) WaitEvents() {
-	ev, ok := sdlWaitEvent()
-	if ok {
-		p.dispatch(ev)
-	}
+	WaitAny(0)
 	p.PollEvents()
 }
 
@@ -290,16 +288,13 @@ func (p *Window) WaitEvents() {
 // animation can sleep until its next frame instead of spinning. It reports
 // whether an event arrived.
 func (p *Window) WaitEventsTimeout(d time.Duration) bool {
-	ms := int(d / time.Millisecond)
-	if ms < 1 {
-		ms = 1
+	if d <= 0 {
+		p.PollEvents()
+		return false
 	}
-	ev, ok := sdlWaitEventTimeout(ms)
-	if ok {
-		p.dispatch(ev)
-	}
+	WaitAny(d)
 	p.PollEvents()
-	return ok
+	return true
 }
 
 func (p *Window) dispatch(ev rawEvent) {
@@ -542,7 +537,8 @@ func (p *Window) Destroy() {
 	if p.win == nil {
 		return
 	}
-	currentHitTest = nil
+	sdlInstallHitTest(p.win, nil)
+	unregisterWindow(p)
 	sdlDestroyWindow(p.win)
 	p.win = nil
 	p.cursorSet = false

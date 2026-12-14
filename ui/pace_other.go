@@ -2,10 +2,6 @@
 
 package ui
 
-import "time"
-
-// paceFrame holds the loop to App.MaxFPS. The platform's own frame pacing (a
-// vsync acquire) already blocks on the desktop.
-func paceFrame(d *gpuDriver, start time.Time) {
-	d.pace(start)
-}
+// yieldFrame is a no-op on native platforms; pacing is handled by paceWait and
+// the display's own vsync.
+func yieldFrame(d *gpuDriver) {}

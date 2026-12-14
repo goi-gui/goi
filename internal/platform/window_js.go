@@ -215,6 +215,7 @@ func (p *Window) post(fn func(Input)) {
 	case p.wake <- struct{}{}:
 	default:
 	}
+	signalWait()
 }
 
 // listen registers the DOM handlers.
@@ -798,10 +799,7 @@ func (p *Window) Destroy() {
 }
 
 // PostEmptyEvent wakes a waiting loop.
-func PostEmptyEvent() {
-	// There is one window per page; a package-level wake would need the window
-	// pointer, so the frame pump is what wakes an idle app anyway.
-}
+func PostEmptyEvent() { signalWait() }
 
 // SystemTheme returns the platform's light/dark preference.
 func SystemTheme() Theme {
@@ -893,6 +891,7 @@ func (p *Window) Close() {
 	case p.wake <- struct{}{}:
 	default:
 	}
+	signalWait()
 }
 
 // Clipboard returns the text the page last copied or received.
@@ -916,3 +915,6 @@ func (p *Window) RestoreGeometry(x, y, w, h int) {}
 
 // DisplayAreas returns no desktop display rectangles in a browser.
 func DisplayAreas() []ScreenRect { return nil }
+
+// MultiWindowSupported is false: a page has one canvas window.
+func MultiWindowSupported() bool { return false }

@@ -3875,3 +3875,13 @@ second deadline covers an app that never draws.
   WM_COMMAND and shortcut WM_KEYDOWN/WM_SYSKEYDOWN events (Mod maps to Ctrl)
   before chaining to DefSubclassProc. No cgo or extra dependency. Linux/Android/
   browser still return ErrMenuUnsupported and use an in-app Menubar.
+- **Secondary windows are child App instances driven by one group loop.**
+  `App.OpenWindow` loads a second design from the primary assets into a child
+  App that shares fonts/themes/language/display preferences and owns its own
+  tree, GPU renderer, input sink and caches. The root `runWindowGroup` loop
+  polls every window, frames dirty/animated windows, paces the group, and waits
+  once with `platform.WaitAny`. Platform SDL event pumping now queues events by
+  SDL window id (global events broadcast to all windows); hit tests are keyed by
+  window pointer and SDL cursors/metal views are per-window or freed at
+  shutdown. Window.Close closes one window, the app exits on the last close or
+  App.Quit; child windows skip hot reload; Android/browser report unsupported.

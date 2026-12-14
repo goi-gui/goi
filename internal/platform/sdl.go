@@ -95,7 +95,10 @@ func sdlStartVideo() error {
 	return nil
 }
 
-func sdlQuit() { sdl.Quit() }
+func sdlQuit() {
+	sdlFreeCursors()
+	sdl.Quit()
+}
 
 func sdlShowWindow(p unsafe.Pointer) {
 	if p != nil {
@@ -127,9 +130,16 @@ func sdlDestroyWindow(p unsafe.Pointer) {
 	if p == nil {
 		return
 	}
-	sdlFreeCursors()
-	sdlFreeMetalView()
+	sdlFreeMetalView(p)
 	(*sdl.Window)(p).Destroy()
+}
+
+func sdlWindowID(p unsafe.Pointer) uint32 {
+	id, err := (*sdl.Window)(p).ID()
+	if err != nil {
+		return 0
+	}
+	return uint32(id)
 }
 
 func sdlVideoDriver() string { return sdl.GetCurrentVideoDriver() }
@@ -176,6 +186,42 @@ func sdlWaitEventTimeout(ms int) (rawEvent, bool) {
 
 // translateSDLEvent turns one SDL event into the framework's rawEvent.
 func translateSDLEvent(e *sdl.Event) (rawEvent, bool) {
+	ev, ok := translateSDLEventBody(e)
+	if ok {
+		ev.window = eventWindowID(e)
+	}
+	return ev, ok
+}
+
+func eventWindowID(e *sdl.Event) uint32 {
+	switch e.Type {
+	case sdl.EVENT_WINDOW_CLOSE_REQUESTED, sdl.EVENT_WINDOW_PIXEL_SIZE_CHANGED,
+		sdl.EVENT_WINDOW_MOVED, sdl.EVENT_WINDOW_RESIZED, sdl.EVENT_WINDOW_MAXIMIZED,
+		sdl.EVENT_WINDOW_RESTORED, sdl.EVENT_WINDOW_MINIMIZED, sdl.EVENT_WINDOW_EXPOSED,
+		sdl.EVENT_WINDOW_FOCUS_GAINED, sdl.EVENT_WINDOW_FOCUS_LOST, sdl.EVENT_WINDOW_MOUSE_LEAVE:
+		return uint32(e.WindowEvent().WindowID)
+	case sdl.EVENT_MOUSE_MOTION:
+		return uint32(e.MouseMotionEvent().WindowID)
+	case sdl.EVENT_MOUSE_BUTTON_DOWN, sdl.EVENT_MOUSE_BUTTON_UP:
+		return uint32(e.MouseButtonEvent().WindowID)
+	case sdl.EVENT_MOUSE_WHEEL:
+		return uint32(e.MouseWheelEvent().WindowID)
+	case sdl.EVENT_KEY_DOWN:
+		return uint32(e.KeyboardEvent().WindowID)
+	case sdl.EVENT_TEXT_INPUT:
+		return uint32(e.TextInputEvent().WindowID)
+	case sdl.EVENT_TEXT_EDITING:
+		return uint32(e.TextEditingEvent().WindowID)
+	case sdl.EVENT_USER:
+		return uint32(e.UserEvent().WindowID)
+	case sdl.EVENT_DROP_BEGIN, sdl.EVENT_DROP_POSITION, sdl.EVENT_DROP_FILE,
+		sdl.EVENT_DROP_TEXT, sdl.EVENT_DROP_COMPLETE:
+		return uint32(e.DropEvent().WindowID)
+	}
+	return 0
+}
+
+func translateSDLEventBody(e *sdl.Event) (rawEvent, bool) {
 	switch e.Type {
 	case sdl.EVENT_QUIT:
 		return rawEvent{kind: evQuit}, true
@@ -440,16 +486,30 @@ func sdlSystemLanguage() string {
 	return locales[0].Language
 }
 
-var puregoHitTest sdl.HitTest
+var (
+	puregoHitTest sdl.HitTest
+	hitTestFns    sync.Map // uintptr(window) -> func(x, y float64) HitTest
+)
 
-func sdlInstallHitTest(p unsafe.Pointer) {
+func sdlInstallHitTest(p unsafe.Pointer, fn func(float64, float64) HitTest) {
+	if p == nil {
+		return
+	}
+	key := uintptr(p)
+	if fn == nil {
+		hitTestFns.Delete(key)
+	} else {
+		hitTestFns.Store(key, fn)
+	}
 	win := (*sdl.Window)(p)
-	puregoHitTest = sdl.NewHitTest(func(_ *sdl.Window, area *sdl.Point) sdl.HitTestResult {
-		if currentHitTest == nil {
+	if puregoHitTest == 0 {
+		puregoHitTest = sdl.NewHitTest(func(w *sdl.Window, area *sdl.Point) sdl.HitTestResult {
+			if v, ok := hitTestFns.Load(uintptr(unsafe.Pointer(w))); ok {
+				return sdl.HitTestResult(v.(func(float64, float64) HitTest)(float64(area.X), float64(area.Y)))
+			}
 			return sdl.HITTEST_NORMAL
-		}
-		return sdl.HitTestResult(currentHitTest(float64(area.X), float64(area.Y)))
-	})
+		})
+	}
 	_ = win.SetHitTest(puregoHitTest)
 }
 

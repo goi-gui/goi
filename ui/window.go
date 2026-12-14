@@ -64,7 +64,7 @@ func (w *Window) DefineTheme(t *Theme) {
 		w.app.themes = map[string]*Theme{}
 	}
 	w.app.themes[t.Name] = t
-	w.app.markDirty(tree.DirtyPaint)
+	w.app.eachApp(func(app *App) { app.markDirty(tree.DirtyPaint) })
 }
 
 // SetReducedMotion turns motion into hard cuts. It is the window's shorthand

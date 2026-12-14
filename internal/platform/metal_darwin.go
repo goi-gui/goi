@@ -11,11 +11,11 @@ import (
 )
 
 var (
-	metalOnce sync.Once
-	metalView unsafe.Pointer
-	metalNew  func(*sdl.Window) unsafe.Pointer
-	metalGet  func(unsafe.Pointer) unsafe.Pointer
-	metalFree func(unsafe.Pointer)
+	metalOnce  sync.Once
+	metalViews = map[unsafe.Pointer]unsafe.Pointer{}
+	metalNew   func(*sdl.Window) unsafe.Pointer
+	metalGet   func(unsafe.Pointer) unsafe.Pointer
+	metalFree  func(unsafe.Pointer)
 )
 
 func loadMetal() {
@@ -33,20 +33,22 @@ func sdlMetalLayer(p unsafe.Pointer) unsafe.Pointer {
 	if metalNew == nil {
 		return nil
 	}
-	if metalView == nil {
-		metalView = metalNew((*sdl.Window)(p))
+	view := metalViews[p]
+	if view == nil {
+		view = metalNew((*sdl.Window)(p))
+		metalViews[p] = view
 	}
-	if metalView == nil || metalGet == nil {
+	if view == nil || metalGet == nil {
 		return nil
 	}
-	return metalGet(metalView)
+	return metalGet(view)
 }
 
-func sdlFreeMetalView() {
-	if metalView != nil && metalFree != nil {
-		metalFree(metalView)
-		metalView = nil
+func sdlFreeMetalView(p unsafe.Pointer) {
+	if view := metalViews[p]; view != nil && metalFree != nil {
+		metalFree(view)
 	}
+	delete(metalViews, p)
 }
 
 func sdlExtraWindowFlags() uint64 { return uint64(sdl.WINDOW_METAL) }

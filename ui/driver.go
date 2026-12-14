@@ -58,6 +58,7 @@ func (a *App) initPlatform() error {
 	if err := platform.Init(); err != nil {
 		return fmt.Errorf("ui: %w", err)
 	}
+	a.platformReady = true
 	return nil
 }
 
@@ -214,70 +215,21 @@ func (a *App) initWindow(w *Window) error {
 	return nil
 }
 
-func (d *gpuDriver) run(frame func()) error {
-	defer d.close()
-	for {
-		if d.stopped.Load() || d.win.ShouldClose() {
-			return nil
-		}
-		d.win.PollEvents()
-		if d.app.paused {
-			// A phone took the surface away. The loop keeps polling so the
-			// return is seen, but there is nothing to draw into. A published
-			// media session still needs its clock and its lock-screen commands,
-			// so tick the audio player without painting.
-			if d.app.hasMediaSession() {
-				d.app.tickMedia(0.2)
-				d.app.syncMediaSession()
-				d.win.WaitEventsTimeout(200 * time.Millisecond)
-				continue
-			}
-			d.win.WaitEventsTimeout(500 * time.Millisecond)
-			continue
-		}
-		pumpWebviews := platform.PumpWebviews()
-		start := time.Now()
-		frame()
-		// Only block when there is nothing left to draw: that is what keeps an
-		// idle app at ~0% CPU. A pending animation sleep is bounded by its next
-		// frame, so the loop wakes once per frame the clip actually shows
-		// rather than once per display refresh.
-		if !d.app.needsFrame {
-			// Closing wakes the loop with an event, which PollEvents has already
-			// taken; without this check the wait below would sleep through it.
-			if d.win.ShouldClose() {
-				return nil
-			}
-			switch {
-			case d.app.animWait > 0:
-				d.win.WaitEventsTimeout(d.app.animWait)
-			case d.app.hasWebviews && pumpWebviews:
-				// WebKit renders on GTK's loop, which this goroutine advances.
-				// A loading page needs a fast poll; a settled one only needs
-				// the loop kept alive, which a slow poll does for far less CPU.
-				wait := 50 * time.Millisecond
-				if platform.WebviewsLoading() {
-					wait = 16 * time.Millisecond
-				}
-				d.win.WaitEventsTimeout(wait)
-			default:
-				d.win.WaitEvents()
-			}
-			d.frameAt = time.Time{}
-			continue
-		}
-		paceFrame(d, start)
+// pace holds a single frame to App.MaxFPS; the multi-window loop uses paceWait
+// directly so it sleeps once for the group.
+func (d *gpuDriver) pace(start time.Time) {
+	if wait := d.paceWait(start); wait > 0 {
+		time.Sleep(wait)
 	}
 }
 
-// pace holds the loop to App.MaxFPS. The deadline is absolute, so a late frame
-// is caught up on the next one instead of adding its lateness to every frame.
-// With vsync on, a period shorter than the refresh never sleeps: acquire is
-// already the pacer.
-func (d *gpuDriver) pace(start time.Time) {
+// paceWait advances the MaxFPS deadline and returns how long to sleep before
+// the next frame. It does not sleep itself, so a multi-window loop can pace the
+// group once.
+func (d *gpuDriver) paceWait(start time.Time) time.Duration {
 	limit := d.app.maxFPS
 	if limit <= 0 {
-		return
+		return 0
 	}
 	period := time.Second / time.Duration(limit)
 	if d.frameAt.IsZero() || start.Sub(d.frameAt) > 4*period {
@@ -285,8 +237,9 @@ func (d *gpuDriver) pace(start time.Time) {
 	}
 	d.frameAt = d.frameAt.Add(period)
 	if wait := time.Until(d.frameAt); wait > 0 {
-		time.Sleep(wait)
+		return wait
 	}
+	return 0
 }
 
 func (d *gpuDriver) wake() { platform.PostEmptyEvent() }
@@ -328,7 +281,6 @@ func (d *gpuDriver) close() {
 		d.win.Destroy()
 		d.win = nil
 	}
-	platform.Terminate()
 }
 
 // frame is one loop iteration: posted work, then layout and paint only when

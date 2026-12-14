@@ -31,3 +31,14 @@ func TestMenuHandlers(t *testing.T) {
 		t.Fatalf("Bind did not clear menu handlers: calls = %d", calls)
 	}
 }
+
+func TestOpenWindowNeedsPrimaryWindow(t *testing.T) {
+	a := newHeadlessApp()
+	if _, err := a.OpenWindow("ui/Child.goi"); err == nil {
+		t.Fatal("OpenWindow before LoadWindow succeeded")
+	}
+	_, w := reloadApp(t, `Window { background: #ffffffff }`)
+	if _, err := w.OpenWindow("ui/Child.goi"); err == nil {
+		t.Fatal("OpenWindow on headless window succeeded")
+	}
+}

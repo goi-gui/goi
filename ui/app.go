@@ -31,6 +31,17 @@ type App struct {
 
 	win    *Window
 	assets fs.FS
+	// root is the App that owns the window group (nil on the root itself);
+	// children are secondary windows opened with OpenWindow. Each child App has
+	// its own tree, driver, caches and frame state, while the root runs the
+	// shared event loop and owns the platform lifetime.
+	root          *App
+	groupMu       sync.Mutex
+	children      []*App
+	noWatch       bool
+	closed        bool
+	platformReady bool
+	terminated    bool
 	// picked holds the files the user chose with PickFiles this session, keyed
 	// by their `goi://picked/…` src, so the image, media and subtitle readers
 	// all reach them the way they reach an asset.
@@ -212,10 +223,8 @@ type App struct {
 	OnError func(error)
 }
 
-// driver is the platform event loop.
+// driver is one window's platform runtime.
 type driver interface {
-	// run blocks until the app quits, calling frame for each loop iteration.
-	run(frame func()) error
 	// wake interrupts a blocking wait (thread-safe).
 	wake()
 	// quit asks the loop to stop (thread-safe).
@@ -249,13 +258,16 @@ func newHeadlessApp() *App { return &App{vsync: true, debugUI: debugUI()} }
 // `nohotreload` tag to turn it off. Call Bind afterwards.
 func (a *App) LoadWindow(entry string) (*Window, error) {
 	start := time.Now()
-	assets := registeredAssets()
+	assets := a.assets
 	if assets == nil {
-		dir, err := designDir()
-		if err != nil {
-			return nil, err
+		assets = registeredAssets()
+		if assets == nil {
+			dir, err := designDir()
+			if err != nil {
+				return nil, err
+			}
+			assets = dirFS(dir)
 		}
-		assets = dirFS(dir)
 	}
 	name := cleanName(entry)
 	b, err := loadBundle(assets, name)
@@ -332,7 +344,9 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 	a11yJSON, a11yByID, a11yDirty = "", nil, true
 	a11yMu.Unlock()
 	w.noteMissingFonts(tr)
-	a.themes = map[string]*Theme{"light": m3.Light(), "dark": m3.Dark()}
+	if a.themes == nil {
+		a.themes = map[string]*Theme{"light": m3.Light(), "dark": m3.Dark()}
+	}
 	// Images resolve against the container above, so this runs after it is set.
 	a.loadImages(tr)
 	a.loadMedia(tr)
@@ -342,7 +356,7 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 	a.startSetups(setupB)
 	logg().Debug(logCtx, "ui: window loaded", "file", name, "took", time.Since(start).String())
 	// An embedded design has no directory to watch; reload needs the disk.
-	if _, ok := watchRoot(assets); defaultHotReload && ok {
+	if _, ok := watchRoot(assets); defaultHotReload && ok && !a.noWatch {
 		if err := a.enableWatcher(b); err != nil {
 			logg().Error(logCtx, "ui: hot reload unavailable", "error", err)
 			return nil, err
@@ -383,11 +397,13 @@ func (a *App) ShowInspector(show bool) {
 	if a == nil {
 		return
 	}
-	if a.showInspector == show {
-		return
-	}
-	a.showInspector = show
-	a.markDirty(0)
+	a.eachApp(func(app *App) {
+		if app.showInspector == show {
+			return
+		}
+		app.showInspector = show
+		app.markDirty(0)
+	})
 }
 
 // Inspector reports whether the visual inspector overlay is on.
@@ -397,11 +413,13 @@ func (a *App) Inspector() bool { return a != nil && a.showInspector }
 // is a debugging aid, not a design element: call it from the UI goroutine, such
 // as inside Window.Bind.
 func (a *App) ShowFPS(show bool) {
-	a.showFPS = show
-	a.needsFrame = true
-	if a.driver != nil {
-		a.driver.wake()
-	}
+	a.eachApp(func(app *App) {
+		app.showFPS = show
+		app.needsFrame = true
+		if app.driver != nil {
+			app.driver.wake()
+		}
+	})
 }
 
 // VSync ties the frame rate to the display refresh; it is on by default.
@@ -411,16 +429,18 @@ func (a *App) ShowFPS(show bool) {
 // fast as the GPU allows and burns the battery. Call it from the UI goroutine,
 // such as inside Window.Bind.
 func (a *App) VSync(on bool) {
-	a.vsync = on
-	a.needsFrame = true
-	if d, ok := a.driver.(*gpuDriver); ok && d.gpu != nil {
-		if err := d.gpu.SetVSync(on); err != nil {
-			a.reportError(err)
+	a.eachApp(func(app *App) {
+		app.vsync = on
+		app.needsFrame = true
+		if d, ok := app.driver.(*gpuDriver); ok && d.gpu != nil {
+			if err := d.gpu.SetVSync(on); err != nil {
+				app.reportError(err)
+			}
 		}
-	}
-	if a.driver != nil {
-		a.driver.wake()
-	}
+		if app.driver != nil {
+			app.driver.wake()
+		}
+	})
 }
 
 // MSAA sets the multisample count the window draws with: 1 turns it off, and
@@ -440,7 +460,7 @@ func (a *App) ImageCache(bytes int) {
 	if bytes < 0 {
 		return
 	}
-	a.imageBudget = bytes
+	a.eachApp(func(app *App) { app.imageBudget = bytes })
 }
 
 // VideoBuffer sets how many bytes one media player may hold in buffered video
@@ -451,7 +471,7 @@ func (a *App) VideoBuffer(bytes int) {
 	if bytes < 0 {
 		return
 	}
-	a.videoBuffer = bytes
+	a.eachApp(func(app *App) { app.videoBuffer = bytes })
 }
 
 func (a *App) MSAA(samples int) {
@@ -462,16 +482,18 @@ func (a *App) MSAA(samples int) {
 		a.reportError(fmt.Errorf("ui: MSAA(%d): use 1, 2, 4 or 8", samples))
 		return
 	}
-	a.msaa = samples
-	a.needsFrame = true
-	if d, ok := a.driver.(*gpuDriver); ok && d.gpu != nil && samples > 0 {
-		if err := d.gpu.SetSamples(samples); err != nil {
-			a.reportError(err)
+	a.eachApp(func(app *App) {
+		app.msaa = samples
+		app.needsFrame = true
+		if d, ok := app.driver.(*gpuDriver); ok && d.gpu != nil && samples > 0 {
+			if err := d.gpu.SetSamples(samples); err != nil {
+				app.reportError(err)
+			}
 		}
-	}
-	if a.driver != nil {
-		a.driver.wake()
-	}
+		if app.driver != nil {
+			app.driver.wake()
+		}
+	})
 }
 
 // MaxFPS caps the drawn frames per second; 0 (the default) means no cap. A cap
@@ -481,11 +503,13 @@ func (a *App) MaxFPS(fps int) {
 	if fps < 0 {
 		fps = 0
 	}
-	a.maxFPS = fps
-	a.needsFrame = true
-	if a.driver != nil {
-		a.driver.wake()
-	}
+	a.eachApp(func(app *App) {
+		app.maxFPS = fps
+		app.needsFrame = true
+		if app.driver != nil {
+			app.driver.wake()
+		}
+	})
 }
 
 // SetLanguage chooses the language `t(...)` reads first, as an ISO 639-1 code
@@ -495,21 +519,25 @@ func (a *App) MaxFPS(fps int) {
 // From Go: a language menu calls this on selection. A design reads the result
 // as `app.language`.
 func (a *App) SetLanguage(code string) {
-	a.language = code
-	if a.win != nil {
-		a.win.tree.SetLanguage(code)
-	}
-	a.requestFrame()
+	a.eachApp(func(app *App) {
+		app.language = code
+		if app.win != nil {
+			app.win.tree.SetLanguage(code)
+		}
+		app.requestFrame()
+	})
 }
 
 // SetFallbackLanguage chooses the language a missing translation falls back to.
 // An empty code follows the desktop, which is the default.
 func (a *App) SetFallbackLanguage(code string) {
-	a.fallbackLanguage = code
-	if a.win != nil {
-		a.win.tree.SetFallbackLanguage(code)
-	}
-	a.requestFrame()
+	a.eachApp(func(app *App) {
+		app.fallbackLanguage = code
+		if app.win != nil {
+			app.win.tree.SetFallbackLanguage(code)
+		}
+		app.requestFrame()
+	})
 }
 
 // Language reports the active language: the code SetLanguage chose, or the
@@ -567,7 +595,8 @@ func (a *App) drainPosted() {
 	}
 }
 
-// Run starts the event loop and blocks until Quit or the window closes.
+// Run starts the event loop and blocks until Quit or the last window closes.
+// It drives the primary window and every window opened with OpenWindow.
 func (a *App) Run() error {
 	if a.driver == nil {
 		return fmt.Errorf("ui: Run needs a platform driver (use NewApp)")
@@ -581,33 +610,31 @@ func (a *App) Run() error {
 		}
 		logg().Debug(logCtx, "ui: window", "width", width, "height", height, "vsync", a.vsync, "maxFPS", a.maxFPS)
 	}
-	return a.driver.run(a.frame)
+	return runWindowGroup(a.rootOrSelf())
 }
 
-// Close releases the file watcher and platform resources. Run calls it on exit;
-// call it yourself only when you never call Run.
+// Close releases every window, the file watcher and platform resources. Run
+// closes the group on exit; call it yourself only when you never call Run.
 func (a *App) Close() {
-	a.stopSetups()
-	// The decoders are child processes: leaving them running would keep the
-	// sound playing after the window is gone.
-	a.closeMedia()
-	a.closeMermaid()
-	if a.watcher != nil {
-		a.watcher.Close()
-		a.watcher = nil
+	if a == nil {
+		return
 	}
-	if a.driver != nil {
-		a.driver.close()
-	}
+	a.rootOrSelf().closeGroup()
 }
 
-// Quit stops the event loop.
+// Quit stops the event loop for every window.
 func (a *App) Quit() {
-	a.quitOnce.Do(func() {
-		if a.driver != nil {
-			a.driver.wake()
-			a.driver.quit()
+	if a == nil {
+		return
+	}
+	root := a.rootOrSelf()
+	root.quitOnce.Do(func() {
+		for _, app := range root.allApps() {
+			if d, ok := app.driver.(*gpuDriver); ok && d != nil {
+				d.stopped.Store(true)
+			}
 		}
+		platform.PostEmptyEvent()
 	})
 }
 
@@ -620,11 +647,13 @@ func (a *App) SetReducedMotion(on bool) {
 	if a == nil {
 		return
 	}
-	a.reducedMotion, a.reducedMotionSet = on, true
-	if a.win != nil && a.win.tree != nil {
-		a.win.tree.SetReducedMotion(on)
-	}
-	a.markDirty(0)
+	a.eachApp(func(app *App) {
+		app.reducedMotion, app.reducedMotionSet = on, true
+		if app.win != nil && app.win.tree != nil {
+			app.win.tree.SetReducedMotion(on)
+		}
+		app.markDirty(0)
+	})
 }
 
 // ReducedMotion reports the switch.

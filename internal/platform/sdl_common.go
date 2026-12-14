@@ -33,7 +33,10 @@ const (
 
 // rawEvent is one translated SDL event.
 type rawEvent struct {
-	kind     int
+	kind int
+	// window is the SDL window id for window-scoped events; 0 means broadcast
+	// (quit, theme/locale, lifecycle, user wake).
+	window   uint32
 	width    int
 	height   int
 	x, y     float64
