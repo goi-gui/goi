@@ -684,6 +684,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -693,6 +694,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -707,11 +711,21 @@ import android.widget.ImageView;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class MainActivity extends org.libsdl.app.SDLActivity {
     // imeBottom is the keyboard's last inset, so a keyboard that goes away on its
     // own is told apart from one that was never there.
     private int imeBottom;
+    // a11yView exposes the semantic tree; lastA11y is the JSON it last parsed.
+    private GoiA11yView a11yView;
+    private String lastA11y;
 
     static {
         // The activity calls into the app, so the library has to be loaded even
@@ -730,6 +744,8 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         if (root == null) {
             return;
         }
+        // TalkBack explores the semantic view, not the bare surface.
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         // Edge-to-edge, which Android 15 asks for anyway: the window covers the
         // display, the activity draws under the system bars, and the listener
         // below reports their heights to the app instead of insetting the
@@ -777,6 +793,9 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         });
         root.requestApplyInsets();
         showSplash(content);
+        a11yView = new GoiA11yView(this);
+        content.addView(a11yView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         startSystemPoll();
         goiFontScale(getResources().getConfiguration().fontScale);
         // A link or a share that started this activity arrives here; one that
@@ -860,6 +879,12 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
 
     // goiAnnouncement is the accessibility line ui.Announce queued, or null.
     private static native String goiAnnouncement();
+
+    // goiA11yTree is the semantic tree as JSON, or null while it builds.
+    private static native String goiA11yTree();
+
+    // goiA11yAction carries a screen-reader action back to Go.
+    private static native void goiA11yAction(int id, String action, String text);
 
     // goiNetwork reports whether the phone has a connection, when the answer
     // changes.
@@ -969,6 +994,13 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 String announcement = goiAnnouncement();
                 if (announcement != null) {
                     getWindow().getDecorView().announceForAccessibility(announcement);
+                }
+                String a11y = goiA11yTree();
+                if (a11y != null && !a11y.equals(lastA11y)) {
+                    lastA11y = a11y;
+                    if (a11yView != null) {
+                        a11yView.setTree(a11y);
+                    }
                 }
                 String permission = goiPermissionRequest();
                 if (permission != null) {
@@ -1626,6 +1658,188 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 content.removeView(splash);
             }
         }, 16);
+    }
+
+    // GoiA11yView exposes the semantic tree Go builds as virtual accessibility
+    // nodes. It sits over the SDL surface and never takes a touch: its only job
+    // is to answer a screen reader.
+    private static class GoiA11yView extends View {
+        private final Map<Integer, JSONObject> byId = new HashMap<>();
+        private final Map<Integer, List<Integer>> children = new HashMap<>();
+        private final List<Integer> top = new ArrayList<>();
+        private final int[] origin = new int[2];
+
+        GoiA11yView(android.content.Context context) {
+            super(context);
+            setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            setClickable(false);
+            setFocusable(false);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+
+        void setTree(String json) {
+            try {
+                JSONArray arr = new JSONArray(json);
+                byId.clear();
+                children.clear();
+                top.clear();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) {
+                        continue;
+                    }
+                    int id = o.optInt("id");
+                    byId.put(id, o);
+                    int parent = o.optInt("parent");
+                    if (parent == 0) {
+                        top.add(id);
+                    } else {
+                        List<Integer> list = children.get(parent);
+                        if (list == null) {
+                            list = new ArrayList<>();
+                            children.put(parent, list);
+                        }
+                        list.add(id);
+                    }
+                }
+            } catch (Exception ignored) {
+                return;
+            }
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        }
+
+        private Rect screenBounds(JSONObject o) {
+            getLocationOnScreen(origin);
+            int x = origin[0] + (int) o.optDouble("x");
+            int y = origin[1] + (int) o.optDouble("y");
+            return new Rect(x, y, x + (int) o.optDouble("w"), y + (int) o.optDouble("h"));
+        }
+
+        private static String roleClass(String role) {
+            switch (role) {
+                case "button": return "android.widget.Button";
+                case "checkbox": return "android.widget.CheckBox";
+                case "radio": return "android.widget.RadioButton";
+                case "switch": return "android.widget.Switch";
+                case "textbox": return "android.widget.EditText";
+                case "combobox": return "android.widget.Spinner";
+                case "tab":
+                case "tablist": return "android.widget.TabWidget";
+                case "list":
+                case "listitem": return "android.widget.ListView";
+                case "text":
+                case "heading": return "android.widget.TextView";
+                case "image": return "android.widget.ImageView";
+                case "dialog": return "android.app.Dialog";
+                case "progressbar": return "android.widget.ProgressBar";
+                default: return "android.view.View";
+            }
+        }
+
+        @Override
+        public AccessibilityNodeProvider getAccessibilityNodeProvider() {
+            return provider;
+        }
+
+        private final AccessibilityNodeProvider provider = new AccessibilityNodeProvider() {
+            @Override
+            public AccessibilityNodeInfo createAccessibilityNodeInfo(int virtualViewId) {
+                if (virtualViewId == AccessibilityNodeProvider.HOST_VIEW_ID) {
+                    AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(GoiA11yView.this);
+                    info.setPackageName(getContext().getPackageName());
+                    info.setClassName(GoiA11yView.class.getName());
+                    info.setSource(GoiA11yView.this);
+                    getLocationOnScreen(origin);
+                    info.setBoundsInScreen(new Rect(origin[0], origin[1],
+                            origin[0] + getWidth(), origin[1] + getHeight()));
+                    for (int id : top) {
+                        info.addChild(GoiA11yView.this, id);
+                    }
+                    info.setVisibleToUser(true);
+                    return info;
+                }
+                JSONObject o = byId.get(virtualViewId);
+                if (o == null) {
+                    return null;
+                }
+                AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(
+                        GoiA11yView.this, virtualViewId);
+                info.setPackageName(getContext().getPackageName());
+                info.setSource(GoiA11yView.this, virtualViewId);
+                int parent = o.optInt("parent");
+                if (parent == 0) {
+                    info.setParent(GoiA11yView.this);
+                } else {
+                    info.setParent(GoiA11yView.this, parent);
+                }
+                info.setBoundsInScreen(screenBounds(o));
+                info.setVisibleToUser(true);
+                info.setEnabled(!o.optBoolean("disabled"));
+                info.setFocusable(true);
+                info.setClickable(o.optBoolean("clickable"));
+                info.setSelected(o.optBoolean("selected"));
+                String role = o.optString("role");
+                boolean check = role.equals("checkbox") || role.equals("radio")
+                        || role.equals("switch");
+                if (check) {
+                    info.setCheckable(true);
+                    info.setChecked(o.optBoolean("checked"));
+                }
+                boolean editable = o.optBoolean("editable");
+                info.setEditable(editable);
+                info.setClassName(roleClass(role));
+                String label = o.optString("label");
+                String value = o.optString("value");
+                if (!label.isEmpty()) {
+                    info.setContentDescription(label);
+                }
+                if (!value.isEmpty()) {
+                    info.setText(value);
+                }
+                if (role.equals("heading") && Build.VERSION.SDK_INT >= 28) {
+                    info.setHeading(true);
+                }
+                if (o.optBoolean("clickable")) {
+                    info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+                }
+                info.addAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                info.addAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
+                if (editable) {
+                    info.addAction(AccessibilityNodeInfo.ACTION_SET_TEXT);
+                }
+                List<Integer> kids = children.get(virtualViewId);
+                if (kids != null) {
+                    for (int id : kids) {
+                        info.addChild(GoiA11yView.this, id);
+                    }
+                }
+                return info;
+            }
+
+            @Override
+            public boolean performAction(int virtualViewId, int action, Bundle arguments) {
+                if (virtualViewId == AccessibilityNodeProvider.HOST_VIEW_ID) {
+                    return false;
+                }
+                if (action == AccessibilityNodeInfo.ACTION_CLICK) {
+                    goiA11yAction(virtualViewId, "click", "");
+                    return true;
+                }
+                if (action == AccessibilityNodeInfo.ACTION_FOCUS
+                        || action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) {
+                    goiA11yAction(virtualViewId, "focus", "");
+                    return true;
+                }
+                if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
+                    CharSequence value = arguments == null ? null
+                            : arguments.getCharSequence(
+                                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE);
+                    goiA11yAction(virtualViewId, "setText", value == null ? "" : value.toString());
+                    return true;
+                }
+                return false;
+            }
+        };
     }
 }
 `

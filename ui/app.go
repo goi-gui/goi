@@ -303,6 +303,10 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 	}
 	a.stopSetups()
 	a.win, a.assets, a.path = w, assets, name
+	a11yWindow = w
+	a11yMu.Lock()
+	a11yJSON, a11yByID, a11yDirty = "", nil, true
+	a11yMu.Unlock()
 	w.noteMissingFonts(tr)
 	a.themes = map[string]*Theme{"light": m3.Light(), "dark": m3.Dark()}
 	// Images resolve against the container above, so this runs after it is set.
@@ -562,6 +566,9 @@ func (a *App) Quit() {
 
 // markDirty is the tree's hook: a change means the next frame must run.
 func (a *App) markDirty(tree.DirtyKind) {
+	a11yMu.Lock()
+	a11yDirty = true
+	a11yMu.Unlock()
 	a.needsFrame = true
 	if a.driver != nil {
 		a.driver.wake()

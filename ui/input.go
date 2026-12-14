@@ -423,7 +423,7 @@ func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField", "NumberField", "OTPField",
-		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "MenuButton", "Tab", "Card", "NavigationItem",
+		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "MenuButton", "Accordion", "Tab", "Card", "NavigationItem",
 		"DatePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
@@ -4053,6 +4053,41 @@ func (i *interactor) selectKey(sel *tree.Select, k tree.Key, mods tree.Mods) boo
 	}
 	i.markDirty()
 	return true
+}
+
+// accessibilityAction is what a platform screen reader asks a node to do:
+// focus it, click it, or replace a text field's value. It runs on the UI
+// goroutine, the same one that owns the tree.
+func (i *interactor) accessibilityAction(n tree.Node, action, text string) {
+	if n == nil {
+		return
+	}
+	switch action {
+	case "focus":
+		i.setKbd(n)
+		if c := comp(n); c != nil && isTextField(c) {
+			i.setFocus(c)
+		}
+		i.markDirty()
+	case "click":
+		r := absoluteRect(n)
+		y := r.Y + r.H/2
+		if acc, ok := n.(*tree.Accordion); ok {
+			y = r.Y + acc.HeaderHeight()/2
+		}
+		i.setKbd(n)
+		i.activate(n, comp(n), r.X+r.W/2, y)
+		i.markDirty()
+	case "setText":
+		c := comp(n)
+		if c == nil || !isTextField(c) {
+			return
+		}
+		i.setKbd(n)
+		i.setFocus(c)
+		i.applyEdit(c, text, len(text))
+		i.imeSync()
+	}
 }
 
 // selectTreeItem makes one row the selected row of its tree, clearing the

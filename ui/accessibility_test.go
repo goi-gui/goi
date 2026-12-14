@@ -1,6 +1,9 @@
 package ui
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 // a11yFind returns the node with a label.
 func a11yFind(nodes []AccessibilityNode, label string) *AccessibilityNode {
@@ -218,5 +221,30 @@ func TestAccessibilityPassword(t *testing.T) {
 	}
 	if pw.Value != "" {
 		t.Fatalf("the password value leaked: %q", pw.Value)
+	}
+}
+
+// TestAccessibilitySnapshotJSON: the wire shape carries flat bounds and state
+// for the Android provider.
+func TestAccessibilitySnapshotJSON(t *testing.T) {
+	_, win, _ := inputFixture(t, `Window {
+	Column {
+		Button { id: b width: 100 height: 40 label: "Save" }
+	}
+}`, 320, 200)
+	refreshA11y(win)
+	raw := AccessibilitySnapshot()
+	if raw == "" {
+		t.Fatal("empty snapshot")
+	}
+	var nodes []map[string]any
+	if err := json.Unmarshal([]byte(raw), &nodes); err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != 1 || nodes[0]["role"] != "button" || nodes[0]["label"] != "Save" {
+		t.Fatalf("snapshot = %v", nodes)
+	}
+	if nodes[0]["w"] != float64(100) || nodes[0]["clickable"] != true {
+		t.Fatalf("button wire = %v", nodes[0])
 	}
 }
