@@ -27,6 +27,9 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		return Semantic{}, false
 	}
 	kind := b.Node().Kind()
+	if p, ok := b.Node().(*CommandPalette); ok && !p.Shown.Get() {
+		return Semantic{}, false
+	}
 	s := Semantic{
 		Role:  b.SemanticRole(),
 		Label: b.SemanticLabel(),
@@ -77,6 +80,8 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		s.Expanded = n.Open.Get()
 	case *MenuItem:
 		s.Expanded = n.Open.Get()
+	case *CommandPalette:
+		s.Expanded = n.Shown.Get()
 	case *Select:
 		s.Expanded = n.Shown.Get()
 		if n.Searchable.Get() {
@@ -90,7 +95,7 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 	}
 
 	switch kind {
-	case "TextField", "TextArea", "NumberField", "SearchBar", "OTPField":
+	case "TextField", "TextArea", "NumberField", "SearchBar", "OTPField", "CommandPalette":
 		s.Editable = true
 	}
 	// A group without a name is just structure; a separator and a progress bar
@@ -156,7 +161,7 @@ func semanticRole(kind string, b *NodeBase) string {
 		return "image"
 	case "Divider":
 		return "separator"
-	case "Dialog", "BottomSheet", "SideSheet":
+	case "Dialog", "BottomSheet", "SideSheet", "CommandPalette":
 		return "dialog"
 	case "Snackbar", "Banner":
 		return "alert"
@@ -205,6 +210,8 @@ func semanticValue(b *NodeBase) string {
 		return formatSemanticNumber(n.Value.Get())
 	case *Rating:
 		return strconv.Itoa(n.RatingValue()) + " of " + strconv.Itoa(n.StarCount())
+	case *CommandPalette:
+		return n.Text.Get()
 	case *DateRangePicker:
 		start, end := n.Start.Get(), n.End.Get()
 		if start == "" {

@@ -11,13 +11,14 @@ import (
 // Window wraps a live node tree. Its methods must only be called from the UI
 // goroutine (inside Bind or via App.Post).
 type Window struct {
-	tree    *tree.Tree
-	app     *App
-	title   string
-	width   int
-	height  int
-	binding func(*Window) error
-	keys    tree.Event[tree.KeyEvent]
+	tree      *tree.Tree
+	app       *App
+	title     string
+	width     int
+	height    int
+	binding   func(*Window) error
+	keys      tree.Event[tree.KeyEvent]
+	shortcuts []shortcutBinding
 	// lifecycle is the app's callback for foreground changes, registered in
 	// Bind. The driver calls it from the UI goroutine.
 	lifecycle func(paused bool)

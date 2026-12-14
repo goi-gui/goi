@@ -311,6 +311,11 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 		l.dragOps = l.dragOps[:0]
 	}
 	l.paintTooltips()
+	// A command palette is the last surface: it covers the whole window, so
+	// it paints above tooltips and the regular tree walk skips it in place.
+	if p := tree.OpenCommandPalette(tr); p != nil {
+		l.paintCommandPalette(p, l.window)
+	}
 }
 
 // tooltipPaint is one queued tooltip bubble. The rectangle is the box its
@@ -383,6 +388,9 @@ func (l *List) panelPlace(b *tree.NodeBase, r tree.Rect, k *tree.NodeBase, kb tr
 // clip bounds the node's own content; shadowClip is the wider bound its outer
 // shadow may use.
 func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) {
+	if b.Node().Kind() == "CommandPalette" {
+		return
+	}
 	if !b.TakesSpace() {
 		return
 	}

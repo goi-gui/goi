@@ -3695,3 +3695,17 @@ second deadline covers an app that never draws.
   under the pointer and closes branches left behind; a press opens it on touch.
   Picking a nested item closes every open menu, while the parent row no longer
   fires a click of its own.
+- **The command palette is a window-wide overlay component.** `CommandPalette`
+  has zero layout size and paints after the regular tree walk, like a
+  fullscreen video, so it covers the whole window from wherever it is declared.
+  Its rows are painted from Go-registered commands, not nodes; paint and input
+  share `paint.CommandLayoutOf`. The search field reuses the common field text
+  and IME path (`isTextField`), and the interactor keeps focus on the open
+  palette. Commands carry a display shortcut hint only.
+- **Global shortcuts live on the window and replace rather than stack.**
+  `Window.BindShortcut` parses specs like `Mod+K` or `Ctrl+Shift+P`, matches
+  modifiers exactly (with Mod meaning `Mods.Control`), consumes the key before
+  terminal, text field or focus handling, and replaces a binding of the same
+  combination. Bind clears the table because a hot reload re-runs Bind. A
+  shortcut requires Mod, Ctrl, Alt or Super, so plain and Shift-only typing
+  never triggers an accelerator.

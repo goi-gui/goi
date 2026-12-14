@@ -63,6 +63,7 @@ var Kinds = []Kind{
 	{"Menubar", true},
 	{"MenuButton", true},
 	{"Popover", true},
+	{"CommandPalette", false},
 	{"Snackbar", false},
 	{"Banner", false},
 	{"Tooltip", true},
@@ -159,6 +160,7 @@ var props = map[string][]string{
 	"Menubar":          {},
 	"MenuButton":       {"label", "open"},
 	"Popover":          {"align", "show"},
+	"CommandPalette":   {"placeholder", "open"},
 	"Snackbar":         {"label", "action"},
 	"Banner":           {"label", "supporting", "action", "icon", "variant"},
 	"TopAppBar":        {"label", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon"},
@@ -305,14 +307,15 @@ var defaults = map[string]any{
 // means different things elsewhere: a Slider's `center` is a number, a Map's is
 // a position string, and neither can take the other's default.
 var kindDefaults = map[string]map[string]any{
-	"Button":      {"fontSize": 0.0, "gap": 8.0},
-	"WebView":     {"zoom": 1.0},
-	"Slider":      {"center": math.NaN()},
-	"Tabs":        {"variant": "secondary"},
-	"Popover":     {"align": "start"},
-	"NumberField": {"step": 1.0},
-	"OTPField":    {"length": 6.0},
-	"Breadcrumb":  {"spacing": 32.0},
+	"Button":         {"fontSize": 0.0, "gap": 8.0},
+	"WebView":        {"zoom": 1.0},
+	"Slider":         {"center": math.NaN()},
+	"Tabs":           {"variant": "secondary"},
+	"Popover":        {"align": "start"},
+	"CommandPalette": {"placeholder": "Type a command…"},
+	"NumberField":    {"step": 1.0},
+	"OTPField":       {"length": 6.0},
+	"Breadcrumb":     {"spacing": 32.0},
 	// A skeleton's variant picks the way it says "loading"; shimmer is the
 	// band that sweeps, pulse breathes the block.
 	"Skeleton": {"variant": "shimmer"},

@@ -195,6 +195,8 @@ type (
 	MenuItem         = tree.MenuItem
 	Menubar          = tree.Menubar
 	MenuButton       = tree.MenuButton
+	CommandPalette   = tree.CommandPalette
+	Command          = tree.Command
 	ContextMenu      = tree.ContextMenu
 	Popover          = tree.Popover
 	Snackbar         = tree.Snackbar

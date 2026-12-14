@@ -1182,6 +1182,13 @@ func newM3Component(name string) Node {
 		c := newComponent()
 		c.CrossAlign = newProp(nil, "crossAxisAlign", DirtyLayout, "stretch")
 		return &Menubar{Component: c}
+	case "CommandPalette":
+		cp := &CommandPalette{
+			Component: newComponent(),
+			Shown:     newProp(nil, "open", DirtyPaint, false),
+		}
+		cp.Placeholder = newProp(nil, "placeholder", DirtyLayout, "Type a command…")
+		return cp
 	case "MenuButton":
 		return &MenuButton{
 			Component: newComponent(),

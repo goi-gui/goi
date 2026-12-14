@@ -342,6 +342,7 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 // It runs again after every hot reload, so app state must live outside it.
 func (w *Window) Bind(fn func(*Window) error) error {
 	w.binding = fn
+	w.shortcuts = nil
 	if fn == nil {
 		return nil
 	}

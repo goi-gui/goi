@@ -423,7 +423,7 @@ func interactive(n tree.Node) bool {
 	switch n.Kind() {
 	case "Button", "IconButton", "FAB", "FABMenu", "SplitButton", "SegmentedButton",
 		"Chip", "Checkbox", "RadioButton", "Switch", "Slider", "TextField", "NumberField", "OTPField",
-		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "MenuButton", "Accordion", "Tab", "Card", "NavigationItem",
+		"SearchBar", "Select", "Pagination", "Rating", "TreeItem", "ListItem", "MenuItem", "MenuButton", "CommandPalette", "Accordion", "Tab", "Card", "NavigationItem",
 		"DatePicker", "DateRangePicker", "TimePicker", "ColorPicker", "Terminal",
 		"LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
 		"GaugeChart", "Audio", "Video":
@@ -1139,6 +1139,19 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		}
 	}
 	if button == 0 {
+		if cp, ok := hit.(*tree.CommandPalette); ok && cp.Shown.Get() {
+			i.closeMenusOutside(hit)
+			i.setKbd(hit)
+			i.pressed = hit
+			i.dragging = false
+			i.scrolled = false
+			hit.Base().SetStatePressed(true)
+			if c := comp(hit); c != nil {
+				c.Pressed = true
+			}
+			i.markDirty()
+			return
+		}
 		i.closeMenusOutside(hit)
 		i.armContextMenu(hit, x, y)
 		// A press on a split view's divider drags it, and nothing else.
@@ -1599,6 +1612,9 @@ func (i *interactor) endPress() {
 
 // activate runs the component's click behaviour.
 func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
+	// A handler may open or close a command palette; move keyboard focus before
+	// the next event, so the platform text input is on for the first character.
+	defer i.syncPaletteFocus()
 	// A link takes the click before the node's own handler: a run is what the
 	// reader pointed at, and the paragraph around it is not the target.
 	if link, ok := i.linkAt(n, x, y); ok {
@@ -1681,6 +1697,11 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		if mb, ok := n.(*tree.MenuButton); ok && !c.Disabled.Get() {
 			i.toggleMenuButton(mb)
 		}
+	case "CommandPalette":
+		if cp, ok := n.(*tree.CommandPalette); ok {
+			i.paletteClick(cp, x, y)
+		}
+		return
 	case "SegmentedButton":
 		i.activateSegment(n, c)
 	case "TableColumn":
@@ -2813,6 +2834,42 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 	if panX == 0 && panY == 0 {
 		return
 	}
+	// A modal command palette owns the wheel while it is open.
+	if cp := tree.OpenCommandPalette(i.tree); cp != nil {
+		list := cp.Sync()
+		lay := paint.CommandLayoutOf(i.windowW(), i.windowH(), len(list))
+		step := int(math.Round(panY / paint.CommandRowHeight))
+		if step == 0 {
+			if panY > 0 {
+				step = 1
+			} else if panY < 0 {
+				step = -1
+			}
+		}
+		rows := lay.Rows
+		if rows < 1 {
+			rows = 1
+		}
+		maxScroll := len(list) - rows
+		if maxScroll < 0 {
+			maxScroll = 0
+		}
+		cp.Scroll += step
+		if cp.Scroll < 0 {
+			cp.Scroll = 0
+		}
+		if cp.Scroll > maxScroll {
+			cp.Scroll = maxScroll
+		}
+		if cp.Active < cp.Scroll {
+			cp.Active = cp.Scroll
+		}
+		if cp.Active >= cp.Scroll+rows {
+			cp.Active = cp.Scroll + rows - 1
+		}
+		i.markDirty()
+		return
+	}
 	// A wheel over an open select's list scrolls that list, not the page under
 	// it: the panel is painted over the page, so the wheel belongs to it.
 	if _, sel := i.openSelectAt(i.cursorX, i.cursorY); sel != nil {
@@ -3475,6 +3532,18 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 	}
 	if i.app.win != nil {
 		i.app.win.keys.Emit(tree.KeyEvent{Key: k, Mods: mods})
+		if i.app.win.handleShortcut(k, mods) {
+			i.syncPaletteFocus()
+			i.markDirty()
+			return
+		}
+	}
+	i.syncPaletteFocus()
+	if cp := tree.OpenCommandPalette(i.tree); cp != nil {
+		if i.paletteKey(cp, k, mods) {
+			i.markDirty()
+			return
+		}
 	}
 	// A terminal owns the keyboard while it has focus: Tab, Escape and the
 	// control letters belong to the shell, not to focus traversal or copy.
@@ -3662,6 +3731,7 @@ func (i *interactor) Char(r rune) {
 		return
 	}
 	i.event("Char", "rune", string(r))
+	i.syncPaletteFocus()
 	if term, ok := i.kbd.(*tree.Terminal); ok {
 		if r >= 32 {
 			term.WriteRune(r)
@@ -3712,6 +3782,7 @@ func (i *interactor) CommitText(text string) {
 		return
 	}
 	i.event("CommitText", "text", text)
+	i.syncPaletteFocus()
 	if term, ok := i.kbd.(*tree.Terminal); ok {
 		term.WriteText(text)
 		return
@@ -3777,6 +3848,8 @@ func isTextField(c *tree.Component) bool {
 	case "Select":
 		sel, ok := n.(*tree.Select)
 		return ok && sel.Searchable.Get()
+	case "CommandPalette":
+		return true
 	}
 	return false
 }
@@ -3795,6 +3868,13 @@ func (i *interactor) imeSync() {
 		r := absoluteRect(t)
 		d.win.SetTextInput(true, r.X+r.W/2, r.Y+r.H/2, 2, 20, "text")
 		return
+	}
+	if i.focus != nil {
+		if cp, ok := i.focus.Base().Node().(*tree.CommandPalette); ok {
+			lay := paint.CommandLayoutOf(i.windowW(), i.windowH(), len(cp.Sync()))
+			d.win.SetTextInput(true, lay.Field.X+lay.Field.W/2, lay.Field.Y+lay.Field.H/2, 2, 20, "text")
+			return
+		}
 	}
 	// A time picker's input variant takes digits from the keyboard too, so the
 	// platform's text input has to stay on for it, anchored to the active field.
@@ -3978,6 +4058,115 @@ func (i *interactor) fireContextMenu() {
 	}
 	i.menuLong = true
 	i.openContextMenu(cm, i.menuDownX, i.menuDownY)
+}
+
+// syncPaletteFocus keeps keyboard focus on an open command palette and drops
+// it when the palette closes, including a close the app did from Go.
+func (i *interactor) syncPaletteFocus() {
+	cp := tree.OpenCommandPalette(i.tree)
+	if cp == nil {
+		i.clearPaletteFocus()
+		return
+	}
+	n := cp.Base().Node()
+	if i.kbd != n {
+		i.setKbd(n)
+	}
+}
+
+// clearPaletteFocus drops both the keyboard target and the text focus a closed
+// palette held. setKbd(nil) alone leaves focus behind, which would keep the
+// on-screen keyboard up.
+func (i *interactor) clearPaletteFocus() {
+	if i.kbd != nil && i.kbd.Kind() == "CommandPalette" {
+		i.setKbd(nil)
+	}
+	if i.focus != nil {
+		if _, ok := i.focus.Base().Node().(*tree.CommandPalette); ok {
+			i.setFocus(nil)
+		}
+	}
+}
+
+// paletteKey drives the open palette from the keyboard: arrows move the
+// highlight, Enter runs it and Escape closes. Other keys fall through to the
+// field editing path so the query can be typed, edited and pasted.
+func (i *interactor) paletteKey(cp *tree.CommandPalette, k tree.Key, mods tree.Mods) bool {
+	lay := paint.CommandLayoutOf(i.windowW(), i.windowH(), len(cp.Sync()))
+	rows := lay.Rows
+	if rows < 1 {
+		rows = 1
+	}
+	switch k {
+	case tree.KeyEscape:
+		i.closePalette(cp)
+	case tree.KeyTab:
+		// The palette is modal: Tab stays in its field.
+	case tree.KeyDown:
+		cp.MoveActive(1, rows)
+	case tree.KeyUp:
+		cp.MoveActive(-1, rows)
+	case tree.KeyEnter:
+		i.runPaletteActive(cp)
+	default:
+		return false
+	}
+	return true
+}
+
+// closePalette hides the palette and releases keyboard focus if it held it.
+func (i *interactor) closePalette(cp *tree.CommandPalette) {
+	if cp == nil {
+		return
+	}
+	cp.Close()
+	i.clearPaletteFocus()
+	i.markDirty()
+}
+
+// runPaletteActive closes the palette and runs the highlighted command.
+func (i *interactor) runPaletteActive(cp *tree.CommandPalette) {
+	cmd, ok := cp.ActiveCommand()
+	i.closePalette(cp)
+	if ok && cmd.Run != nil {
+		cmd.Run()
+	}
+	i.markDirty()
+}
+
+// paletteClick handles a press on the open palette: the field keeps focus, a
+// row runs its command, and the scrim closes it.
+func (i *interactor) paletteClick(cp *tree.CommandPalette, x, y float64) {
+	if cp == nil || !cp.Shown.Get() {
+		return
+	}
+	list := cp.Sync()
+	lay := paint.CommandLayoutOf(i.windowW(), i.windowH(), len(list))
+	if !lay.Panel.Contains(x, y) {
+		i.closePalette(cp)
+		return
+	}
+	if lay.Field.Contains(x, y) {
+		i.setKbd(cp.Base().Node())
+		return
+	}
+	row := lay.RowAt(y)
+	if row < 0 {
+		return
+	}
+	pos := cp.Scroll + row
+	if pos < 0 || pos >= len(list) {
+		return
+	}
+	cmd, ok := cp.CommandAt(list[pos])
+	if !ok {
+		return
+	}
+	i.closePalette(cp)
+	if cmd.Run != nil {
+		cmd.Run()
+	}
+	i.markDirty()
 }
 
 // toggleMenuButton opens a title's menu and closes the others, or closes it
@@ -4389,6 +4578,10 @@ func (i *interactor) markDirty() {
 func (i *interactor) hit(x, y float64) tree.Node {
 	if i.tree.Root == nil {
 		return nil
+	}
+	// An open command palette is the topmost modal surface.
+	if p := tree.OpenCommandPalette(i.tree); p != nil {
+		return p
 	}
 	// A fullscreen video covers everything, so it owns every press. Its own
 	// control bar still decides what the press does.

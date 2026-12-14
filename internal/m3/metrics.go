@@ -261,6 +261,8 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 		return Metrics{W: 0, H: 40, FillW: true}
 	case "MenuButton":
 		return Metrics{W: labelWidth(m, kind, label) + 32, H: 40}
+	case "CommandPalette":
+		return Metrics{}
 	case "MenuItem":
 		return Metrics{W: labelWidth(m, kind, label) + 60, H: 48}
 	case "Snackbar":
