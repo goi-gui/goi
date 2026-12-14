@@ -106,6 +106,18 @@ type Chart struct {
 	BarGap             Prop[float64]
 	Min                Prop[float64] // 0 means "from the data"
 	Max                Prop[float64]
+	// Zoomable enables wheel zoom and drag panning on the category axis;
+	// Brushable turns a drag across the plot into a category range selection.
+	Zoomable  Prop[bool]
+	Brushable Prop[bool]
+	// viewLo and viewHi are the visible original category indexes; zero means
+	// the whole data range. BrushLo and BrushHi are an inclusive original
+	// category range selected by a brush drag, or -1 when none is set.
+	viewLo, viewHi   int
+	BrushLo, BrushHi int
+	// BrushEvent fires when a brush drag finishes, with original category
+	// indexes low..high.
+	BrushEvent Event[[2]int]
 
 	// HoverSeries and HoverIndex are the point under the pointer, or -1. The
 	// input layer writes them and paint reads them.
@@ -318,8 +330,8 @@ func (c *Chart) ToggleHidden(i int) {
 	c.Base().MarkDirty(DirtyLayout)
 }
 
-// CategoryCount is how many points the widest series has.
-func (c *Chart) CategoryCount() int {
+// TotalCategories is how many points the widest series has before zooming.
+func (c *Chart) TotalCategories() int {
 	n := len(c.Data.Categories)
 	for _, s := range c.Data.Series {
 		if len(s.Values) > n {
@@ -329,25 +341,195 @@ func (c *Chart) CategoryCount() int {
 	return n
 }
 
-// CategoryLabel returns the label for one point, falling back to its index so a
-// short Categories list still reads.
-func (c *Chart) CategoryLabel(i int) string {
-	if i >= 0 && i < len(c.Data.Categories) && c.Data.Categories[i] != "" {
-		return c.Data.Categories[i]
+// zoomableKind reports whether a chart kind has a category axis that zoom and
+// brush apply to.
+func (c *Chart) zoomableKind() bool {
+	switch c.Node().Kind() {
+	case "LineChart", "AreaChart", "BarChart", "ScatterChart", "CandlestickChart", "HeatmapChart":
+		return true
 	}
-	return strconv.Itoa(i + 1)
+	return false
 }
 
-// DataAt returns the value at one point and whether it exists.
+// ViewRange returns the visible original category range [start,end). A chart
+// with no zoom returns the whole data range.
+func (c *Chart) ViewRange() (int, int) {
+	total := c.TotalCategories()
+	if total == 0 {
+		return 0, 0
+	}
+	if !c.zoomableKind() || c.viewHi <= c.viewLo {
+		return 0, total
+	}
+	lo, hi := c.viewLo, c.viewHi
+	if lo < 0 {
+		lo = 0
+	}
+	if hi > total {
+		hi = total
+	}
+	if hi <= lo {
+		return 0, total
+	}
+	return lo, hi
+}
+
+// ZoomRange is ViewRange's alias for callers that ask about zoom state.
+func (c *Chart) ZoomRange() (int, int) { return c.ViewRange() }
+
+// Zoomed reports whether the category view is narrower than the data.
+func (c *Chart) Zoomed() bool {
+	lo, hi := c.ViewRange()
+	return lo > 0 || hi < c.TotalCategories()
+}
+
+// SetZoomRange narrows the visible category range to [lo,hi), clamped to the
+// data. A range covering everything clears the zoom. It marks the chart dirty;
+// chart click and brush indexes are visible indexes, while OnBrush reports
+// original category indexes.
+func (c *Chart) SetZoomRange(lo, hi int) {
+	if c == nil || !c.zoomableKind() {
+		return
+	}
+	total := c.TotalCategories()
+	if total == 0 {
+		return
+	}
+	if lo < 0 {
+		lo = 0
+	}
+	if hi > total {
+		hi = total
+	}
+	if hi <= lo || (lo == 0 && hi == total) {
+		if lo == 0 && hi == total {
+			c.viewLo, c.viewHi = 0, 0
+			c.Base().MarkDirty(DirtyPaint)
+		}
+		return
+	}
+	c.viewLo, c.viewHi = lo, hi
+	c.Base().MarkDirty(DirtyPaint)
+}
+
+// ResetZoom shows every category again.
+func (c *Chart) ResetZoom() {
+	if c == nil {
+		return
+	}
+	if c.viewLo == 0 && c.viewHi == 0 {
+		return
+	}
+	c.viewLo, c.viewHi = 0, 0
+	c.Base().MarkDirty(DirtyPaint)
+}
+
+// OriginalCategory maps a visible category index to its index in Categories.
+func (c *Chart) OriginalCategory(i int) int {
+	total := c.TotalCategories()
+	if total == 0 {
+		return i
+	}
+	lo, hi := c.ViewRange()
+	if !c.zoomableKind() || (lo == 0 && hi == total) {
+		return i
+	}
+	j := lo + i
+	if j < 0 {
+		j = 0
+	}
+	if j >= total {
+		j = total - 1
+	}
+	return j
+}
+
+// BrushSelection returns the selected original category range, inclusive.
+func (c *Chart) BrushSelection() (lo, hi int, ok bool) {
+	if c == nil || c.BrushLo < 0 || c.BrushHi < c.BrushLo {
+		return 0, 0, false
+	}
+	total := c.TotalCategories()
+	if total == 0 {
+		return 0, 0, false
+	}
+	lo, hi = c.BrushLo, c.BrushHi
+	if hi >= total {
+		hi = total - 1
+	}
+	if lo >= total {
+		return 0, 0, false
+	}
+	return lo, hi, true
+}
+
+// SetBrushRange selects an inclusive original category range, or clears it
+// when lo > hi. It does not emit BrushEvent.
+func (c *Chart) SetBrushRange(lo, hi int) {
+	if c == nil {
+		return
+	}
+	total := c.TotalCategories()
+	if total == 0 || lo > hi || hi < 0 || lo >= total {
+		c.BrushLo, c.BrushHi = -1, -1
+		c.Base().MarkDirty(DirtyPaint)
+		return
+	}
+	if lo < 0 {
+		lo = 0
+	}
+	if hi >= total {
+		hi = total - 1
+	}
+	c.BrushLo, c.BrushHi = lo, hi
+	c.Base().MarkDirty(DirtyPaint)
+}
+
+// ClearBrush removes the brush selection.
+func (c *Chart) ClearBrush() { c.SetBrushRange(0, -1) }
+
+// OnBrush subscribes to finished brush drags, with original category indexes
+// low..high inclusive.
+func (c *Chart) OnBrush(fn func(lo, hi int)) (off func()) {
+	if c == nil || fn == nil {
+		return func() {}
+	}
+	return c.BrushEvent.On(func(r [2]int) { fn(r[0], r[1]) })
+}
+
+// CategoryCount is how many visible points the widest series has. While zoomed
+// this is the visible category count, and DataAt/CategoryLabel map through the
+// view.
+func (c *Chart) CategoryCount() int {
+	total := c.TotalCategories()
+	if !c.zoomableKind() {
+		return total
+	}
+	lo, hi := c.ViewRange()
+	return hi - lo
+}
+
+// CategoryLabel returns the label for one visible point, falling back to its
+// original index so a short Categories list still reads.
+func (c *Chart) CategoryLabel(i int) string {
+	j := c.OriginalCategory(i)
+	if j >= 0 && j < len(c.Data.Categories) && c.Data.Categories[j] != "" {
+		return c.Data.Categories[j]
+	}
+	return strconv.Itoa(j + 1)
+}
+
+// DataAt returns the value at one visible point and whether it exists.
 func (c *Chart) DataAt(series, i int) (float64, bool) {
 	if series < 0 || series >= len(c.Data.Series) {
 		return 0, false
 	}
 	v := c.Data.Series[series].Values
-	if i < 0 || i >= len(v) {
+	j := c.OriginalCategory(i)
+	if j < 0 || j >= len(v) {
 		return 0, false
 	}
-	return v[i], true
+	return v[j], true
 }
 
 // chartProps builds the property table of a chart kind: the shared cells this
@@ -355,7 +537,7 @@ func (c *Chart) DataAt(series, i int) (float64, bool) {
 func chartProps(c *Chart, kind string, own ...NamedProp) []NamedProp {
 	return append(c.propsExcept(kind,
 		"grid", "axis", "legend", "values", "categories", "textColor", "gridColor",
-		"stacked", "horizontal", "smooth", "points",
+		"stacked", "horizontal", "smooth", "points", "zoomable", "brushable",
 		"innerRadius", "startAngle", "min", "max",
 		"barRadius", "barGap", "barBorderThickness", "barBorderColor",
 	), own...)
@@ -376,6 +558,15 @@ func gridProps(c *Chart) []NamedProp {
 	}
 }
 
+// zoomProps is the optional category-axis zoom/brush pair shared by cartesian
+// chart kinds.
+func zoomProps(c *Chart) []NamedProp {
+	return []NamedProp{
+		BoolProp(&c.NodeBase, "zoomable", DirtyPaint, &c.Zoomable),
+		BoolProp(&c.NodeBase, "brushable", DirtyPaint, &c.Brushable),
+	}
+}
+
 // LineChart draws one line per series through the points.
 type LineChart struct{ Chart }
 
@@ -383,7 +574,7 @@ func (*LineChart) Kind() string     { return "LineChart" }
 func (c *LineChart) M3() *Component { return &c.Component }
 func (c *LineChart) namedProps() []NamedProp {
 	return chartProps(&c.Chart, "LineChart",
-		append(gridProps(&c.Chart),
+		append(append(gridProps(&c.Chart), zoomProps(&c.Chart)...),
 			BoolProp(&c.NodeBase, "smooth", DirtyPaint, &c.Smooth),
 			BoolProp(&c.NodeBase, "points", DirtyPaint, &c.Points),
 		)...)
@@ -396,7 +587,7 @@ func (*AreaChart) Kind() string     { return "AreaChart" }
 func (c *AreaChart) M3() *Component { return &c.Component }
 func (c *AreaChart) namedProps() []NamedProp {
 	return chartProps(&c.Chart, "AreaChart",
-		append(gridProps(&c.Chart),
+		append(append(gridProps(&c.Chart), zoomProps(&c.Chart)...),
 			BoolProp(&c.NodeBase, "smooth", DirtyPaint, &c.Smooth),
 			BoolProp(&c.NodeBase, "points", DirtyPaint, &c.Points),
 			BoolProp(&c.NodeBase, "stacked", DirtyPaint, &c.Stacked),
@@ -410,7 +601,7 @@ func (*BarChart) Kind() string     { return "BarChart" }
 func (c *BarChart) M3() *Component { return &c.Component }
 func (c *BarChart) namedProps() []NamedProp {
 	return chartProps(&c.Chart, "BarChart",
-		append(gridProps(&c.Chart),
+		append(append(gridProps(&c.Chart), zoomProps(&c.Chart)...),
 			BoolProp(&c.NodeBase, "stacked", DirtyPaint, &c.Stacked),
 			BoolProp(&c.NodeBase, "horizontal", DirtyPaint, &c.Horizontal),
 			NumberProp(&c.NodeBase, "barRadius", DirtyPaint, &c.BarRadius),
@@ -440,7 +631,7 @@ func (*ScatterChart) Kind() string     { return "ScatterChart" }
 func (c *ScatterChart) M3() *Component { return &c.Component }
 func (c *ScatterChart) namedProps() []NamedProp {
 	return chartProps(&c.Chart, "ScatterChart",
-		append(gridProps(&c.Chart),
+		append(append(gridProps(&c.Chart), zoomProps(&c.Chart)...),
 			BoolProp(&c.NodeBase, "points", DirtyPaint, &c.Points),
 		)...)
 }
@@ -490,6 +681,8 @@ func (c *CandlestickChart) namedProps() []NamedProp {
 		ColorProp(&c.NodeBase, "gridColor", DirtyPaint, &c.GridColor),
 		NumberProp(&c.NodeBase, "min", DirtyPaint, &c.Min),
 		NumberProp(&c.NodeBase, "max", DirtyPaint, &c.Max),
+		BoolProp(&c.NodeBase, "zoomable", DirtyPaint, &c.Zoomable),
+		BoolProp(&c.NodeBase, "brushable", DirtyPaint, &c.Brushable),
 	)
 }
 
@@ -510,6 +703,8 @@ func (c *HeatmapChart) namedProps() []NamedProp {
 		ColorProp(&c.NodeBase, "gridColor", DirtyPaint, &c.GridColor),
 		NumberProp(&c.NodeBase, "min", DirtyPaint, &c.Min),
 		NumberProp(&c.NodeBase, "max", DirtyPaint, &c.Max),
+		BoolProp(&c.NodeBase, "zoomable", DirtyPaint, &c.Zoomable),
+		BoolProp(&c.NodeBase, "brushable", DirtyPaint, &c.Brushable),
 	)
 }
 
@@ -558,6 +753,10 @@ func newChart() Chart {
 		Values:             newProp(nil, "values", DirtyPaint, false),
 		Stacked:            newProp(nil, "stacked", DirtyPaint, false),
 		Horizontal:         newProp(nil, "horizontal", DirtyPaint, false),
+		Zoomable:           newProp(nil, "zoomable", DirtyPaint, false),
+		Brushable:          newProp(nil, "brushable", DirtyPaint, false),
+		BrushLo:            -1,
+		BrushHi:            -1,
 		Smooth:             newProp(nil, "smooth", DirtyPaint, false),
 		Points:             newProp(nil, "points", DirtyPaint, true),
 		InnerRadius:        newProp(nil, "innerRadius", DirtyPaint, 0.0),

@@ -215,6 +215,17 @@ type interactor struct {
 	mapClickAt           time.Time
 	mapClickX, mapClickY float64
 
+	// chartDrag tracks a pan or brush drag on a cartesian chart. panLo/panHi
+	// are the zoom range at the press and brushAnchor is the original category
+	// under the press for a brush drag (-1 when outside the plot).
+	chartDrag                        *tree.Chart
+	chartDragNode                    tree.Node
+	chartDragStartX, chartDragStartY float64
+	chartDragLastX                   float64
+	chartDragMoved                   bool
+	chartPanLo, chartPanHi           int
+	chartBrushAnchor                 int
+
 	// overscrollNode is the scrollable a drag is pulling past its edge; the
 	// glow lives there and the tick below fades it out.
 	overscrollNode tree.Node
@@ -344,6 +355,8 @@ func (i *interactor) resetPointerState() {
 	i.pickNode, i.pickField = nil, 0
 	i.colorNode, i.colorMode = nil, 0
 	i.mapNode = nil
+	i.chartDrag, i.chartDragNode = nil, nil
+	i.chartBrushAnchor = -1
 	i.textField, i.lastField, i.textClickNode = nil, nil, nil
 	i.termSel, i.termMouse = nil, nil
 	i.termSelOn, i.termSelMoved = false, false
@@ -866,6 +879,48 @@ func (i *interactor) MouseMove(x, y float64) {
 		}
 		return
 	}
+	if i.chartDrag != nil {
+		c := i.chartDrag
+		if math.Abs(x-i.chartDragStartX) >= 4 || math.Abs(y-i.chartDragStartY) >= 4 {
+			i.chartDragMoved = true
+		}
+		if i.chartDragMoved {
+			r := absoluteRect(i.chartDragNode)
+			if c.Brushable.Get() && i.chartBrushAnchor >= 0 {
+				if idx, ok := chartCategoryAt(c, r, x, y); ok {
+					orig := c.OriginalCategory(idx)
+					lo, hi := i.chartBrushAnchor, orig
+					if lo > hi {
+						lo, hi = hi, lo
+					}
+					c.SetBrushRange(lo, hi)
+				}
+			} else if c.Zoomable.Get() && c.Zoomed() {
+				lay := paint.ChartLayoutOf(c, r)
+				total := c.TotalCategories()
+				n := i.chartPanHi - i.chartPanLo
+				if n < 1 {
+					n = 1
+				}
+				if lay.Plot.W > 0 {
+					shift := int(math.Round((i.chartDragStartX - x) * float64(n) / lay.Plot.W))
+					lo, hi := i.chartPanLo+shift, i.chartPanHi+shift
+					if lo < 0 {
+						lo, hi = 0, n
+					}
+					if hi > total {
+						hi = total
+						lo = total - n
+					}
+					c.SetZoomRange(lo, hi)
+				}
+			}
+			i.updateChartHover(x, y)
+			i.markDirty()
+		}
+		i.chartDragLastX = x
+		return
+	}
 	if i.mapNode != nil {
 		if m, ok := i.mapNode.(*tree.Map); ok {
 			dx, dy := x-i.mapLastX, y-i.mapLastY
@@ -1343,6 +1398,32 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 			}
 		}
 	}
+	// A chart with zoom panning active or brush mode takes the press as a
+	// drag; a press that does not move still selects the point on release.
+	if button == 0 && hit != nil {
+		if c := chartCore(hit); c != nil {
+			wantDrag := c.Brushable.Get() || (c.Zoomable.Get() && c.Zoomed())
+			if wantDrag {
+				i.setFocus(nil)
+				i.setKbd(hit)
+				i.scrollNode = nil
+				i.chartDrag = c
+				i.chartDragNode = hit
+				i.chartDragStartX, i.chartDragStartY = x, y
+				i.chartDragLastX = x
+				i.chartDragMoved = false
+				i.chartPanLo, i.chartPanHi = c.ZoomRange()
+				i.chartBrushAnchor = -1
+				if c.Brushable.Get() {
+					if idx, ok := chartCategoryAt(c, absoluteRect(hit), x, y); ok {
+						i.chartBrushAnchor = c.OriginalCategory(idx)
+					}
+				}
+				i.pointer(platform.CursorMove)
+				return
+			}
+		}
+	}
 	if button == 0 {
 		if m := mediaAt(hit); m != nil {
 			// A press is intent, so the bar comes back even if the pointer has
@@ -1556,6 +1637,21 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 		}
 		return
 	}
+	if i.chartDrag != nil {
+		c, node := i.chartDrag, i.chartDragNode
+		moved, anchor := i.chartDragMoved, i.chartBrushAnchor
+		i.chartDrag, i.chartDragNode = nil, nil
+		i.chartBrushAnchor = -1
+		if !moved {
+			i.selectChartPoint(node, x, y)
+		} else if c.Brushable.Get() && anchor >= 0 {
+			if lo, hi, ok := c.BrushSelection(); ok {
+				c.BrushEvent.Emit([2]int{lo, hi})
+			}
+		}
+		i.markDirty()
+		return
+	}
 	i.stopMenuTimer()
 	i.event("MouseUp", "x", x, "y", y, "button", button)
 	if i.menuLong {
@@ -1686,6 +1782,8 @@ func (i *interactor) endPress() {
 	i.stopFieldTimer()
 	i.scrollbar = nil
 	i.mapNode = nil
+	i.chartDrag, i.chartDragNode = nil, nil
+	i.chartBrushAnchor = -1
 }
 
 // activate runs the component's click behaviour.
@@ -2060,6 +2158,29 @@ func chartCore(n tree.Node) *tree.Chart {
 		return nil
 	}
 	return h.ChartCore()
+}
+
+// chartCategoryAt maps a pointer to the nearest visible category in the
+// chart's plot, returning false outside its category axis.
+func chartCategoryAt(c *tree.Chart, r tree.Rect, x, y float64) (int, bool) {
+	lay := paint.ChartLayoutOf(c, r)
+	if len(lay.CatPos) == 0 || lay.Plot.W <= 0 || lay.Plot.H <= 0 {
+		return 0, false
+	}
+	pos, start, end := x, lay.Plot.X, lay.Plot.Right()
+	if lay.Horizontal {
+		pos, start, end = y, lay.Plot.Y, lay.Plot.Bottom()
+	}
+	if pos < start || pos > end {
+		return 0, false
+	}
+	best, bestD := 0, math.Inf(1)
+	for i, p := range lay.CatPos {
+		if d := math.Abs(p - pos); d < bestD {
+			best, bestD = i, d
+		}
+	}
+	return best, true
 }
 
 // updateChartHover hands every chart the point under the pointer. It runs on
@@ -3133,6 +3254,66 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 		}
 		i.markDirty()
 		return
+	}
+	// A zoomable cartesian chart takes the wheel around the pointer's
+	// category; when the range would not change, the wheel falls through.
+	if c := chartCore(i.hit(i.cursorX, i.cursorY)); c != nil && c.Zoomable.Get() && dy != 0 {
+		total := c.TotalCategories()
+		if total >= 3 {
+			r := absoluteRect(i.hit(i.cursorX, i.cursorY))
+			lay := paint.ChartLayoutOf(c, r)
+			if lay.Plot.W > 0 && lay.Plot.H > 0 && lay.Plot.Contains(i.cursorX, i.cursorY) {
+				lo, hi := c.ZoomRange()
+				n := hi - lo
+				pos, start, length := i.cursorX, lay.Plot.X, lay.Plot.W
+				if lay.Horizontal {
+					pos, start, length = i.cursorY, lay.Plot.Y, lay.Plot.H
+				}
+				frac := (pos - start) / length
+				if frac < 0 {
+					frac = 0
+				}
+				if frac > 1 {
+					frac = 1
+				}
+				want := n
+				if dy > 0 {
+					want = int(math.Round(float64(n) * 0.75))
+					if want < 2 {
+						want = 2
+					}
+					if want >= n && n > 2 {
+						want = n - 1
+					}
+				} else {
+					want = int(math.Ceil(float64(n) * 1.33))
+					if want <= n && n < total {
+						want = n + 1
+					}
+					if want > total {
+						want = total
+					}
+				}
+				if want >= 2 && want <= total && want != n {
+					anchor := lo + int(frac*float64(n))
+					if anchor >= hi {
+						anchor = hi - 1
+					}
+					newLo := anchor - int(math.Round(frac*float64(want)))
+					newHi := newLo + want
+					if newLo < 0 {
+						newLo, newHi = 0, want
+					}
+					if newHi > total {
+						newHi = total
+						newLo = total - want
+					}
+					c.SetZoomRange(newLo, newHi)
+					i.markDirty()
+					return
+				}
+			}
+		}
 	}
 	// A wheel over a transfer list's pane scrolls that pane's rows; at an end
 	// it falls through so the page behind keeps moving.

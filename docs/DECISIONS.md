@@ -3975,3 +3975,13 @@ second deadline covers an app that never draws.
   label pills (surface veil for middle columns), and hover tooltips; SankeyHit
   checks nodes then links (Data index), with node clicks emitting Select and
   link clicks LinkSelect. Cyclic/back links are ignored rather than drawn.
+- **Chart zoom/brush is windowed through Chart indexing helpers.** Zoomable
+  cartesian kinds (Line, Area, Bar, Scatter, Candlestick, Heatmap) keep a
+  viewLo/viewHi original category window; CategoryCount/CategoryLabel/DataAt
+  transparently map visible indexes so ChartLayoutOf and existing painters work
+  unchanged, while OriginalCategory maps back. Wheel over the plot zooms around
+  the pointer, drag pans when zoomed and not brushable, and Chart.BrushLo/Hi
+  store an inclusive original range painted as a clamped plot band; brush drags
+  emit BrushEvent on release. Input uses a chartDrag gesture separate from chart
+  clicks so click-to-select still works when no drag happened. Non-zoomable
+  kinds ignore the props; value-axis zoom and kinetic panning are out of scope.

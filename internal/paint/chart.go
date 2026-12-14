@@ -1027,6 +1027,7 @@ func (l *List) paintChart(c *tree.Chart, r tree.Rect, clip tree.Rect) {
 		return
 	case "HeatmapChart":
 		l.paintHeatmap(c, lay, cl, axisStyle)
+		l.paintChartBrush(c, lay, cl, 0.22)
 		l.paintChartTooltip(c, lay, cl, axisStyle)
 		return
 	case "FunnelChart":
@@ -1087,6 +1088,8 @@ func (l *List) paintChart(c *tree.Chart, r tree.Rect, clip tree.Rect) {
 			l.hLine(lay.Plot.X, lay.Baseline, lay.Plot.W, withAlpha(col.Outline, 0.7), cl)
 		}
 	}
+
+	l.paintChartBrush(c, lay, cl, 0.16)
 
 	// Hover band behind the series, so the point the tooltip names reads.
 	if c.HoverIndex >= 0 && c.HoverIndex < len(lay.CatPos) {
@@ -1693,6 +1696,40 @@ func (l *List) paintLegend(c *tree.Chart, lay ChartLayout, clip tree.Rect, style
 		l.textIn(label, style, text, box, AlignStart, clip)
 		x += tw + 18
 	}
+}
+
+// paintChartBrush draws the brush selection band across the plot in either
+// orientation, clamped to the current zoom range.
+func (l *List) paintChartBrush(c *tree.Chart, lay ChartLayout, clip tree.Rect, alpha float64) {
+	blo, bhi, ok := c.BrushSelection()
+	if !ok || lay.Plot.W <= 0 || lay.Plot.H <= 0 {
+		return
+	}
+	vlo, vhi := c.ZoomRange()
+	n := vhi - vlo
+	if n <= 0 {
+		return
+	}
+	a, b := blo-vlo, bhi-vlo
+	if a < 0 {
+		a = 0
+	}
+	if b >= n {
+		b = n - 1
+	}
+	if b < a || a >= n {
+		return
+	}
+	band := withAlpha(l.Theme.Colors.Primary, alpha)
+	if lay.Horizontal {
+		y0 := lay.Plot.Y + float64(a)/float64(n)*lay.Plot.H
+		y1 := lay.Plot.Y + float64(b+1)/float64(n)*lay.Plot.H
+		l.fillRect(tree.Rect{X: lay.Plot.X, Y: y0, W: lay.Plot.W, H: y1 - y0}, band, 0, 0, 0, clip)
+		return
+	}
+	x0 := lay.Plot.X + float64(a)/float64(n)*lay.Plot.W
+	x1 := lay.Plot.X + float64(b+1)/float64(n)*lay.Plot.W
+	l.fillRect(tree.Rect{X: x0, Y: lay.Plot.Y, W: x1 - x0, H: lay.Plot.H}, band, 0, 0, 0, clip)
 }
 
 // paintCandles draws each candle's wick and body. Rising candles use the
