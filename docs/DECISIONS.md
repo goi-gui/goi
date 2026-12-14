@@ -3868,3 +3868,10 @@ second deadline covers an app that never draws.
   application menu containing Quit. Other platforms return
   `ErrMenuUnsupported`; Linux has no standard global menu bar and apps use the
   in-app Menubar there. Bind clears menu handlers like shortcuts.
+- **Windows native menu uses user32 plus a comctl32 subclass.** The Win32
+  backend reads the HWND from SDL's `SDL.window.win32.hwnd` window property,
+  builds HMENUs with CreateMenu/CreatePopupMenu/AppendMenuW, installs the bar
+  with SetMenu, and subclasses the window with SetWindowSubclass to intercept
+  WM_COMMAND and shortcut WM_KEYDOWN/WM_SYSKEYDOWN events (Mod maps to Ctrl)
+  before chaining to DefSubclassProc. No cgo or extra dependency. Linux/Android/
+  browser still return ErrMenuUnsupported and use an in-app Menubar.
