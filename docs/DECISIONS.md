@@ -3731,3 +3731,19 @@ second deadline covers an app that never draws.
   already carries a text field's value. Fixing the reveal exposed that
   `ScrollToChild` measured a nested field from its immediate parent; it now sums
   the bounds up to the scrollable.
+- **Plural and gender forms are catalog keys with suffixes, not a template
+  language.** `cart.items.one` and `cart.items.other` are ordinary flattened
+  JSON entries; `tn("cart.items", n, …)` picks the CLDR category, falls back to
+  `.other` and then the bare key, and then fills the pattern's verbs. `tg`
+  does the same for a free-text gender suffix. The category rules cover the
+  common English, Romance, Slavic and Arabic families; a language without a
+  rule treats 1 as one and everything else as other. Number and currency use
+  `golang.org/x/text/number` and `currency`, so digits, separators and symbols
+  come from CLDR rather than a hand-written table.
+- **Dates keep a small month-name table.** `x/text` exposes number and currency
+  formatting but no public locale date formatter, so `FormatDate` owns short,
+  medium, long, time and datetime patterns plus month names for the common
+  locales, falling back to English month names. Dates parse ISO, RFC 3339 and
+  Unix timestamps. The design builtins (`tn`, `tg`, `formatNumber`,
+  `formatPercent`, `formatCurrency`, `formatDate`) and the App methods share the
+  same functions, so Go and `.goi` cannot disagree.

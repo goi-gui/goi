@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/goi-gui/goi/internal/csscolor"
 	"github.com/goi-gui/goi/internal/i18n"
@@ -518,6 +519,44 @@ func (t *Tree) Translate(key string, args ...any) string {
 	return t.i18n.Translate(t.Language(), t.FallbackLanguage(), key, args...)
 }
 
+// TranslatePlural resolves a plural entry for n in the active language, then
+// the fallback, then the key itself.
+func (t *Tree) TranslatePlural(key string, n float64, args ...any) string {
+	if t.i18n == nil {
+		return key
+	}
+	return t.i18n.TranslatePlural(t.Language(), t.FallbackLanguage(), key, n, args...)
+}
+
+// TranslateGender resolves a gender-specific entry in the active language,
+// then the fallback, then the bare key.
+func (t *Tree) TranslateGender(key, gender string, args ...any) string {
+	if t.i18n == nil {
+		return key
+	}
+	return t.i18n.TranslateGender(t.Language(), t.FallbackLanguage(), key, gender, args...)
+}
+
+// FormatNumber writes v with the active language's separators.
+func (t *Tree) FormatNumber(v float64, maxFrac int) string {
+	return i18n.FormatNumber(t.Language(), v, maxFrac)
+}
+
+// FormatPercent writes a fraction in the active language.
+func (t *Tree) FormatPercent(v float64, maxFrac int) string {
+	return i18n.FormatPercent(t.Language(), v, maxFrac)
+}
+
+// FormatCurrency writes v in code with the active language's separators.
+func (t *Tree) FormatCurrency(v float64, code string) string {
+	return i18n.FormatCurrency(t.Language(), v, code)
+}
+
+// FormatDate writes t in the active language's date style.
+func (t *Tree) FormatDate(tm time.Time, style string) string {
+	return i18n.FormatDate(t.Language(), tm, style)
+}
+
 // OS returns the operating system the app runs on, which is what `app.os`
 // exposes to a design: linux, darwin, windows, freebsd.
 func (t *Tree) OS() string { return runtime.GOOS }
@@ -1011,6 +1050,18 @@ func (c *evalCtx) evalBuiltin(call *syntax.Call, percent float64) (any, bool) {
 		return c.evalFormatf(call, percent)
 	case "t":
 		return c.evalTranslate(call, percent)
+	case "tn":
+		return c.evalTranslatePlural(call, percent)
+	case "tg":
+		return c.evalTranslateGender(call, percent)
+	case "formatNumber":
+		return c.evalFormatNumber(call, percent, false)
+	case "formatPercent":
+		return c.evalFormatNumber(call, percent, true)
+	case "formatCurrency":
+		return c.evalFormatCurrency(call, percent)
+	case "formatDate":
+		return c.evalFormatDate(call, percent)
 	case "len", "cap":
 		return c.evalLenCall(call)
 	case "min", "max":
@@ -1087,6 +1138,201 @@ func (c *evalCtx) evalTranslate(call *syntax.Call, percent float64) (any, bool) 
 		args = append(args, formatArg(v))
 	}
 	return c.tree.Translate(name, args...), true
+}
+
+// evalTranslatePlural runs `tn("key", count, args…)`: the count chooses the
+// plural category, and the remaining arguments fill the chosen pattern.
+func (c *evalCtx) evalTranslatePlural(call *syntax.Call, percent float64) (any, bool) {
+	if len(call.Args) < 2 || c.tree == nil {
+		return "", true
+	}
+	name, ok := c.evalString(call.Args[0], percent)
+	if !ok {
+		return nil, false
+	}
+	n, ok := c.evalNumber(call.Args[1], percent)
+	if !ok {
+		return nil, false
+	}
+	pattern := name
+	if s, ok := c.tree.i18n.LookupPlural(c.tree.Language(), c.tree.FallbackLanguage(), name, n); ok {
+		pattern = s
+	}
+	args, ok := c.evalFormatArgs(call, 2, pattern, percent)
+	if !ok {
+		return nil, false
+	}
+	return c.tree.TranslatePlural(name, n, args...), true
+}
+
+// evalTranslateGender runs `tg("key", gender, args…)`.
+func (c *evalCtx) evalTranslateGender(call *syntax.Call, percent float64) (any, bool) {
+	if len(call.Args) < 2 || c.tree == nil {
+		return "", true
+	}
+	name, ok := c.evalString(call.Args[0], percent)
+	if !ok {
+		return nil, false
+	}
+	gender, ok := c.evalString(call.Args[1], percent)
+	if !ok {
+		return nil, false
+	}
+	pattern := name
+	if s, ok := c.tree.i18n.LookupGender(c.tree.Language(), c.tree.FallbackLanguage(), name, gender); ok {
+		pattern = s
+	}
+	args, ok := c.evalFormatArgs(call, 2, pattern, percent)
+	if !ok {
+		return nil, false
+	}
+	return c.tree.TranslateGender(name, gender, args...), true
+}
+
+// evalFormatArgs evaluates the arguments from start and turns a design float
+// into an integer where the resolved pattern asks for one.
+func (c *evalCtx) evalFormatArgs(call *syntax.Call, start int, pattern string, percent float64) ([]any, bool) {
+	verbs := integerVerbs(pattern)
+	args := make([]any, 0, len(call.Args)-start)
+	for i, a := range call.Args[start:] {
+		v, ok := c.eval(a, percent)
+		if !ok {
+			return nil, false
+		}
+		if i < len(verbs) && verbs[i] {
+			if f, ok := v.(float64); ok {
+				v = int64(f)
+			}
+		}
+		args = append(args, formatArg(v))
+	}
+	return args, true
+}
+
+// evalFormatNumber runs formatNumber or formatPercent with an optional
+// maximum fraction digits argument. -1 keeps the value's own precision.
+func (c *evalCtx) evalFormatNumber(call *syntax.Call, percent float64, asPercent bool) (any, bool) {
+	if len(call.Args) < 1 || c.tree == nil {
+		return "", true
+	}
+	v, ok := c.evalNumber(call.Args[0], percent)
+	if !ok {
+		return nil, false
+	}
+	max := -1
+	if len(call.Args) > 1 {
+		n, ok := c.evalNumber(call.Args[1], percent)
+		if !ok {
+			return nil, false
+		}
+		max = int(n)
+	}
+	if asPercent {
+		return c.tree.FormatPercent(v, max), true
+	}
+	return c.tree.FormatNumber(v, max), true
+}
+
+func (c *evalCtx) evalFormatCurrency(call *syntax.Call, percent float64) (any, bool) {
+	if len(call.Args) < 2 || c.tree == nil {
+		return "", true
+	}
+	v, ok := c.evalNumber(call.Args[0], percent)
+	if !ok {
+		return nil, false
+	}
+	code, ok := c.evalString(call.Args[1], percent)
+	if !ok {
+		return nil, false
+	}
+	return c.tree.FormatCurrency(v, code), true
+}
+
+func (c *evalCtx) evalFormatDate(call *syntax.Call, percent float64) (any, bool) {
+	if len(call.Args) < 1 || c.tree == nil {
+		return "", true
+	}
+	v, ok := c.eval(call.Args[0], percent)
+	if !ok {
+		return nil, false
+	}
+	tm, ok := dateValue(v)
+	if !ok {
+		// A string the parser does not recognise stays visible instead of
+		// blanking the property.
+		if s, isString := v.(string); isString {
+			return s, true
+		}
+		return "", false
+	}
+	style := "medium"
+	if len(call.Args) > 1 {
+		s, ok := c.evalString(call.Args[1], percent)
+		if !ok {
+			return nil, false
+		}
+		style = s
+	}
+	return c.tree.FormatDate(tm, style), true
+}
+
+func (c *evalCtx) evalString(v syntax.Value, percent float64) (string, bool) {
+	x, ok := c.eval(v, percent)
+	if !ok {
+		return "", false
+	}
+	s, ok := x.(string)
+	return s, ok
+}
+
+func (c *evalCtx) evalNumber(v syntax.Value, percent float64) (float64, bool) {
+	x, ok := c.eval(v, percent)
+	if !ok {
+		return 0, false
+	}
+	return numericValue(x)
+}
+
+// numericValue accepts every number a store or expression can hold.
+func numericValue(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case int8:
+		return float64(x), true
+	case int16:
+		return float64(x), true
+	case int32:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case uint:
+		return float64(x), true
+	case uint8:
+		return float64(x), true
+	case uint16:
+		return float64(x), true
+	case uint32:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
+	}
+	return 0, false
+}
+
+// dateValue reads a date from an ISO/RFC string or a Unix timestamp.
+func dateValue(v any) (time.Time, bool) {
+	if s, ok := v.(string); ok {
+		return i18n.ParseDate(s)
+	}
+	if n, ok := numericValue(v); ok {
+		return i18n.DateFromUnix(n), true
+	}
+	return time.Time{}, false
 }
 
 // evalLenCall is len and cap. A design list is not a value anywhere else, so the

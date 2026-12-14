@@ -563,6 +563,12 @@ func builtinItems() []completionResult {
 	entries := []entry{
 		{"formatf", `formatf("")`, `formatf("$0")`, `formatf("%d items", store.Auth.Count) — build a string with Go's fmt verbs: ` + "`%d`" + ` counts, ` + "`%s`" + ` text, ` + "`%v`" + ` any value, ` + "`%0.2f`" + ` money.`},
 		{"t", `t("")`, `t("$0")`, `t("settings.theme") — a translation from the design's i18n folder. A nested key uses dots, and later arguments fill the entry's verbs: ` + "`t(\"welcome_with_name\", \"Kaan\")`" + `.`},
+		{"tn", `tn("", 0)`, `tn("$0", 0)`, `tn("cart.items", count, count) — a plural translation. The count picks one/few/many/other; later arguments fill the pattern.`},
+		{"tg", `tg("", "")`, `tg("$0", "")`, `tg("friend.label", person.gender, person.name) — a gender-specific translation, falling back to .other and then the key.`},
+		{"formatNumber", `formatNumber(0)`, `formatNumber($0)`, `formatNumber(1234.5, 2) — a number with the active language's separators and an optional maximum fraction digits.`},
+		{"formatPercent", `formatPercent(0)`, `formatPercent($0)`, `formatPercent(0.125, 1) — a fraction as a local percentage.`},
+		{"formatCurrency", `formatCurrency(0, "")`, `formatCurrency($0, "USD")`, `formatCurrency(19.9, "TRY") — a local currency amount from an ISO code.`},
+		{"formatDate", `formatDate("")`, `formatDate("$0")`, `formatDate("2026-12-14", "medium") — a local date; style is short, medium (default), long, time or datetime.`},
 		{"len", "len()", "len($0)", "len(x) — the length of a string, a list or a map. A list is a value here, unlike anywhere else."},
 		{"cap", "cap()", "cap($0)", "cap(x) — a design list has no spare capacity, so this is its length."},
 		{"min", "min()", "min($0)", "min(a, b, …) — the smallest number or string."},
@@ -671,6 +677,44 @@ func blockItems(file *syntax.File) []completionResult {
 			Documentation: &doc{Kind: "markdown", Value: "**formatf(\"Count is %d\", bridge.count)**\n\n" +
 				"Builds a string with Go's `fmt` verbs: `%d` counts, `%s` text, `%v` any value, " +
 				"`%0.2f` money. The format string comes first; every later argument fills one verb."},
+		},
+		{
+			Label: "tn", Kind: kindFunction, Detail: "builtin",
+			InsertText: `tn("", 0)`, Snippet: `tn("$0", 0)`,
+			Documentation: &doc{Kind: "markdown", Value: "**tn(\"cart.items\", count, count)**\n\n" +
+				"Picks `one`, `few`, `many`, `two`, `zero` or `other` from the active language's plural rules, " +
+				"then fills the pattern. Falls back to `.other` and then the bare key."},
+		},
+		{
+			Label: "tg", Kind: kindFunction, Detail: "builtin",
+			InsertText: `tg("", "")`, Snippet: `tg("$0", "")`,
+			Documentation: &doc{Kind: "markdown", Value: "**tg(\"friend.label\", person.gender, person.name)**\n\n" +
+				"A gender-specific translation: `key.female`, `key.male`, another suffix, then `.other` and the key."},
+		},
+		{
+			Label: "formatNumber", Kind: kindFunction, Detail: "builtin",
+			InsertText: `formatNumber(0)`, Snippet: `formatNumber($0)`,
+			Documentation: &doc{Kind: "markdown", Value: "**formatNumber(1234.5, 2)**\n\n" +
+				"Uses the active language's separators and digits. The optional second argument caps fraction digits."},
+		},
+		{
+			Label: "formatPercent", Kind: kindFunction, Detail: "builtin",
+			InsertText: `formatPercent(0)`, Snippet: `formatPercent($0)`,
+			Documentation: &doc{Kind: "markdown", Value: "**formatPercent(0.125, 1)**\n\n" +
+				"Writes a fraction as a percentage in the active language."},
+		},
+		{
+			Label: "formatCurrency", Kind: kindFunction, Detail: "builtin",
+			InsertText: `formatCurrency(0, "")`, Snippet: `formatCurrency($0, "USD")`,
+			Documentation: &doc{Kind: "markdown", Value: "**formatCurrency(19.9, \"TRY\")**\n\n" +
+				"Writes an amount in an ISO currency with the active language's separators and symbol."},
+		},
+		{
+			Label: "formatDate", Kind: kindFunction, Detail: "builtin",
+			InsertText: `formatDate("")`, Snippet: `formatDate("$0")`,
+			Documentation: &doc{Kind: "markdown", Value: "**formatDate(\"2026-12-14\", \"long\")**\n\n" +
+				"Parses an ISO date or Unix timestamp and writes it in the active language. Styles are short, " +
+				"medium (default), long, time and datetime."},
 		},
 	}
 }

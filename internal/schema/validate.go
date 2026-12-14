@@ -1870,12 +1870,18 @@ var builtinSigs = map[string]struct {
 	min, max int
 	detail   string
 }{
-	"formatf": {1, -1, `formatf("%d items", count) — Go's fmt verbs`},
-	"t":       {1, -1, `t("settings.theme") — a translation from the i18n folder`},
-	"len":     {1, 1, "len(x) — the length of a string, a list or a map"},
-	"cap":     {1, 1, "cap(x) — a design list has no spare capacity, so this is its length"},
-	"min":     {1, -1, "min(a, b, …) — the smallest number or string"},
-	"max":     {1, -1, "max(a, b, …) — the largest number or string"},
+	"formatf":        {1, -1, `formatf("%d items", count) — Go's fmt verbs`},
+	"t":              {1, -1, `t("settings.theme") — a translation from the i18n folder`},
+	"tn":             {2, -1, `tn("cart.items", count, args…) — a plural translation`},
+	"tg":             {2, -1, `tg("friend", gender, args…) — a gender-specific translation`},
+	"formatNumber":   {1, 2, `formatNumber(1234.5, maxFractionDigits) — a local number`},
+	"formatPercent":  {1, 2, `formatPercent(0.12, maxFractionDigits) — a local percent`},
+	"formatCurrency": {2, 2, `formatCurrency(19.9, "TRY") — a local currency amount`},
+	"formatDate":     {1, 2, `formatDate("2026-12-14", "medium") — a local date`},
+	"len":            {1, 1, "len(x) — the length of a string, a list or a map"},
+	"cap":            {1, 1, "cap(x) — a design list has no spare capacity, so this is its length"},
+	"min":            {1, -1, "min(a, b, …) — the smallest number or string"},
+	"max":            {1, -1, "max(a, b, …) — the largest number or string"},
 }
 
 // checkSetupArgs reports a setup call whose argument count does not fit the
@@ -1997,7 +2003,7 @@ func builtinResultType(call *syntax.Call) *syntax.Type {
 		return nil
 	}
 	switch call.Name {
-	case "formatf", "t":
+	case "formatf", "t", "tn", "tg", "formatNumber", "formatPercent", "formatCurrency", "formatDate":
 		return &syntax.Type{Kind: syntax.TypeScalar, Name: "string", At: call.At}
 	case "len", "cap":
 		return &syntax.Type{Kind: syntax.TypeScalar, Name: "int", At: call.At}
