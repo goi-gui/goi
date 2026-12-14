@@ -650,16 +650,24 @@ func (l *List) paintButton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if v := c.LeadingIconColor.Get(); v != 0 {
 			color = v
 		}
+		cx := left + side + leadSize/2
+		if l.RTL {
+			cx = right - side - leadSize/2
+		}
 		l.leadingIconIn(c.Icon.Get(), leadSize, disabledAlpha(c, color),
-			left+side+leadSize/2, top+innerH/2, clip)
+			cx, top+innerH/2, clip)
 	}
 	if c.Trailing.Get() != "" {
 		color := fg
 		if v := c.TrailingIconColor.Get(); v != 0 {
 			color = v
 		}
+		cx := right - side - trailSize/2
+		if l.RTL {
+			cx = left + side + trailSize/2
+		}
 		l.trailingIconIn(c.Trailing.Get(), trailSize, disabledAlpha(c, color),
-			right-side-trailSize/2, top+innerH/2, clip)
+			cx, top+innerH/2, clip)
 	}
 
 	// Default children replace the label. They are laid out by buttonChildren;
@@ -674,6 +682,10 @@ func (l *List) paintButton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			Y: top,
 			W: right - left - 2*side - leadZone - trailZone,
 			H: innerH,
+		}
+		if l.RTL {
+			// The trailing body is on the left, so the label keeps clear of it.
+			content.X = left + side + trailZone
 		}
 		content.W = maxf(content.W, 0)
 	}
@@ -1033,24 +1045,39 @@ func (l *List) paintChip(c *tree.Component, r tree.Rect, clip tree.Rect) {
 
 	// A leading icon sits 8dp from the edge with an 8dp gap, which pushes the
 	// label 18dp further in than the plain 16dp padding.
-	x := r.X + 16
+	leadSpace, trailPad := 16.0, 16.0
 	lead := c.Icon.Get()
 	if c.Selected.Get() && lead == "" {
 		lead = "check"
 	}
 	if lead != "" {
-		l.leadingIconIn(lead, 18, iconColor, r.X+17, r.Y+r.H/2, clip)
-		x = r.X + 8 + 18 + 8
+		leadSpace = 8 + 18 + 8
 	}
 	trail := c.Trailing.Get()
-	endPad := 16.0
 	if trail != "" {
-		endPad = 8 + 18 + 8
+		trailPad = 8 + 18 + 8
+	}
+	x := r.X + leadSpace
+	align := AlignStart
+	if l.RTL {
+		x = r.X + trailPad
+		align = AlignEnd
 	}
 	l.textIn(c.Label.Get(), l.style("labelLarge"), labelColor,
-		tree.Rect{X: x, Y: r.Y, W: r.Right() - x - endPad, H: r.H}, AlignStart, clip)
+		tree.Rect{X: x, Y: r.Y, W: r.W - leadSpace - trailPad, H: r.H}, align, clip)
+	if lead != "" {
+		cx := r.X + 17
+		if l.RTL {
+			cx = r.Right() - 17
+		}
+		l.leadingIconIn(lead, 18, iconColor, cx, r.Y+r.H/2, clip)
+	}
 	if trail != "" {
-		l.trailingIconIn(trail, 18, trailColor, r.Right()-17, r.Y+r.H/2, clip)
+		cx := r.Right() - 17
+		if l.RTL {
+			cx = r.X + 17
+		}
+		l.trailingIconIn(trail, 18, trailColor, cx, r.Y+r.H/2, clip)
 	}
 }
 
@@ -1076,8 +1103,11 @@ func (l *List) paintCheckbox(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if box <= 0 {
 		box = 18
 	}
-	// The box hugs the left edge; the label follows immediately.
+	// The box hugs the leading edge; the label follows immediately.
 	br := tree.Rect{X: r.X, Y: r.Y + (r.H-box)/2, W: box, H: box}
+	if l.RTL {
+		br.X = r.Right() - box
+	}
 	if c.Checked.Get() {
 		bg := col.Primary
 		mark := col.OnPrimary
@@ -1095,8 +1125,12 @@ func (l *List) paintCheckbox(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.fillRect(br, 0, 2, border, 2, clip)
 	}
 	if c.Label.Get() != "" {
-		l.textIn(c.Label.Get(), l.style("bodyLarge"), disabledAlpha(c, col.OnSurface),
-			tree.Rect{X: br.Right() + 12, Y: r.Y, W: r.Right() - br.Right() - 12, H: r.H}, AlignStart, clip)
+		box, align := tree.Rect{X: br.Right() + 12, Y: r.Y, W: r.Right() - br.Right() - 12, H: r.H}, AlignStart
+		if l.RTL {
+			box = tree.Rect{X: r.X, Y: r.Y, W: br.X - 12 - r.X, H: r.H}
+			align = AlignEnd
+		}
+		l.textIn(c.Label.Get(), l.style("bodyLarge"), disabledAlpha(c, col.OnSurface), box, align, clip)
 	}
 }
 
@@ -1107,6 +1141,9 @@ func (l *List) paintRadio(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		size = 20
 	}
 	br := tree.Rect{X: r.X, Y: r.Y + (r.H-size)/2, W: size, H: size}
+	if l.RTL {
+		br.X = r.Right() - size
+	}
 	cx, cy := br.X+size/2, br.Y+size/2
 	if c.Checked.Get() {
 		l.Ops = append(l.Ops, Op{Kind: Fill, Shape: Circle, Rect: rectArr(br), Color: col.Primary, Clip: clipArr(clip)})
@@ -1120,8 +1157,12 @@ func (l *List) paintRadio(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.fillRect(br, 0, size/2, col.OnSurfaceVariant, 2, clip)
 	}
 	if c.Label.Get() != "" {
-		l.textIn(c.Label.Get(), l.style("bodyLarge"), disabledAlpha(c, col.OnSurface),
-			tree.Rect{X: br.Right() + 12, Y: r.Y, W: r.Right() - br.Right() - 12, H: r.H}, AlignStart, clip)
+		box, align := tree.Rect{X: br.Right() + 12, Y: r.Y, W: r.Right() - br.Right() - 12, H: r.H}, AlignStart
+		if l.RTL {
+			box = tree.Rect{X: r.X, Y: r.Y, W: br.X - 12 - r.X, H: r.H}
+			align = AlignEnd
+		}
+		l.textIn(c.Label.Get(), l.style("bodyLarge"), disabledAlpha(c, col.OnSurface), box, align, clip)
 	}
 }
 
@@ -1144,6 +1185,9 @@ func (l *List) paintSwitch(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	// Track is 52x32, the whole row may be taller.
 	trackW, trackH := 52.0, 32.0
 	tr := tree.Rect{X: r.X, Y: r.Y + (r.H-trackH)/2, W: trackW, H: trackH}
+	if l.RTL {
+		tr.X = r.Right() - trackW
+	}
 	on := c.Checked.Get()
 	// pos is where the handle is drawn: 0 off, 1 on, and anything between while
 	// the ui layer is animating a toggle.
@@ -1187,6 +1231,9 @@ func (l *List) paintSwitch(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		thumbD = 24
 	}
 	cx := tr.X + 16 + (trackW-32)*pos
+	if l.RTL {
+		cx = tr.Right() - 16 - (trackW-32)*pos
+	}
 	l.stateLayer(c, tr, trackH/2, thumb, clip)
 	l.Ops = append(l.Ops, Op{
 		Kind: Fill, Shape: Circle,
@@ -1208,14 +1255,18 @@ func (l *List) paintSwitch(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if sw != nil && sw.LabelColor.Get() != 0 {
 			labelColor = sw.LabelColor.Get()
 		}
-		box := tree.Rect{X: tr.Right() + 12, Y: r.Y, W: r.Right() - tr.Right() - 12, H: r.H}
+		box, align := tree.Rect{X: tr.Right() + 12, Y: r.Y, W: r.Right() - tr.Right() - 12, H: r.H}, AlignStart
+		if l.RTL {
+			box = tree.Rect{X: r.X, Y: r.Y, W: tr.X - 12 - r.X, H: r.H}
+			align = AlignEnd
+		}
 		if sw != nil && sw.LabelText != nil {
 			lt := sw.LabelText
 			lt.Text.Set(c.Label.Get())
 			lt.Color.Set(disabledAlpha(c, labelColor))
 			l.paintText(lt, box, clip)
 		} else {
-			l.textIn(c.Label.Get(), l.style("bodyLarge"), disabledAlpha(c, labelColor), box, AlignStart, clip)
+			l.textIn(c.Label.Get(), l.style("bodyLarge"), disabledAlpha(c, labelColor), box, align, clip)
 		}
 	}
 }
@@ -2127,21 +2178,35 @@ func (l *List) paintListItem(c *tree.Component, r tree.Rect, clip tree.Rect) {
 
 	// An explicit icon wins over the slot; the slot node is only laid out when
 	// the icon is empty, so its space is reserved exactly when it draws.
-	x := r.X + 16
+	leadSpace, trailSpace := 0.0, 0.0
 	if c.Icon.Get() != "" {
 		leading = c.Icon.Get()
-		l.leadingIconIn(leading, 24, leadColor, x+12, r.Y+r.H/2, clip)
-		x += 40
+		cx := r.X + 28
+		if l.RTL {
+			cx = r.Right() - 28
+		}
+		l.leadingIconIn(leading, 24, leadColor, cx, r.Y+r.H/2, clip)
+		leadSpace = 40
 	} else if slots != nil && slots.LeadingNode != nil {
-		x += 40
+		leadSpace = 40
 	}
-	textW := r.Right() - x - 16
 	if c.Trailing.Get() != "" {
 		trailing = c.Trailing.Get()
-		textW -= 40
-		l.trailingIconIn(trailing, 24, trailColor, r.Right()-28, r.Y+r.H/2, clip)
+		cx := r.Right() - 28
+		if l.RTL {
+			cx = r.X + 28
+		}
+		l.trailingIconIn(trailing, 24, trailColor, cx, r.Y+r.H/2, clip)
+		trailSpace = 40
 	} else if slots != nil && slots.TrailingNode != nil {
-		textW -= 40
+		trailSpace = 40
+	}
+	x := r.X + 16 + leadSpace
+	textW := r.W - 32 - leadSpace - trailSpace
+	align := AlignStart
+	if l.RTL {
+		x = r.X + 16 + trailSpace
+		align = AlignEnd
 	}
 
 	fg := disabledAlpha(c, labelColor)
@@ -2149,13 +2214,13 @@ func (l *List) paintListItem(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		// Two line boxes centred as one block.
 		top := r.Y + (r.H-44)/2
 		l.textIn(c.Label.Get(), l.style("bodyLarge"), fg,
-			tree.Rect{X: x, Y: top, W: textW, H: 24}, AlignStart, clip)
+			tree.Rect{X: x, Y: top, W: textW, H: 24}, align, clip)
 		l.textIn(c.Supporting.Get(), l.style("bodyMedium"), disabledAlpha(c, supportColor),
-			tree.Rect{X: x, Y: top + 24, W: textW, H: 20}, AlignStart, clip)
+			tree.Rect{X: x, Y: top + 24, W: textW, H: 20}, align, clip)
 		return
 	}
 	l.textIn(c.Label.Get(), l.style("bodyLarge"), fg,
-		tree.Rect{X: x, Y: r.Y, W: textW, H: r.H}, AlignStart, clip)
+		tree.Rect{X: x, Y: r.Y, W: textW, H: r.H}, align, clip)
 }
 
 func (l *List) paintMenu(c *tree.Component, r tree.Rect, clip tree.Rect) {
@@ -2207,7 +2272,11 @@ func (l *List) paintSnackbar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	col := l.Theme.Colors
 	l.shadow(r, m3.ShapeExtraSmall, m3.Elevation3)
 	l.fillRect(r, col.InverseSurface, m3.ShapeExtraSmall, 0, 0, clip)
-	labelW := r.W - 32
+	labelX, labelW := r.X+16, r.W-32
+	align := AlignStart
+	if l.RTL {
+		align = AlignEnd
+	}
 	action := c.Action.Get()
 	if sn, ok := c.Node().(*tree.Snackbar); ok {
 		sn.ActionRect = tree.Rect{}
@@ -2217,13 +2286,17 @@ func (l *List) paintSnackbar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		actionW := textWidth(l, action, style) + 24
 		labelW -= actionW + 8
 		rect := tree.Rect{X: r.Right() - 16 - actionW, Y: r.Y, W: actionW, H: r.H}
+		if l.RTL {
+			rect.X = r.X + 16
+			labelX += actionW + 8
+		}
 		if sn, ok := c.Node().(*tree.Snackbar); ok {
 			sn.ActionRect = rect
 		}
 		l.textIn(action, style, col.InversePrimary, rect, AlignCenter, clip)
 	}
 	l.textIn(c.Label.Get(), l.style("bodyMedium"), col.InverseOnSurface,
-		tree.Rect{X: r.X + 16, Y: r.Y, W: labelW, H: r.H}, AlignStart, clip)
+		tree.Rect{X: labelX, Y: r.Y, W: labelW, H: r.H}, align, clip)
 }
 
 // ---------------------------------------------------------------- navigation
@@ -2235,14 +2308,33 @@ func (l *List) paintTopAppBar(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	// rail instead, so the bar drops the hamburger and starts the title at the
 	// M3 edge inset rather than leaving a gap where the icon was.
 	textX := r.X + 16
+	textW := r.W - 16 - 64
+	align := AlignStart
+	if l.RTL {
+		textX = r.X + 64
+		textW = r.W - 64 - 16
+		align = AlignEnd
+	}
 	if name := c.Icon.Get(); name != "" {
-		l.leadingIconIn(name, 24, col.OnSurface, r.X+28, r.Y+r.H/2, clip)
-		textX = r.X + 56
+		cx := r.X + 28
+		if l.RTL {
+			cx = r.Right() - 28
+			textX = r.X + 64
+			textW = r.W - 64 - 56
+		} else {
+			textX = r.X + 56
+			textW = r.W - 56 - 64
+		}
+		l.leadingIconIn(name, 24, col.OnSurface, cx, r.Y+r.H/2, clip)
 	}
 	l.textIn(c.Label.Get(), l.style("titleLarge"), col.OnSurface,
-		tree.Rect{X: textX, Y: r.Y, W: r.Right() - textX - 64, H: r.H}, AlignStart, clip)
+		tree.Rect{X: textX, Y: r.Y, W: textW, H: r.H}, align, clip)
 	if c.Trailing.Get() != "" {
-		l.trailingIconIn(c.Trailing.Get(), 24, col.OnSurface, r.Right()-28, r.Y+r.H/2, clip)
+		cx := r.Right() - 28
+		if l.RTL {
+			cx = r.X + 28
+		}
+		l.trailingIconIn(c.Trailing.Get(), 24, col.OnSurface, cx, r.Y+r.H/2, clip)
 	}
 }
 
@@ -2272,8 +2364,12 @@ func (l *List) paintNavigationDrawer(c *tree.Component, r tree.Rect, clip tree.R
 		Color: col.SurfaceContainerLow, Clip: clipArr(clip),
 	})
 	if c.Label.Get() != "" {
+		titleAlign := AlignStart
+		if l.RTL {
+			titleAlign = AlignEnd
+		}
 		l.textIn(c.Label.Get(), l.style("titleSmall"), col.OnSurfaceVariant,
-			tree.Rect{X: r.X + 28, Y: r.Y + 16, W: r.W - 56, H: 20}, AlignStart, clip)
+			tree.Rect{X: r.X + 28, Y: r.Y + 16, W: r.W - 56, H: 20}, titleAlign, clip)
 	}
 	l.paintNavIndicator(c, "NavigationDrawer", clip)
 }
@@ -2371,19 +2467,39 @@ func (l *List) paintNavigationItem(c *tree.Component, r tree.Rect, clip tree.Rec
 			l.fillRect(tree.Rect{X: pillX, Y: cy - 16, W: pillW, H: 32}, container, 16, 0, 0, clip)
 		}
 		x := pillX + 16
+		if l.RTL {
+			x = pillX + 16
+		}
 		if name := c.Icon.Get(); name != "" {
-			l.iconInFilled(name, 24, disabledAlpha(c, icon), x+12, cy, clip, filled)
+			cx := x + 12
+			if l.RTL {
+				cx = pillX + pillW - 16 - 12
+			}
+			l.iconInFilled(name, 24, disabledAlpha(c, icon), cx, cy, clip, filled)
 			x += 24 + 8
 		}
-		l.textIn(c.Label.Get(), st, disabledAlpha(c, label),
-			tree.Rect{X: x, Y: r.Y, W: pillX + pillW - 16 - x, H: r.H}, AlignStart, clip)
+		labelBox := tree.Rect{X: x, Y: r.Y, W: pillX + pillW - 16 - x, H: r.H}
+		labelAlign := AlignStart
+		if l.RTL {
+			labelBox.X = pillX + 16
+			labelBox.W = pillW - 32
+			if c.Icon.Get() != "" {
+				labelBox.W -= 32
+			}
+			labelAlign = AlignEnd
+		}
+		l.textIn(c.Label.Get(), st, disabledAlpha(c, label), labelBox, labelAlign, clip)
 		return
 	}
 
 	if nav == "NavigationDrawer" {
-		l.iconInFilled(c.Icon.Get(), 24, disabledAlpha(c, icon), r.X+24, r.Y+r.H/2, clip, filled)
+		cx, x, align := r.X+24, r.X+52, AlignStart
+		if l.RTL {
+			cx, x, align = r.Right()-24, r.X+8, AlignEnd
+		}
+		l.iconInFilled(c.Icon.Get(), 24, disabledAlpha(c, icon), cx, r.Y+r.H/2, clip, filled)
 		l.textIn(c.Label.Get(), l.style("labelMedium"), disabledAlpha(c, label),
-			tree.Rect{X: r.X + 52, Y: r.Y, W: r.W - 60, H: r.H}, AlignStart, clip)
+			tree.Rect{X: x, Y: r.Y, W: r.W - 60, H: r.H}, align, clip)
 		return
 	}
 	// Icon sits in the 32dp indicator; the label follows underneath. The

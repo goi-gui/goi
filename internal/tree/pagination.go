@@ -68,6 +68,12 @@ func (p *Pagination) CurrentPage() int {
 // Buttons lays the row out inside r. The row is as wide as its controls and
 // sits in the middle of r.
 func (p *Pagination) Buttons(r Rect) []PaginationButton {
+	return p.ButtonsDir(r, false)
+}
+
+// ButtonsDir is Buttons in a window direction: a right-to-left row starts with
+// the previous arrow on the right.
+func (p *Pagination) ButtonsDir(r Rect, rtl bool) []PaginationButton {
 	pages, page := p.PageCount(), p.CurrentPage()
 	items := pager.Items(pages, page)
 	n := len(items) + 2
@@ -90,8 +96,12 @@ func (p *Pagination) Buttons(r Rect) []PaginationButton {
 	y := r.Y + (r.H-size)/2
 	out := make([]PaginationButton, 0, n)
 	add := func(index int) {
+		bx := x
+		if rtl {
+			bx = r.X + (r.Right() - x - size)
+		}
 		out = append(out, PaginationButton{
-			Rect:  Rect{X: x, Y: y, W: size, H: size},
+			Rect:  Rect{X: bx, Y: y, W: size, H: size},
 			Index: index,
 		})
 		x += size + PaginationGap
@@ -110,7 +120,12 @@ func (p *Pagination) Buttons(r Rect) []PaginationButton {
 
 // ButtonAt maps a window-space point to the control under it, or nil.
 func (p *Pagination) ButtonAt(r Rect, x, y float64) *PaginationButton {
-	buttons := p.Buttons(r)
+	return p.ButtonAtDir(r, x, y, false)
+}
+
+// ButtonAtDir is ButtonAt in a window direction.
+func (p *Pagination) ButtonAtDir(r Rect, x, y float64, rtl bool) *PaginationButton {
+	buttons := p.ButtonsDir(r, rtl)
 	for i := range buttons {
 		if buttons[i].Rect.Contains(x, y) {
 			return &buttons[i]

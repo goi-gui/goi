@@ -23,23 +23,33 @@ func (l *List) paintAccordion(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}, col.OutlineVariant, 0, 0, 0, clip)
 	l.stateLayer(c, header, 0, col.OnSurface, clip)
 
-	x := header.X + 16
+	leadSpace, trailSpace := 16.0, 48.0
 	if name := c.Icon.Get(); name != "" {
+		cx := header.X + 28
+		if l.RTL {
+			cx = header.Right() - 28
+		}
 		l.leadingIconIn(name, 24, disabledAlpha(c, col.OnSurfaceVariant),
-			x+12, header.Y+header.H/2, clip)
-		x += 40
+			cx, header.Y+header.H/2, clip)
+		leadSpace = 56
 	}
-	textW := header.W - (x - header.X) - 48
+	x := header.X + leadSpace
+	textW := header.W - leadSpace - trailSpace
+	align := AlignStart
+	if l.RTL {
+		x = header.X + trailSpace
+		align = AlignEnd
+	}
 	label := c.Label.Get()
 	supporting := c.Supporting.Get()
 	if supporting != "" {
 		l.textIn(label, l.style("bodyLarge"), disabledAlpha(c, col.OnSurface),
-			tree.Rect{X: x, Y: header.Y + 12, W: textW, H: 24}, AlignStart, clip)
+			tree.Rect{X: x, Y: header.Y + 12, W: textW, H: 24}, align, clip)
 		l.textIn(supporting, l.style("bodySmall"), disabledAlpha(c, col.OnSurfaceVariant),
-			tree.Rect{X: x, Y: header.Y + 38, W: textW, H: 18}, AlignStart, clip)
+			tree.Rect{X: x, Y: header.Y + 38, W: textW, H: 18}, align, clip)
 	} else {
 		l.textIn(label, l.style("bodyLarge"), disabledAlpha(c, col.OnSurface),
-			tree.Rect{X: x, Y: header.Y, W: textW, H: header.H}, AlignStart, clip)
+			tree.Rect{X: x, Y: header.Y, W: textW, H: header.H}, align, clip)
 	}
 	trailing := c.Trailing.Get()
 	if trailing == "" {
@@ -48,6 +58,10 @@ func (l *List) paintAccordion(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			trailing = "expand_less"
 		}
 	}
+	cx := header.Right() - 28
+	if l.RTL {
+		cx = header.X + 28
+	}
 	l.trailingIconIn(trailing, 24, disabledAlpha(c, col.OnSurfaceVariant),
-		header.Right()-28, header.Y+header.H/2, clip)
+		cx, header.Y+header.H/2, clip)
 }

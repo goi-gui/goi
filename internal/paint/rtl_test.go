@@ -91,3 +91,99 @@ func TestMenuItemMirrorsItsIcons(t *testing.T) {
 		t.Fatalf("the icon at %v is not right of the label box %v", icon.Rect, op.Rect)
 	}
 }
+
+// TestRTLComponentsMirror: the leading side of the common components is the
+// right edge once the window is right to left.
+func TestRTLComponentsMirror(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	direction: rtl
+	Column {
+		width: 320
+		Button {
+			id: b width: 200
+			label: "Go" leadingIcon: "add" trailingIcon: "arrow_forward"
+		}
+		ListItem {
+			width: 200
+			label: "Row" leadingIcon: "star" trailingIcon: "chevron_right"
+		}
+		Checkbox { width: 200 label: "Check me" }
+		TopAppBar { width: 200 label: "Title" leadingIcon: "menu" trailingIcon: "more_vert" }
+		Accordion {
+			width: 200 label: "Details" leadingIcon: "info"
+			Rectangle { height: 10 }
+		}
+		Banner { width: 200 label: "Hi" action: "Undo" }
+		Select {
+			id: sel
+			width: 200
+			label: "Country"
+			options: ["A", "B"]
+			selectedIndex: 0
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 320, 1000)
+	l := &List{}
+	l.Build(tr, 320, 1000)
+
+	icons := map[string]*Op{}
+	for i := range l.Ops {
+		if l.Ops[i].Kind == Text && l.Ops[i].Icon {
+			icons[l.Ops[i].Text] = &l.Ops[i]
+		}
+	}
+	tests := []struct{ lead, trail string }{
+		{"add", "arrow_forward"},
+		{"star", "chevron_right"},
+		{"menu", "more_vert"},
+		{"info", "expand_more"},
+	}
+	for _, c := range tests {
+		lead, trail := icons[c.lead], icons[c.trail]
+		if lead == nil || trail == nil {
+			t.Fatalf("%s/%s missing", c.lead, c.trail)
+		}
+		if lead.Rect[0] <= trail.Rect[0] {
+			t.Errorf("%s at %v is not right of %s at %v", c.lead, lead.Rect, c.trail, trail.Rect)
+		}
+	}
+	for _, label := range []string{"Row", "Check me", "A"} {
+		op := labelOp(l, label)
+		if op == nil {
+			t.Fatalf("no label %q", label)
+		}
+		if op.Align != AlignEnd {
+			t.Errorf("%q align = %v, want AlignEnd", label, op.Align)
+		}
+	}
+	arrow := icons["arrow_drop_down"]
+	n, _ := tr.ByID("sel")
+	selBox := n.Base().Bounds()
+	if arrow == nil || float64(arrow.Rect[0]) > selBox.X+selBox.W/2 {
+		t.Errorf("the select arrow at %v is not on the left of %v", arrow.Rect, selBox)
+	}
+	banner := findNode(tr, "Banner")
+	if banner == nil {
+		t.Fatal("no banner")
+	}
+	bn := banner.(*tree.Banner)
+	br := bn.Bounds()
+	if bn.ActionRect.X < br.X+8 || bn.ActionRect.X > br.X+br.W/2 {
+		t.Errorf("banner action at %v, want the left edge", bn.ActionRect)
+	}
+}
+
+// findNode returns the first node of a kind.
+func findNode(tr *tree.Tree, kind string) tree.Node {
+	var out tree.Node
+	tr.Walk(func(n tree.Node) {
+		if out == nil && n.Kind() == kind {
+			out = n
+		}
+	})
+	return out
+}

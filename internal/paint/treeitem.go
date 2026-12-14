@@ -26,27 +26,44 @@ func (l *List) paintTreeItem(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	iconColor = disabledAlpha(c, iconColor)
 	labelColor = disabledAlpha(c, labelColor)
 
+	leadSpace, trailSpace := 48.0, 16.0
 	if ti.HasChildren() {
 		arrow := "chevron_right"
 		if c.Expanded.Get() {
 			arrow = "expand_more"
 		}
-		l.leadingIconIn(arrow, 24, iconColor, r.X+20, r.Y+header.H/2, clip)
+		cx := r.X + 20
+		if l.RTL {
+			cx = r.Right() - 20
+		}
+		l.leadingIconIn(arrow, 24, iconColor, cx, r.Y+header.H/2, clip)
 	}
-	x := r.X + 48
 	if c.Icon.Get() != "" {
-		l.leadingIconIn(c.Icon.Get(), 24, iconColor, r.X+60, r.Y+header.H/2, clip)
-		x = r.X + 88
+		cx := r.X + 60
+		if l.RTL {
+			cx = r.Right() - 60
+		}
+		l.leadingIconIn(c.Icon.Get(), 24, iconColor, cx, r.Y+header.H/2, clip)
+		leadSpace = 88
 	} else if ti.LeadingNode != nil {
-		x = r.X + 88
+		leadSpace = 88
 	}
-	textW := header.Right() - x - 16
 	if c.Trailing.Get() != "" {
-		l.trailingIconIn(c.Trailing.Get(), 24, iconColor, header.Right()-28, header.Y+header.H/2, clip)
-		textW -= 40
+		cx := header.Right() - 28
+		if l.RTL {
+			cx = header.X + 28
+		}
+		l.trailingIconIn(c.Trailing.Get(), 24, iconColor, cx, header.Y+header.H/2, clip)
+		trailSpace = 40
 	} else if ti.TrailingNode != nil {
-		textW -= 40
+		trailSpace = 40
+	}
+	x := r.X + leadSpace
+	align := AlignStart
+	if l.RTL {
+		x = r.X + trailSpace
+		align = AlignEnd
 	}
 	l.textIn(c.Label.Get(), l.style("bodyLarge"), labelColor,
-		tree.Rect{X: x, Y: header.Y, W: textW, H: header.H}, AlignStart, clip)
+		tree.Rect{X: x, Y: header.Y, W: header.W - leadSpace - trailSpace, H: header.H}, align, clip)
 }

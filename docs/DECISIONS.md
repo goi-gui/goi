@@ -3568,3 +3568,13 @@ second deadline covers an app that never draws.
   and every paint-derived hit box together, which is the next stage rather than
   a switch. The split view carries the flag so paint, its panes and the divider
   drag cannot disagree.
+- **RTL, stage two: component internals mirror by branch, not by transform.**
+  Button, Chip, Checkbox, RadioButton, Switch, ListItem, MenuItem, TreeItem,
+  Accordion, TopAppBar, NavigationItem, Banner, Snackbar, Select and Pagination
+  each place their leading and trailing parts on the side the direction asks
+  for. Paint and layout share the same edges (a slot's box, a menu panel's
+  anchor, the split view's panes), so no mirroring transform is applied to a
+  finished display list: doing that would move the glyphs of a text field and
+  desync every paint-derived hit box. Text fields, sliders/ratings, tables,
+  horizontal scrolling and Wrap/Grid runs are still LTR and documented as the
+  next stage.

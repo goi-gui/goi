@@ -17,12 +17,19 @@ func (l *List) paintPagination(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	col := l.Theme.Colors
 	page, pages := pg.CurrentPage(), pg.PageCount()
 	style := l.style("labelLarge")
-	for _, b := range pg.Buttons(r) {
+	for _, b := range pg.ButtonsDir(r, l.RTL) {
 		switch b.Index {
 		case tree.PrevButton, tree.NextButton:
 			name, edge := "chevron_left", 0
 			if b.Index == tree.NextButton {
 				name, edge = "chevron_right", pages-1
+			}
+			if l.RTL {
+				// Back is to the right in a right-to-left row.
+				name = "chevron_right"
+				if b.Index == tree.NextButton {
+					name = "chevron_left"
+				}
 			}
 			color := col.OnSurfaceVariant
 			if page == edge {

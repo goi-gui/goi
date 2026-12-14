@@ -431,6 +431,15 @@ func (e *Engine) listItemSlots(b *tree.NodeBase, kids []*tree.NodeBase, w, h, in
 		n.Base().SetBounds(tree.Rect{X: x, Y: insetT + (h-size)/2, W: 40, H: size})
 		e.children(n.Base(), 40, size)
 	}
+	if e.rtl {
+		if li.Icon.Get() == "" {
+			place(li.LeadingNode, w-40)
+		}
+		if li.Trailing.Get() == "" {
+			place(li.TrailingNode, 0)
+		}
+		return
+	}
 	if li.Icon.Get() == "" {
 		place(li.LeadingNode, 0)
 	}
@@ -557,12 +566,20 @@ func (e *Engine) buttonChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, i
 	// by paint and the slot must not paint over it.
 	if btn.Icon.Get() == "" && btn.LeadingNode != nil && leadSize > 0 {
 		n := btn.LeadingNode
-		n.Base().SetBounds(tree.Rect{X: insetL + side, Y: insetT + (h-leadSize)/2, W: leadSize, H: leadSize})
+		x := insetL + side
+		if e.rtl {
+			x = insetL + w - side - leadSize
+		}
+		n.Base().SetBounds(tree.Rect{X: x, Y: insetT + (h-leadSize)/2, W: leadSize, H: leadSize})
 		e.children(n.Base(), leadSize, leadSize)
 	}
 	if btn.Trailing.Get() == "" && btn.TrailingNode != nil && trailSize > 0 {
 		n := btn.TrailingNode
-		n.Base().SetBounds(tree.Rect{X: insetL + w - side - trailSize, Y: insetT + (h-trailSize)/2, W: trailSize, H: trailSize})
+		x := insetL + w - side - trailSize
+		if e.rtl {
+			x = insetL + side
+		}
+		n.Base().SetBounds(tree.Rect{X: x, Y: insetT + (h-trailSize)/2, W: trailSize, H: trailSize})
 		e.children(n.Base(), trailSize, trailSize)
 	}
 
@@ -582,6 +599,9 @@ func (e *Engine) buttonChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, i
 	contentX, contentW := insetL, w
 	if leadZone > 0 || trailZone > 0 {
 		contentX = insetL + side + leadZone
+		if e.rtl {
+			contentX = insetL + side + trailZone
+		}
 		contentW = w - 2*side - leadZone - trailZone
 		contentW = maxf(contentW, 0)
 	}
@@ -616,7 +636,11 @@ func (e *Engine) buttonChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, i
 	}
 	y := insetT + (h-tallest)/2
 	for _, it := range items {
-		it.k.SetBounds(tree.Rect{X: x, Y: y + (tallest-it.h)/2, W: it.w, H: it.h})
+		ix := x
+		if e.rtl {
+			ix = contentX + contentW - (x - contentX) - it.w
+		}
+		it.k.SetBounds(tree.Rect{X: ix, Y: y + (tallest-it.h)/2, W: it.w, H: it.h})
 		e.children(it.k, it.w, it.h)
 		x += it.w + gap
 	}
@@ -905,11 +929,20 @@ func (e *Engine) treeItemChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 		n.Base().SetBounds(tree.Rect{X: x, Y: insetT + (header-size)/2, W: size, H: size})
 		e.children(n.Base(), size, size)
 	}
-	if ti.Icon.Get() == "" {
-		placeSlot(ti.LeadingNode, insetL+40)
-	}
-	if ti.Trailing.Get() == "" {
-		placeSlot(ti.TrailingNode, w-padRight-40)
+	if e.rtl {
+		if ti.Icon.Get() == "" {
+			placeSlot(ti.LeadingNode, w-padRight-80)
+		}
+		if ti.Trailing.Get() == "" {
+			placeSlot(ti.TrailingNode, insetL)
+		}
+	} else {
+		if ti.Icon.Get() == "" {
+			placeSlot(ti.LeadingNode, insetL+40)
+		}
+		if ti.Trailing.Get() == "" {
+			placeSlot(ti.TrailingNode, w-padRight-40)
+		}
 	}
 	body := ti.ItemChildren()
 	if !ti.Expanded.Get() {
@@ -920,6 +953,9 @@ func (e *Engine) treeItemChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 	}
 	innerW := maxf(w-insetL-padRight-tree.TreeIndent, 0)
 	x := insetL + tree.TreeIndent
+	if e.rtl {
+		x = insetL
+	}
 	y := insetT + header
 	for _, c := range body {
 		cb := c.Base()

@@ -29,11 +29,17 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 
 	radii := componentRadii(c.Base(), m3.ShapeExtraSmall)
 	lead, _ := c.FieldGutters()
-	lx := field.X + 16
-	textW := field.W - 32 - 40 // the arrow keeps its end
+	leadSpace, trailSpace := 0.0, 40.0 // the arrow keeps its end
 	if lead {
-		lx += 40
-		textW -= 40
+		leadSpace = 40
+	}
+	lx := field.X + 16 + leadSpace
+	textW := field.W - 32 - leadSpace - trailSpace
+	align := AlignStart
+	if l.RTL {
+		// The leading icon takes the right edge and the arrow the left.
+		lx = field.X + 16 + trailSpace
+		align = AlignEnd
 	}
 
 	// The label floats when there is a choice or the list is open, and rests
@@ -60,8 +66,14 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	band := maxf(maxf(radii[0], radii[1]), maxf(radii[2], radii[3]))
 	band = maxf(band, bw)
 	if !filled && label != "" && labelCenter-10 <= field.Y+bw {
-		gapStart = lx - 4
-		gapEnd = gapStart + textWidth(l, label, floatStyle) + 8
+		labelW := textWidth(l, label, floatStyle) + 8
+		if l.RTL {
+			gapEnd = field.Right() - 16 - leadSpace + 4
+			gapStart = gapEnd - labelW
+		} else {
+			gapStart = lx - 4
+			gapEnd = gapStart + labelW
+		}
 		gapStart = maxf(gapStart, field.X+band)
 		gapEnd = minf(gapEnd, field.Right()-band)
 	}
@@ -115,7 +127,7 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 	if value != "" {
 		l.textIn(value, labelStyle, valueColor,
-			tree.Rect{X: lx, Y: valueTop, W: textW, H: valueH}, AlignStart, clip)
+			tree.Rect{X: lx, Y: valueTop, W: textW, H: valueH}, align, clip)
 	}
 	if label != "" {
 		labelTint := hint
@@ -123,7 +135,7 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			labelTint = col.Error
 		}
 		l.textIn(label, floatStyle, labelTint,
-			tree.Rect{X: lx, Y: labelCenter - 10, W: textW, H: 20}, AlignStart, clip)
+			tree.Rect{X: lx, Y: labelCenter - 10, W: textW, H: 20}, align, clip)
 	}
 
 	iconColor := hint
@@ -131,13 +143,21 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		iconColor = col.Error
 	}
 	if c.Icon.Get() != "" {
-		l.leadingIconIn(c.Icon.Get(), 24, iconColor, field.X+28, field.Y+field.H/2, clip)
+		cx := field.X + 28
+		if l.RTL {
+			cx = field.Right() - 28
+		}
+		l.leadingIconIn(c.Icon.Get(), 24, iconColor, cx, field.Y+field.H/2, clip)
 	}
 	arrow := "arrow_drop_down"
 	if s.Shown.Get() {
 		arrow = "arrow_drop_up"
 	}
-	l.trailingIconIn(arrow, 24, iconColor, field.Right()-28, field.Y+field.H/2, clip)
+	acx := field.Right() - 28
+	if l.RTL {
+		acx = field.X + 28
+	}
+	l.trailingIconIn(arrow, 24, iconColor, acx, field.Y+field.H/2, clip)
 
 	if c.Supporting.Get() != "" {
 		supportTint := hint
@@ -174,10 +194,18 @@ func (l *List) paintSelect(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if idx == selectedIndex || (idx == s.Active && c.Focused) {
 			l.fillRect(row, col.SurfaceContainerHighest, 0, 0, 0, clip)
 		}
+		rowX, rowW, rowAlign := row.X+16, row.W-56, AlignStart
+		if l.RTL {
+			rowX, rowW, rowAlign = row.X+56, row.W-72, AlignEnd
+		}
 		l.textIn(s.Options.Get()[idx], l.style("labelLarge"), disabledAlpha(c, col.OnSurface),
-			tree.Rect{X: row.X + 16, Y: row.Y, W: row.W - 56, H: row.H}, AlignStart, clip)
+			tree.Rect{X: rowX, Y: row.Y, W: rowW, H: row.H}, rowAlign, clip)
 		if idx == selectedIndex {
-			l.trailingIconIn("check", 20, col.Primary, row.Right()-24, row.Y+row.H/2, clip)
+			cx := row.Right() - 24
+			if l.RTL {
+				cx = row.X + 24
+			}
+			l.trailingIconIn("check", 20, col.Primary, cx, row.Y+row.H/2, clip)
 		}
 	}
 }

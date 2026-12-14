@@ -24,19 +24,34 @@ func (l *List) paintBanner(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 	radii := componentRadii(c.Base(), m3.ShapeMedium)
 	l.fillShape(r, col.SurfaceContainerHigh, nil, radii, col.OutlineVariant, 1, clip)
-	l.leadingIconIn(icon, 24, role, r.X+28, r.Y+r.H/2, clip)
+	iconCx := r.X + 28
+	if l.RTL {
+		iconCx = r.Right() - 28
+	}
+	l.leadingIconIn(icon, 24, role, iconCx, r.Y+r.H/2, clip)
 
 	label := c.Label.Get()
 	supporting := c.Supporting.Get()
-	textX := r.X + 52
-	textW := r.W - (textX - r.X) - 16
 	action := c.Action.Get()
 	actionW := 0.0
+	textX, textRight := r.X+52, r.Right()-16
+	align := AlignStart
+	if l.RTL {
+		// The icon is on the right, so the text ends against it and the action
+		// takes the left edge.
+		textX, textRight = r.X+16, r.Right()-52
+		align = AlignEnd
+	}
 	if action != "" {
 		style := l.style("labelLarge")
 		actionW = textWidth(l, action, style) + 24
-		textW -= actionW + 8
 		rect := tree.Rect{X: r.Right() - 16 - actionW, Y: r.Y + (r.H-48)/2, W: actionW, H: 48}
+		if l.RTL {
+			rect.X = r.X + 16
+			textX += actionW + 8
+		} else {
+			textRight -= actionW + 8
+		}
 		if bn, ok := c.Node().(*tree.Banner); ok {
 			bn.ActionRect = rect
 		}
@@ -44,16 +59,17 @@ func (l *List) paintBanner(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	} else if bn, ok := c.Node().(*tree.Banner); ok {
 		bn.ActionRect = tree.Rect{}
 	}
+	textW := textRight - textX
 
 	labelStyle := l.style("bodyMedium")
 	supportStyle := l.style("bodySmall")
 	if supporting != "" {
 		l.textIn(label, labelStyle, col.OnSurface,
-			tree.Rect{X: textX, Y: r.Y + 12, W: textW, H: 22}, AlignStart, clip)
+			tree.Rect{X: textX, Y: r.Y + 12, W: textW, H: 22}, align, clip)
 		l.textIn(supporting, supportStyle, col.OnSurfaceVariant,
-			tree.Rect{X: textX, Y: r.Y + 34, W: textW, H: 18}, AlignStart, clip)
+			tree.Rect{X: textX, Y: r.Y + 34, W: textW, H: 18}, align, clip)
 		return
 	}
 	l.textIn(label, labelStyle, col.OnSurface,
-		tree.Rect{X: textX, Y: r.Y, W: textW, H: r.H}, AlignStart, clip)
+		tree.Rect{X: textX, Y: r.Y, W: textW, H: r.H}, align, clip)
 }

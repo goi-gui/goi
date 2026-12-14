@@ -1703,7 +1703,11 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		if ti, ok := n.(*tree.TreeItem); ok && !c.Disabled.Get() {
 			r := absoluteRect(n)
 			if y >= r.Y && y < r.Y+tree.TreeItemHeader {
-				if ti.HasChildren() && x-r.X < 36 {
+				arrowZone := x-r.X < 36
+				if i.windowRTL() {
+					arrowZone = r.Right()-x < 36
+				}
+				if ti.HasChildren() && arrowZone {
 					c.Expanded.Set(!c.Expanded.Get())
 					c.Toggle.Emit(c.Expanded.Get())
 				} else {
@@ -1733,7 +1737,7 @@ func (i *interactor) activate(n tree.Node, c *tree.Component, x, y float64) {
 		}
 	case "Pagination":
 		if pg, ok := n.(*tree.Pagination); ok {
-			if btn := pg.ButtonAt(absoluteRect(n), x, y); btn != nil {
+			if btn := pg.ButtonAtDir(absoluteRect(n), x, y, i.windowRTL()); btn != nil {
 				switch btn.Index {
 				case tree.PrevButton:
 					pg.SetPage(pg.CurrentPage() - 1)
@@ -4318,6 +4322,11 @@ func walkHitOffset(b *tree.NodeBase, ox, oy float64, bounds tree.Rect, x, y floa
 	if b.PointerEventsEnabled() && box.Contains(x, y) && clip.Contains(x, y) {
 		*found = b.Node()
 	}
+}
+
+// windowRTL reports whether the window lays its content out right to left.
+func (i *interactor) windowRTL() bool {
+	return i.tree != nil && i.tree.Root != nil && i.tree.Root.Direction.Get() == "rtl"
 }
 
 func (i *interactor) windowW() float64 {
