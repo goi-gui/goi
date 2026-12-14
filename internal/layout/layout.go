@@ -1130,6 +1130,9 @@ func (e *Engine) wrap(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH, o
 		me := it.k.MarginEdges()
 		yy := y + crossAlign(a, runs[it.run], h)
 		xx := offsetX + lead + it.x + float64(it.idx)*extra + me.Left
+		if e.rtl {
+			xx = offsetX + availW - (xx - offsetX) - it.w
+		}
 		// The cell content keeps its full size; only the exposed box shrinks.
 		it.k.SetBounds(tree.Rect{X: xx, Y: yy + me.Top, W: it.fw, H: it.fh})
 		e.children(it.k, it.fw, it.fh)
@@ -1195,8 +1198,19 @@ func (e *Engine) grid(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH, o
 		if a == "stretch" && k.Height() < 0 {
 			h = rowH[r]
 		}
+		if e.rtl {
+			switch a {
+			case "start":
+				a = "end"
+			case "end":
+				a = "start"
+			}
+		}
 		me := k.MarginEdges()
 		x := offsetX + float64(col)*(cellW+spacing) + crossAlign(a, cellW, widths[i])
+		if e.rtl {
+			x = offsetX + availW - (x - offsetX) - widths[i]
+		}
 		k.SetBounds(tree.Rect{X: x + me.Left, Y: y + me.Top, W: widths[i], H: h})
 		e.children(k, widths[i], h)
 		if col == cols-1 || i == n-1 {
@@ -1315,6 +1329,9 @@ func (e *Engine) masonry(b *tree.NodeBase, kids []*tree.NodeBase, availW, offset
 		}
 		me := k.MarginEdges()
 		x := offsetX + float64(col)*(cellW+spacing)
+		if e.rtl {
+			x = offsetX + availW - (x - offsetX) - w
+		}
 		y := offsetY + colH[col]
 		k.SetBounds(tree.Rect{X: x + me.Left, Y: y + me.Top, W: w, H: h})
 		e.children(k, w, h)

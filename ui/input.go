@@ -566,10 +566,14 @@ func tableResizeAt(hit tree.Node, x, y float64) (*tree.Table, *tree.TableColumn,
 		return nil, nil, 0, false
 	}
 	ox, _ := table.Base().ScrollShift()
+	rtl := rtlNode(table)
 	if table.HeaderBand() > 0 && cols[0].Base().Bounds().W > 0 {
 		for _, col := range cols {
 			b := col.Base().Bounds()
 			edge := r.X + b.X + b.W + ox
+			if rtl {
+				edge = r.X + b.X + ox
+			}
 			if math.Abs(x-edge) <= tableResizeSlop {
 				return table, col, b.W, true
 			}
@@ -588,6 +592,9 @@ func tableResizeAt(hit tree.Node, x, y float64) (*tree.Table, *tree.TableColumn,
 		}
 		b := cell.Base().Bounds()
 		edge := rowX + b.X + b.W
+		if rtlNode(table) {
+			edge = rowX + b.X
+		}
 		if math.Abs(x-edge) <= tableResizeSlop {
 			return table, cols[i], b.W, true
 		}
@@ -771,6 +778,9 @@ func (i *interactor) MouseMove(x, y float64) {
 	}
 	if i.resizeCol != nil {
 		w := i.resizeW + (x - i.resizeX)
+		if rtlNode(i.resizeCol) {
+			w = i.resizeW - (x - i.resizeX)
+		}
 		if w < tableResizeMin {
 			w = tableResizeMin
 		}

@@ -244,3 +244,69 @@ func TestRTLFieldsMirror(t *testing.T) {
 		t.Errorf("the steppers are not on the left: %v in %v", up.Rect, box)
 	}
 }
+
+// TestRTLTableHeaderAndArrow: the header label aligns with the right-hand cell
+// text and the sort arrow takes the left edge.
+func TestRTLTableHeaderAndArrow(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	direction: rtl
+	Table {
+		width: 300
+		sortColumn: 0
+		sortAscending: true
+		TableColumn { id: c1 label: "One" width: 100 sortable: true }
+		TableColumn { label: "Two" width: 100 }
+		TableRow {
+			TableCell { Text { text: "A" } }
+			TableCell { Text { text: "B" } }
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 320, 300)
+	l := &List{}
+	l.Build(tr, 320, 300)
+	one := labelOp(l, "One")
+	if one == nil {
+		t.Fatal("no header label")
+	}
+	if one.Align != AlignEnd {
+		t.Fatalf("header align = %v, want AlignEnd", one.Align)
+	}
+	for _, cell := range []string{"A", "B"} {
+		op := labelOp(l, cell)
+		if op == nil || op.Align != AlignEnd {
+			t.Errorf("cell %q: %+v", cell, op)
+		}
+	}
+	var arrow *Op
+	for i := range l.Ops {
+		if l.Ops[i].Kind == Text && l.Ops[i].Icon && l.Ops[i].Text == "arrow_upward" {
+			arrow = &l.Ops[i]
+		}
+	}
+	n, _ := tr.ByID("c1")
+	c1 := n.Base().Bounds()
+	if arrow == nil || float64(arrow.Rect[0]) > c1.X+c1.W/2 {
+		t.Errorf("sort arrow %v is not on the left of the header %v", arrow, c1)
+	}
+	// The divider between the two 100dp columns is at the table's 200, not at
+	// the empty space left of the second cell.
+	table := findNode(tr, "Table")
+	want := table.Base().Bounds().X + 200
+	found := false
+	for i := range l.Ops {
+		op := &l.Ops[i]
+		if op.Kind == Fill && op.Rect[2] == 1 && op.Rect[3] > 40 {
+			if float64(op.Rect[0]) != want {
+				t.Errorf("column divider at %v, want %v", op.Rect, want)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no column divider")
+	}
+}

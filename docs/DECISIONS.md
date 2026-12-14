@@ -3596,3 +3596,12 @@ second deadline covers an app that never draws.
   swap caps and its pointer fraction is `1-frac`; a rating places star 0 on the
   right and counts the filled stars from there. Tables, horizontal scrolling
   and Wrap/Grid runs remain.
+- **RTL, stage five: wrap, grid and table columns.** Wrap mirrors each cell
+  box inside the content box, so runs fill right to left and mainAxisAlign and
+  margins stay logical; Grid and masonry mirror the column position and swap a
+  cell's horizontal start/end alignment. A table mirrors its columns and cells
+  within the row width, mirrors a cell's internal run, swaps the header label's
+  alignment, puts the sort arrow and the resize edge on the left, and measures
+  a resize drag in the opposite direction. The table's horizontal scroll offset
+  is still LTR; a table wider than its frame is the remaining case, with
+  horizontal scrolling and carousels.

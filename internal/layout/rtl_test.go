@@ -167,3 +167,76 @@ func TestRTLPanelsHangFromTheRight(t *testing.T) {
 		t.Fatalf("popover panel right = %v, want the anchor right %v", pb.Right(), pop.Bounds().W)
 	}
 }
+
+// TestRTLWrapAndGridStartOnTheRight: wrap runs and grid columns begin at the
+// right edge, and a cell's start/end alignment swaps with them.
+func TestRTLWrapAndGrid(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	direction: rtl
+	Column {
+		width: 300
+		Wrap {
+			width: 300
+			Rectangle { id: a width: 80 height: 20 }
+			Rectangle { id: b width: 80 height: 20 }
+			Rectangle { id: c width: 80 height: 20 }
+		}
+		Grid {
+			width: 300
+			columns: 2
+			spacing: 10
+			Rectangle { id: d width: 40 height: 20 }
+			Rectangle { id: e width: 40 height: 20 }
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 300, 400)
+	x := func(id string) float64 {
+		n, _ := tr.ByID(id)
+		return n.Base().Bounds().X
+	}
+	if a, b, c := x("a"), x("b"), x("c"); a != 220 || b != 140 || c != 60 {
+		t.Fatalf("wrap x = %v, %v, %v; want 220, 140, 60", a, b, c)
+	}
+	if d, e := x("d"), x("e"); !(d > e) || d > 260 {
+		t.Fatalf("grid x = %v, %v; want the first cell right of the second", d, e)
+	}
+}
+
+// TestRTLTableColumnsStartOnTheRight: the first column and its cells take the
+// right edge, and a cell's content is mirrored inside its own box.
+func TestRTLTableColumnsStartOnTheRight(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	direction: rtl
+	Table {
+		width: 300
+		TableColumn { id: c1 label: "One" width: 100 }
+		TableColumn { id: c2 label: "Two" width: 100 }
+		TableRow {
+			TableCell { id: cell1 Text { id: txt1 text: "A" } }
+			TableCell { id: cell2 Text { id: txt2 text: "B" } }
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 320, 300)
+	box := func(id string) tree.Rect {
+		n, _ := tr.ByID(id)
+		return n.Base().Bounds()
+	}
+	if c1, c2 := box("c1"), box("c2"); c1.X <= c2.X {
+		t.Fatalf("columns: first %+v, second %+v", c1, c2)
+	}
+	if a, b := box("cell1"), box("cell2"); a.X <= b.X {
+		t.Fatalf("cells: first %+v, second %+v", a, b)
+	}
+	txt := box("txt1")
+	if txt.X < 50 || txt.X+txt.W > 100 {
+		t.Fatalf("cell text %+v is not on the trailing side of its 100dp cell", txt)
+	}
+}

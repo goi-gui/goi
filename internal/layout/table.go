@@ -150,6 +150,12 @@ func (e *Engine) tableChildren(b *tree.NodeBase, w, h float64) {
 	cols := t.TableColumns()
 	widths := tableWidths(cols, cw)
 	hh := t.HeaderBand()
+	// Rows take the columns' full extent, so a table wider than its frame paints
+	// its stripes and separators across the whole scrollable width.
+	rowW := cw
+	if total := tableWidthSum(widths); total > rowW {
+		rowW = total
+	}
 
 	x := left
 	for i, c := range cols {
@@ -157,23 +163,21 @@ func (e *Engine) tableChildren(b *tree.NodeBase, w, h float64) {
 			c.SetBounds(tree.Rect{})
 			continue
 		}
-		c.SetBounds(tree.Rect{X: x, Y: top, W: widths[i], H: hh})
+		bx := x
+		if e.rtl {
+			bx = left + rowW - (x - left) - widths[i]
+		}
+		c.SetBounds(tree.Rect{X: bx, Y: top, W: widths[i], H: hh})
 		x += widths[i]
 	}
 
 	y := top + hh + t.VirtualLead
-	// Rows take the columns' full extent, so a table wider than its frame paints
-	// its stripes and separators across the whole scrollable width.
-	rowW := cw
-	if total := tableWidthSum(widths); total > rowW {
-		rowW = total
-	}
 	for _, row := range t.TableRows() {
 		rh := e.tableRowHeight(row, widths, tableRowMin(t, row))
 		row.SetBounds(tree.Rect{X: left, Y: y, W: rowW, H: rh})
 		// Cells are placed inside the row, so their bounds are row-relative,
 		// which is what every other child in the tree uses.
-		e.tableCells(row, 0, 0, rh, widths)
+		e.tableCells(row, 0, 0, rh, widths, rowW)
 		y += rh
 	}
 }
@@ -190,13 +194,17 @@ func tableWidthSum(widths []float64) float64 {
 // tableCells spreads one row's cells across the columns. A row with more cells
 // than columns puts the extras past the last column's width, which is a design
 // mistake the validator can still catch by looking at the file.
-func (e *Engine) tableCells(row *tree.TableRow, x, y, h float64, widths []float64) {
+func (e *Engine) tableCells(row *tree.TableRow, x, y, h float64, widths []float64, rowW float64) {
 	for i, cell := range tree.CellNodes(row) {
 		w := 0.0
 		if i < len(widths) {
 			w = widths[i]
 		}
-		cell.SetBounds(tree.Rect{X: x, Y: y, W: w, H: h})
+		cx := x
+		if e.rtl {
+			cx = rowW - x - w
+		}
+		cell.SetBounds(tree.Rect{X: cx, Y: y, W: w, H: h})
 		// A cell is a container now: its children are the visible content.
 		e.children(cell.Base(), w, h)
 		x += w
@@ -245,6 +253,10 @@ func (e *Engine) cellChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h floa
 	}
 	// Only the children move; the icon is drawn at the leading edge by paint.
 	x := inset + lead
+	if e.rtl {
+		// The icon takes the right edge, so the run uses the rest of the cell.
+		x = inset
+	}
 	switch cell.AlignMode() {
 	case "center":
 		x += (cw - used) / 2
@@ -261,7 +273,11 @@ func (e *Engine) cellChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h floa
 		cs = clampSize(cs, minSize(k, false), maxSize(k, false))
 		// One run, centred in the row's height.
 		y := (h - cs) / 2
-		r := tree.Rect{X: x + me.Left, Y: y + me.Top, W: sizes[i], H: cs}
+		rx := x + me.Left
+		if e.rtl {
+			rx = inset + cw - (rx - inset) - sizes[i]
+		}
+		r := tree.Rect{X: rx, Y: y + me.Top, W: sizes[i], H: cs}
 		k.SetBounds(r)
 		e.children(k, r.W, r.H)
 		x += me.Left + sizes[i] + me.Right

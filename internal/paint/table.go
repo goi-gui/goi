@@ -156,7 +156,13 @@ func (l *List) tableColumnDividers(t *tree.Table, r tree.Rect, ox, oy float64, h
 		if i == 0 {
 			continue
 		}
-		x := r.X + first.X + cell.Base().Bounds().X + ox
+		cb := cell.Base().Bounds()
+		// The boundary before this cell is its left edge in LTR and its right
+		// edge in RTL.
+		x := r.X + first.X + cb.X + ox
+		if l.RTL {
+			x = r.X + first.X + cb.Right() + ox
+		}
 		l.vLine(x, headerY, rowBottom-headerY, color, clip)
 	}
 }
@@ -186,6 +192,9 @@ func (l *List) paintTableColumn(c *tree.Component, r tree.Rect, clip tree.Rect) 
 	if tc.Align.Get() == "" && tc.Numeric.Get() {
 		align = AlignEnd
 	}
+	if l.RTL {
+		align = swapAlign(align)
+	}
 	// A header shares the cell's inset, so the label sits in the same column as
 	// the values below it. The box is the 20dp label line, centred in the header
 	// band rather than pinned to its top edge.
@@ -196,7 +205,9 @@ func (l *List) paintTableColumn(c *tree.Component, r tree.Rect, clip tree.Rect) 
 		// Room for the arrow on the trailing side. Centring loses half of it
 		// on each side so the label stays over the cell text.
 		box.W -= 24
-		if align == AlignCenter {
+		if l.RTL {
+			box.X += 24
+		} else if align == AlignCenter {
 			box.X += 12
 		}
 	}
@@ -215,9 +226,13 @@ func (l *List) paintTableColumn(c *tree.Component, r tree.Rect, clip tree.Rect) 
 		case AlignEnd:
 			x += box.W - total
 		}
-		l.iconIn(icon, 18, fg, x+9, r.Y+r.H/2, clip)
+		iconX, labelX := x+9, x+26
+		if l.RTL {
+			iconX, labelX = x+total-9, x
+		}
+		l.iconIn(icon, 18, fg, iconX, r.Y+r.H/2, clip)
 		l.textIn(tc.Label.Get(), st, fg,
-			tree.Rect{X: x + 26, Y: r.Y + (r.H-20)/2, W: labelW, H: 20}, AlignStart, clip)
+			tree.Rect{X: labelX, Y: r.Y + (r.H-20)/2, W: labelW, H: 20}, AlignStart, clip)
 	} else {
 		l.textIn(tc.Label.Get(), l.style("labelLarge"), fg, box, align, clip)
 	}
@@ -235,7 +250,11 @@ func (l *List) paintTableColumn(c *tree.Component, r tree.Rect, clip tree.Rect) 
 		icon = "arrow_downward"
 	}
 	// The arrow sits at the trailing edge, after the label's room.
-	l.iconIn(icon, 18, fg, r.X+r.W-tableCellInset-6, r.Y+r.H/2, clip)
+	arrowX := r.X + r.W - tableCellInset - 6
+	if l.RTL {
+		arrowX = r.X + tableCellInset + 6
+	}
+	l.iconIn(icon, 18, fg, arrowX, r.Y+r.H/2, clip)
 }
 
 // paintTableCell draws the optional leading icon of a cell. The cell's content
@@ -258,7 +277,11 @@ func (l *List) paintTableCell(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if r.W < inset*2 {
 		inset = r.W / 4
 	}
-	l.iconIn(icon, 18, fg, r.X+inset+9, r.Y+r.H/2, clip)
+	iconX := r.X + inset + 9
+	if l.RTL {
+		iconX = r.Right() - inset - 9
+	}
+	l.iconIn(icon, 18, fg, iconX, r.Y+r.H/2, clip)
 }
 
 // hLine draws a 1dp horizontal rule, clipped like the table.
