@@ -13,7 +13,28 @@ var (
 	evMu      sync.Mutex
 	evWindows = map[uint32]*Window{}
 	evQueues  = map[uint32][]rawEvent{}
+
+	activeMu     sync.Mutex
+	activeWindow *Window
 )
+
+// noteFocusedWindow remembers the window that last had keyboard focus, so a
+// portal dialog can name it as its parent. Registering the first window gives
+// it a fallback parent before any focus event arrives.
+func noteFocusedWindow(p *Window) {
+	if p == nil {
+		return
+	}
+	activeMu.Lock()
+	activeWindow = p
+	activeMu.Unlock()
+}
+
+func activeWindowRef() *Window {
+	activeMu.Lock()
+	defer activeMu.Unlock()
+	return activeWindow
+}
 
 func registerWindow(p *Window) {
 	if p == nil || p.id == 0 {
@@ -22,6 +43,11 @@ func registerWindow(p *Window) {
 	evMu.Lock()
 	evWindows[p.id] = p
 	evMu.Unlock()
+	activeMu.Lock()
+	if activeWindow == nil {
+		activeWindow = p
+	}
+	activeMu.Unlock()
 }
 
 func unregisterWindow(p *Window) {
@@ -32,6 +58,11 @@ func unregisterWindow(p *Window) {
 	delete(evWindows, p.id)
 	delete(evQueues, p.id)
 	evMu.Unlock()
+	activeMu.Lock()
+	if activeWindow == p {
+		activeWindow = nil
+	}
+	activeMu.Unlock()
 }
 
 // enqueueEvent delivers a window-scoped event to its window and a global event

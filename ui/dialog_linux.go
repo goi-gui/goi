@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/goi-gui/goi/internal/platform"
 	"github.com/ncruces/zenity"
 )
 
@@ -196,7 +197,7 @@ func portalFileDialog(kind linuxDialogKind, o dialogOptions) (paths []string, us
 	}
 
 	portal := conn.Object("org.freedesktop.portal.Desktop", dbus.ObjectPath("/org/freedesktop/portal/desktop"))
-	call := portal.CallWithContext(ctx, "org.freedesktop.portal.FileChooser."+method, 0, "", title, opts)
+	call := portal.CallWithContext(ctx, "org.freedesktop.portal.FileChooser."+method, 0, platform.ActivePortalParent(), title, opts)
 	if call.Err != nil {
 		if ctx.Err() != nil {
 			return nil, true, ctx.Err()

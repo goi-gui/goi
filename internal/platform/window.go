@@ -330,6 +330,7 @@ func (p *Window) dispatch(ev rawEvent) {
 			p.input.Expose()
 		}
 	case evFocusIn:
+		noteFocusedWindow(p)
 		if p.input != nil {
 			p.input.Focus(true)
 		}
