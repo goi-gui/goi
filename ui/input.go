@@ -4329,7 +4329,12 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		// A multiline field takes the newline; a single-line one reports the
 		// value, which is what submitting a form means.
 		if isMultiline(f) {
-			i.insert(f, "\n")
+			if code, ok := f.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
+				!code.ReadOnly.Get() && !code.Disabled.Get() {
+				i.insertCodeNewline(f)
+			} else {
+				i.insert(f, "\n")
+			}
 		} else if cp := colorPickerOf(f); cp != nil {
 			i.colorOK(cp)
 		} else {
@@ -6541,6 +6546,13 @@ func (i *interactor) deleteBefore(f *tree.Component) {
 	if c <= 0 || c > len(s) {
 		return
 	}
+	if code, ok := f.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
+		!code.ReadOnly.Get() && !code.Disabled.Get() {
+		if start, end, ok := codePairDelete(s, c); ok {
+			i.applyEdit(f, s[:start]+s[end:], start)
+			return
+		}
+	}
 	p := prevRune(s, c)
 	ns, caret := s[:p]+s[c:], p
 	if tf := textField(f); tf != nil {
@@ -7357,6 +7369,13 @@ func (i *interactor) insert(f *tree.Component, text string) {
 	b := a
 	if x, y, ok := f.Selection(); ok {
 		a, b = x, y
+	}
+	if code, ok := f.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
+		!code.ReadOnly.Get() && !code.Disabled.Get() && utf8.RuneCountInString(text) == 1 {
+		r, _ := utf8.DecodeRuneInString(text)
+		if i.insertCodeRune(f, s, a, b, r) {
+			return
+		}
 	}
 	ns, caret := s[:a]+text+s[b:], a+len(text)
 	if of, ok := f.Base().Node().(*tree.OTPField); ok {

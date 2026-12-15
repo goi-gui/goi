@@ -127,6 +127,72 @@ func CodeRawIndex(raw string, dispPos int) int {
 	return len(raw)
 }
 
+func codeBracketPositions(s string, caret int) (open, close int, ok bool) {
+	isOpen := func(b byte) bool { return b == '(' || b == '[' || b == '{' }
+	isClose := func(b byte) bool { return b == ')' || b == ']' || b == '}' }
+	openFor := func(b byte) byte {
+		switch b {
+		case ')':
+			return '('
+		case ']':
+			return '['
+		}
+		return '{'
+	}
+	closeFor := func(b byte) byte {
+		switch b {
+		case '(':
+			return ')'
+		case '[':
+			return ']'
+		}
+		return '}'
+	}
+	pos := -1
+	if caret < len(s) && (isOpen(s[caret]) || isClose(s[caret])) {
+		pos = caret
+	} else if caret > 0 && caret-1 < len(s) && (isOpen(s[caret-1]) || isClose(s[caret-1])) {
+		pos = caret - 1
+	}
+	if pos < 0 {
+		return 0, 0, false
+	}
+	if isOpen(s[pos]) {
+		stack := []byte{closeFor(s[pos])}
+		for i := pos + 1; i < len(s); i++ {
+			b := s[i]
+			if isOpen(b) {
+				stack = append(stack, closeFor(b))
+			} else if isClose(b) {
+				if b != stack[len(stack)-1] {
+					return 0, 0, false
+				}
+				stack = stack[:len(stack)-1]
+				if len(stack) == 0 {
+					return pos, i, true
+				}
+			}
+		}
+		return 0, 0, false
+	}
+	stack := []byte{openFor(s[pos])}
+	for i := pos - 1; i >= 0; i-- {
+		b := s[i]
+		if isClose(b) {
+			stack = append(stack, openFor(b))
+		} else if isOpen(b) {
+			if b != stack[len(stack)-1] {
+				return 0, 0, false
+			}
+			stack = stack[:len(stack)-1]
+			if len(stack) == 0 {
+				return i, pos, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
 // CodeLines splits a code block's source on hard line breaks. A code block does
 // not wrap: it keeps its shape, and a line that does not fit is clipped.
 func CodeLines(src string) []text.Line {
@@ -247,6 +313,40 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if y+st.LineHeight > box.Y && y < box.Bottom() {
 			l.fillRect(tree.Rect{X: outerBox.X, Y: y, W: outerBox.W, H: st.LineHeight},
 				withAlpha(col.OnSurface, 0.08), 0, 0, 0, outerClip)
+		}
+	}
+	if editable && c.Focused {
+		rawText := c.Text.Get()
+		if openPos, closePos, ok := codeBracketPositions(rawText, c.Caret); ok {
+			bracketColor := withAlpha(col.Primary, 0.28)
+			for _, pos := range []int{openPos, closePos} {
+				line := -1
+				for i, raw := range rawLines {
+					if pos >= raw.Start && pos < raw.End {
+						line = i
+						break
+					}
+				}
+				if line < 0 || line >= len(lines) {
+					continue
+				}
+				raw := rawLines[line]
+				local := pos - raw.Start
+				from := CodeDisplayIndex(raw.Text, local)
+				to := CodeDisplayIndex(raw.Text, local+1)
+				lineText := lines[line].Text
+				if from > len(lineText) || to > len(lineText) || from >= to {
+					continue
+				}
+				x0 := box.X + advance(lineText[:from])
+				x1 := box.X + advance(lineText[:to])
+				y := box.Y + float64(line)*st.LineHeight - shift
+				if y+st.LineHeight <= box.Y || y >= box.Bottom() {
+					continue
+				}
+				l.fillRect(tree.Rect{X: x0 - 1, Y: y + 3, W: x1 - x0 + 2, H: st.LineHeight - 6},
+					bracketColor, 2, 0, 0, textClip)
+			}
 		}
 	}
 	numStyle := st

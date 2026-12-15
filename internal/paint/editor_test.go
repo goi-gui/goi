@@ -109,6 +109,35 @@ func TestCodeLineNumbersAndCurrentLine(t *testing.T) {
 	}
 }
 
+// TestCodeBracketMatching: the matching pair around the caret gets a tint.
+func TestCodeBracketMatching(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	Column {
+		Code { id: code editable: true language: text text: "a (b) c" width: 300 height: 120 }
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 400, 300)
+	n, _ := tr.ByID("code")
+	code := n.(*tree.Code)
+	code.Focused = true
+	code.Caret = 3
+	l := &List{}
+	l.Build(tr, 400, 300)
+	want := withAlpha(m3.Light().Colors.Primary, 0.28)
+	count := 0
+	for _, op := range l.Ops {
+		if op.Kind == Fill && op.Color == want {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Fatalf("bracket highlights = %d, want 2", count)
+	}
+}
+
 // TestEditableCodeSelectionMapsRawOffsetsToExpandedLines: the editable
 // selection lives in raw byte offsets while paint draws tab-expanded lines, so
 // a selection on a tab-indented line must still highlight that line.

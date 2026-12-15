@@ -83,6 +83,57 @@ func TestCodeClickCaretMatchesGlyphs(t *testing.T) {
 	}
 }
 
+// TestCodeAutoIndentAndPairs: Enter copies indentation and opens a block, and
+// typing brackets/quotes auto-closes, skips closers and deletes empty pairs.
+func TestCodeAutoIndentAndPairs(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	Column {
+		Code { id: code language: go editable: true text: "" width: 320 height: 140 }
+	}
+}`, 400, 220)
+	code := MustByID[*Code](win, "code")
+	in.focus = code.M3()
+	in.kbd = code
+	code.Text.Set("if x {")
+	code.MoveCaret(len(code.Text.Get()), false)
+	in.key(tree.KeyEnter, Mods{})
+	if got := code.Text.Get(); got != "if x {\n  " {
+		t.Fatalf("auto-indent = %q", got)
+	}
+	if code.Caret != len("if x {\n  ") {
+		t.Fatalf("caret after indent = %d", code.Caret)
+	}
+
+	code.Text.Set("{}")
+	code.MoveCaret(1, false)
+	in.key(tree.KeyEnter, Mods{})
+	if got := code.Text.Get(); got != "{\n  \n}" {
+		t.Fatalf("enter between braces = %q", got)
+	}
+	if code.Caret != 4 {
+		t.Fatalf("caret between braces = %d, want 4", code.Caret)
+	}
+
+	code.Text.Set("")
+	code.MoveCaret(0, false)
+	in.Char('(')
+	if got := code.Text.Get(); got != "()" || code.Caret != 1 {
+		t.Fatalf("auto pair = %q caret %d", got, code.Caret)
+	}
+	in.Char(')')
+	if got := code.Text.Get(); got != "()" || code.Caret != 2 {
+		t.Fatalf("skip closer = %q caret %d", got, code.Caret)
+	}
+	in.CommitText("\"")
+	if got := code.Text.Get(); got != "()\"\"" || code.Caret != 3 {
+		t.Fatalf("commit auto pair = %q caret %d", got, code.Caret)
+	}
+	in.key(tree.KeyBackspace, Mods{})
+	if got := code.Text.Get(); got != "()" {
+		t.Fatalf("backspace pair = %q", got)
+	}
+}
+
 // TestCodeLineNumbersClickMapping: with the numbered gutter enabled a click on
 // the code text still maps to the rune under the pointer, not to the gutter.
 func TestCodeLineNumbersClickMapping(t *testing.T) {
