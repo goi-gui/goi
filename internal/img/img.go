@@ -11,6 +11,8 @@ import (
 	_ "image/jpeg" // register
 	_ "image/png"  // register
 
+	_ "golang.org/x/image/tiff" // register 8/16-bit TIFF
+
 	webp "github.com/SeriousBug/webp-go-pure"
 	"github.com/gen2brain/jxl"
 )
@@ -26,7 +28,7 @@ type Data struct {
 	Gen int
 }
 
-// Decode reads a PNG, JPEG, GIF, WebP, JPEG XL or Radiance HDR file. HDR
+// Decode reads a PNG, JPEG, GIF, TIFF, WebP, JPEG XL or Radiance HDR file. HDR
 // values are tone-mapped to sRGB for the RGBA renderer. Anything else is an
 // error naming the format, so a typo in a path does not look like a decode failure.
 func Decode(b []byte) (*Data, error) {
@@ -51,7 +53,9 @@ func Decode(b []byte) (*Data, error) {
 	if err != nil {
 		return nil, fmt.Errorf("img: decode: %w", err)
 	}
-	return FromImage(src), nil
+	d := FromImage(src)
+	applyICCColorSpace(d, b)
+	return d, nil
 }
 
 // isWebP reports whether b starts with the RIFF/WEBP header. The decoder adds

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image"
 	"math"
 
 	"github.com/goi-gui/goi/internal/render"
@@ -15,6 +16,9 @@ type shaderState struct {
 	source         string
 	pixelW, pixelH int
 	revision       uint64
+	hdr            bool
+	exposure       float64
+	toneMap        string
 }
 
 // syncShaders renders dynamic Shader nodes at their laid-out box and reports
@@ -61,11 +65,18 @@ func (a *App) syncShaders(d *gpuDriver) bool {
 		}
 		st := a.shaderStates[sh]
 		revision := sh.Revision()
-		if st.failed && st.source == src && st.revision == revision && st.pixelW == pixelW && st.pixelH == pixelH {
+		hdr := sh.HDR.Get()
+		exposure := sh.Exposure.Get()
+		toneMap := sh.ToneMap.Get()
+		if toneMap == "" {
+			toneMap = "aces"
+		}
+		if st.failed && st.source == src && st.revision == revision && st.pixelW == pixelW && st.pixelH == pixelH &&
+			st.hdr == hdr && st.exposure == exposure && st.toneMap == toneMap {
 			return
 		}
 		need := !st.ready || st.source != src || st.pixelW != pixelW || st.pixelH != pixelH ||
-			st.revision != revision || sh.Animating()
+			st.revision != revision || st.hdr != hdr || st.exposure != exposure || st.toneMap != toneMap || sh.Animating()
 		if !need {
 			return
 		}
@@ -77,14 +88,20 @@ func (a *App) syncShaders(d *gpuDriver) bool {
 				py = float32((d.input.cursorY - rect.Y) / rect.H)
 			}
 		}
-		img, err := gpu.RenderShader(src, pixelW, pixelH, float32(b.W), float32(b.H), scale, a.clock.Seconds(), px, py)
+		var frame *image.RGBA
+		var err error
+		if hdr {
+			frame, err = gpu.RenderShaderHDR(src, pixelW, pixelH, float32(b.W), float32(b.H), scale, a.clock.Seconds(), px, py, exposure, toneMap)
+		} else {
+			frame, err = gpu.RenderShader(src, pixelW, pixelH, float32(b.W), float32(b.H), scale, a.clock.Seconds(), px, py)
+		}
 		if err != nil {
 			a.reportError(fmt.Errorf("ui: shader %s: %w", sh.Base().ID(), err))
-			a.shaderStates[sh] = shaderState{ready: true, failed: true, source: src, pixelW: pixelW, pixelH: pixelH, revision: revision}
+			a.shaderStates[sh] = shaderState{ready: true, failed: true, source: src, pixelW: pixelW, pixelH: pixelH, revision: revision, hdr: hdr, exposure: exposure, toneMap: toneMap}
 			return
 		}
-		sh.SetFrame(img)
-		a.shaderStates[sh] = shaderState{ready: true, source: src, pixelW: pixelW, pixelH: pixelH, revision: revision}
+		sh.SetFrame(frame)
+		a.shaderStates[sh] = shaderState{ready: true, source: src, pixelW: pixelW, pixelH: pixelH, revision: revision, hdr: hdr, exposure: exposure, toneMap: toneMap}
 		if sh.Animating() {
 			animating = true
 		}

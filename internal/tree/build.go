@@ -953,7 +953,12 @@ func newNode(name string) Node {
 	case "Canvas":
 		return &Canvas{NodeBase: b()}
 	case "Shader":
-		return &Shader{NodeBase: b()}
+		return &Shader{
+			NodeBase: b(),
+			HDR:      newProp(nil, "hdr", DirtyPaint, false),
+			Exposure: newProp(nil, "exposure", DirtyPaint, 0.0),
+			ToneMap:  newProp(nil, "toneMap", DirtyPaint, "aces"),
+		}
 	case "Model3D":
 		return &Model3D{
 			NodeBase:       b(),
@@ -993,6 +998,8 @@ func newNode(name string) Node {
 			Paused:       newProp(nil, "paused", DirtyPaint, false),
 			Loop:         newProp(nil, "loop", DirtyPaint, true),
 			Lazy:         newProp(nil, "lazy", DirtyPaint, false),
+			Exposure:     newProp(nil, "exposure", DirtyPaint, 0.0),
+			ToneMap:      newProp(nil, "toneMap", DirtyPaint, "aces"),
 		}
 	case "SVG":
 		return &SVG{

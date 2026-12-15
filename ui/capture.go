@@ -26,6 +26,8 @@ type CaptureOptions struct {
 	Transparent bool
 	HideDebug   bool
 	FullContent bool
+	// ColorSpace is used by Capture16 for wide-gamut output; sRGB by default.
+	ColorSpace ColorSpace
 }
 
 // captureDisplayList builds the window's current display list and returns the
@@ -172,4 +174,58 @@ func (w *Window) Capture(opt CaptureOptions) (*image.RGBA, error) {
 // a GPU adapter (or a test without a live window) returns an error.
 func (w *Window) Screenshot() (*image.RGBA, error) {
 	return w.Capture(CaptureOptions{})
+}
+
+// convertCapture16 converts an 8-bit RGBA capture to 16-bit NRGBA64 in the
+// requested output colour space. The source is the SDR renderer output, so
+// wide-gamut output preserves the same display colours in a larger container
+// and 16-bit precision avoids extra banding; true HDR values are exported from
+// HDRImage.ToneMap16.
+func convertCapture16(src *image.RGBA, cs ColorSpace) *image.NRGBA64 {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	out := image.NewNRGBA64(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			i := src.PixOffset(b.Min.X+x, b.Min.Y+y)
+			r, g, bl, a := src.Pix[i], src.Pix[i+1], src.Pix[i+2], src.Pix[i+3]
+			c := uint32(r)<<24 | uint32(g)<<16 | uint32(bl)<<8 | uint32(a)
+			if cs != "" && cs != ColorSpaceSRGB {
+				c = ConvertSRGBColor(c, cs)
+				r, g, bl = byte(c>>24), byte(c>>16), byte(c>>8)
+			}
+			// Expand 8-bit with rounding so 255 maps to 65535 and 128 to 32896.
+			o := out.PixOffset(x, y)
+			out.Pix[o] = r
+			out.Pix[o+1] = r
+			out.Pix[o+2] = g
+			out.Pix[o+3] = g
+			out.Pix[o+4] = bl
+			out.Pix[o+5] = bl
+			out.Pix[o+6] = a
+			out.Pix[o+7] = a
+		}
+	}
+	return out
+}
+
+// Capture16 renders the window like Capture and returns a 16-bit NRGBA64 image
+// in opt.ColorSpace (default sRGB). It is the optional 16-bit/wide-gamut export
+// path; default Capture/Screenshot stay SDR 8-bit sRGB.
+func (w *Window) Capture16(opt CaptureOptions) (*image.NRGBA64, error) {
+	if opt.Region != nil {
+		return nil, fmt.Errorf("ui: Capture16 does not combine Region; crop the 16-bit result instead")
+	}
+	cs := opt.ColorSpace
+	if cs == "" {
+		cs = ColorSpaceSRGB
+	}
+	if _, err := ParseColorSpace(string(cs)); err != nil {
+		return nil, err
+	}
+	base, err := w.Capture(opt)
+	if err != nil {
+		return nil, err
+	}
+	return convertCapture16(base, cs), nil
 }

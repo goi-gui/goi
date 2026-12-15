@@ -642,7 +642,11 @@ var elements = func() []Element {
 		{Name: "Canvas", Children: false, Attrs: withCommon()},
 		// Shader is drawn from Go with a WGSL fragment source; its box and common
 		// properties are written in the design.
-		{Name: "Shader", Children: false, Attrs: withCommon()},
+		{Name: "Shader", Children: false, Attrs: withCommon(
+			Prop{Name: "hdr", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+			Prop{Name: "exposure", Type: TypeNumber, Dirty: DirtyPaint, Default: 0.0},
+			Prop{Name: "toneMap", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"aces", "reinhard", "filmic", "linear"}, Default: "aces"},
+		)},
 		// Model3D renders a 3D model; src and camera/light settings are .goi
 		// properties while models can also be handed over from Go.
 		{Name: "Model3D", Children: false, Attrs: withCommon(
@@ -664,6 +668,8 @@ var elements = func() []Element {
 			Prop{Name: "paused", Type: TypeBool, Dirty: DirtyPaint, Default: false},
 			Prop{Name: "loop", Type: TypeBool, Dirty: DirtyPaint, Default: true},
 			Prop{Name: "lazy", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+			Prop{Name: "exposure", Type: TypeNumber, Dirty: DirtyPaint, Default: 0.0},
+			Prop{Name: "toneMap", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"aces", "reinhard", "filmic", "linear"}, Default: "aces"},
 		)},
 		{Name: "SVG", Children: false, Attrs: withCommon(
 			Prop{Name: "src", Type: TypeString, Dirty: DirtyLayout, Default: ""},

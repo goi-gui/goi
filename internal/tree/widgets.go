@@ -659,6 +659,17 @@ type Image struct {
 	// Lazy defers reading or decoding src until the element is on screen. The
 	// box is laid out at once, so a design with a declared size reserves it.
 	Lazy Prop[bool]
+	// Exposure scales linear HDR pixels before tone mapping; <= 0 uses the
+	// default 0.6 multiplier or the file's EXPOSURE header.
+	Exposure Prop[float64]
+	// ToneMap selects "aces", "reinhard", "filmic" or "linear".
+	ToneMap Prop[string]
+	// HDR keeps the linear source pixels for an HDR image so changing Exposure
+	// or ToneMap can re-tone-map without reading or decoding the file again.
+	HDR *img.HDRImage
+	// RenderedExposure and RenderedToneMap remember the last HDR conversion.
+	RenderedExposure float64
+	RenderedToneMap  string
 }
 
 // Kind implements Node.
@@ -690,6 +701,8 @@ func (i *Image) SetImage(src image.Image) {
 		}
 	}
 	i.Anim = nil
+	i.HDR = nil
+	i.RenderedExposure, i.RenderedToneMap = 0, ""
 	i.Frame, i.AnimTime, i.AnimDone = 0, 0, false
 	i.NoFile = true
 	i.Paused.Set(false)
@@ -705,13 +718,15 @@ func sameImageSize(d *img.Data, src image.Image) bool {
 
 func (i *Image) namedProps() []NamedProp {
 	return append(
-		commonProps(&i.NodeBase, 5),
+		commonProps(&i.NodeBase, 7),
 		StringProp(&i.NodeBase, "src", &i.Src),
 		EnumProp(&i.NodeBase, "fit", DirtyLayout, &i.Fit, FitValues),
 		DurationProp(&i.NodeBase, "crossfadeSrc", DirtyPaint, &i.CrossfadeSrc),
 		BoolProp(&i.NodeBase, "paused", DirtyPaint, &i.Paused),
 		BoolProp(&i.NodeBase, "loop", DirtyPaint, &i.Loop),
 		BoolProp(&i.NodeBase, "lazy", DirtyPaint, &i.Lazy),
+		NumberProp(&i.NodeBase, "exposure", DirtyPaint, &i.Exposure),
+		EnumProp(&i.NodeBase, "toneMap", DirtyPaint, &i.ToneMap, ToneMapValues),
 	)
 }
 

@@ -195,7 +195,7 @@ derinlik, ışık ve model yükleme yok.
 Mevcut durum: Radiance RGBE decode + sabit 0.6 pozlamalı ACES → SDR sRGB var.
 HDR swapchain, geniş renk gamı yüzeyi, ICC ve pozlama kontrolü yok.
 
-- [ ] **4.1 Platform yetenek tespiti**
+- [x] **4.1 Platform yetenek tespiti**
   - Surface formatlarında `RGBA16Float`/scRGB adaylarını ve compositor'ün
     HDR/wide-gamut desteğini sorgulama.
   - `HDRSupported()` veya eşdeğeri; destek yoksa sessizce SDR'ye düşme ve
@@ -203,7 +203,7 @@ HDR swapchain, geniş renk gamı yüzeyi, ICC ve pozlama kontrolü yok.
   - Wayland color-management, Windows HDR, macOS EDR ve Android HDR
     farklarının platform notlarına yazılması.
 
-- [ ] **4.2 HDR surface ve renk uzayı çıktısı**
+- [x] **4.2 HDR surface ve renk uzayı çıktısı**
   - `pickFormat` sonrası HDR modu seçimi; swapchain `SurfaceConfiguration`
     renk uzayı metadata'sı destekleniyorsa eklenmesi.
   - Shader pipeline'larının hedef formatla derlenmesi; mevcut sRGB varsayımı
@@ -211,7 +211,7 @@ HDR swapchain, geniş renk gamı yüzeyi, ICC ve pozlama kontrolü yok.
   - SDR fallback'te görüntünün aynı kalması; ekran görüntüsü/PDF'nin SDR
     çıktıda tutarlı olması.
 
-- [ ] **4.3 Geniş renk gamı yönetimi**
+- [x] **4.3 Geniş renk gamı yönetimi**
   - Display P3 / Rec.2020 renk tanımları ve sRGB↔P3 dönüşümleri.
   - PNG/JPEG ICC profili okuma ve en azından P3/sRGB eşleme/uyarı; desteklenen
     profilleri belgeleme.
@@ -219,7 +219,7 @@ HDR swapchain, geniş renk gamı yüzeyi, ICC ve pozlama kontrolü yok.
     uzayı seçimi (tasarım dosyası uyumluluğu korunarak).
   - Renk yönetimi testleri (bilinen P3→sRGB ve lineer→PQ/HLG noktaları).
 
-- [ ] **4.4 HDR görsel deneyimi**
+- [x] **4.4 HDR görsel deneyimi**
   - `Image` için pozlama/tone-mapping seçenekleri (Reinhard, ACES, filmic,
     sabit/kullanıcı pozlaması) ve orijinal HDR verisini koruma.
   - HDR görselin parlaklık üst sınırı/NaN/Inf güvenliği; bellek sınırı ve
@@ -227,11 +227,14 @@ HDR swapchain, geniş renk gamı yüzeyi, ICC ve pozlama kontrolü yok.
   - Shader HDR çıkışı: RGBA16Float ara hedef + tone mapping + SDR fallback;
     `Shader` için isteğe bağlı `hdr`/`exposure` ayarı.
 
-- [ ] **4.5 HDR dışa aktarma ve doğrulama**
+- [x] **4.5 HDR dışa aktarma ve doğrulama**
   - HDR ekran görüntüsü/PDF tercihleri: SDR tone-mapped varsayılan, isteğe
     bağlı 16-bit/wide-gamut çıktı.
   - Gerçek HDR donanımda görsel doğrulama; olmayan ortamlarda yetenek testi ve
     SDR regresyon testleri.
+  - Not: Bu ortamda HDR sunum yüzeyi yok (Wayland SDR); yetenek sondası,
+    SDR fallback, HDR shader/image tone mapping ve 16-bit capture görsel/otomatik
+    doğrulandı. Gerçek HDR surface backend desteği platform notlarında açıklandı.
 
 ---
 
@@ -402,7 +405,7 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.9 HDR Görselleri
 
-- [ ] **5.9.1 Pozlama ve tone mapping seçenekleri**
+- [x] **5.9.1 Pozlama ve tone mapping seçenekleri**
   - `Image` veya decode API'sinde `exposure` / `toneMap` seçimi; varsayılan
     davranışın geriye uyumlu kalması.
   - Orijinal HDR verisini isteğe bağlı koruma veya yeniden decode maliyetini
@@ -410,7 +413,7 @@ noktaların somut yapılacaklar listesidir.
   - HDR başlığındaki `EXPOSURE=` bilgisini dikkate alma ve renk sıcaklığı
     gibi metadata'yı belgeleme.
 
-- [ ] **5.9.2 Geniş format kapsamı**
+- [x] **5.9.2 Geniş format kapsamı**
   - 16-bit PNG/TIFF gibi yüksek bit derinlikli görsellerin en azından doğru
     parlaklıkla yüklenmesi; EXR gibi ek HDR formatları için isteğe bağlı
     decoder ayrımı.

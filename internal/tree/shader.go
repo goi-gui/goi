@@ -23,6 +23,12 @@ import (
 // the source and frame; .goi files only declare the box and its common props.
 type Shader struct {
 	NodeBase
+	// HDR renders the shader into an RGBA16Float target first, then tone maps
+	// with Exposure (<=0 uses 0.6) and ToneMap ("aces", "reinhard", "filmic" or
+	// "linear") into SDR RGBA. Without HDR the SDR pipeline is unchanged.
+	HDR      Prop[bool]
+	Exposure Prop[float64]
+	ToneMap  Prop[string]
 	source   string
 	animate  bool
 	revision uint64
@@ -33,7 +39,17 @@ type Shader struct {
 // Kind implements Node.
 func (*Shader) Kind() string { return "Shader" }
 
-func (s *Shader) namedProps() []NamedProp { return commonProps(&s.NodeBase, 0) }
+// ToneMapValues lists the accepted tone-map curve names for HDR props.
+var ToneMapValues = []string{"aces", "reinhard", "filmic", "linear"}
+
+func (s *Shader) namedProps() []NamedProp {
+	return append(
+		commonProps(&s.NodeBase, 3),
+		BoolProp(&s.NodeBase, "hdr", DirtyPaint, &s.HDR),
+		NumberProp(&s.NodeBase, "exposure", DirtyPaint, &s.Exposure),
+		EnumProp(&s.NodeBase, "toneMap", DirtyPaint, &s.ToneMap, ToneMapValues),
+	)
+}
 
 // SetFragment installs the WGSL fragment source. Passing "" clears the frame
 // and leaves the node's background. Changing the source recompiles it on the

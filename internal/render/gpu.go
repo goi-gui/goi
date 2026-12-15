@@ -627,6 +627,8 @@ type GPU struct {
 	customShaders map[string]*customShader
 	// model3d lazily owns the depth-buffered mesh pipeline and its GPU buffers.
 	model3d *modelRenderer
+	// hdrCaps records what the surface/adapter advertises for HDR output.
+	hdrCaps HDRCapabilities
 
 	closed bool
 	// headlessImage is the last offscreen frame captured by RenderOffscreen.
@@ -690,6 +692,7 @@ func NewGPU(display, window uintptr, kind TargetKind) (*GPU, error) {
 		return nil, fmt.Errorf("wgpu surface exposes no formats")
 	}
 	g.format = pickFormat(caps.Formats)
+	g.hdrCaps = detectHDRCapabilities(caps.Formats, kind)
 
 	g.textLib = text.NewLibrary()
 	// The atlas binding is part of the shape pipeline, so it must exist first.
@@ -1714,4 +1717,74 @@ func maxf(a, b float32) float32 {
 		return a
 	}
 	return b
+}
+
+// HDRCapabilities is what the presentation surface and adapter advertise for
+// HDR and wide-gamut output. The current wgpu binding exposes no color-space
+// metadata on SurfaceConfiguration and the renderer draws RGBA8/BGRA8 SDR
+// frames, so Supported is false until a platform backend provides both a
+// float/high-precision surface format and compositor color-space signalling.
+type HDRCapabilities struct {
+	Supported       bool
+	CandidateFormat string
+	WideGamut       bool
+	Backend         string
+	Reason          string
+	Formats         []string
+}
+
+// HDRSupported reports whether the renderer can present HDR frames on this
+// surface. When false, frames are tone-mapped/SDR and Reason explains why.
+func (g *GPU) HDRSupported() bool { return g != nil && g.hdrCaps.Supported }
+
+// HDRCapabilities returns the detected surface HDR capability report.
+func (g *GPU) HDRCapabilities() HDRCapabilities {
+	if g == nil {
+		return HDRCapabilities{Reason: "renderer is nil"}
+	}
+	return g.hdrCaps
+}
+
+// DetectHDRCapabilities is the pure capability probe used by tests and by
+// callers that inspect an adapter before creating a renderer. Candidate
+// formats are float/high-bit-depth surface formats; wgpu's surface
+// configuration currently has no color-space field, so Supported stays false
+// with a reason even when a candidate exists.
+func DetectHDRCapabilities(formats []gputypes.TextureFormat, backend string) HDRCapabilities {
+	out := HDRCapabilities{Backend: backend, Reason: "surface color-space metadata is not exposed by the wgpu backend; falling back to SDR RGBA8"}
+	for _, f := range formats {
+		out.Formats = append(out.Formats, f.String())
+		switch f {
+		case gputypes.TextureFormatRGBA16Float, gputypes.TextureFormatRGB10A2Unorm, gputypes.TextureFormatBGRA8UnormSrgb, gputypes.TextureFormatRGBA8UnormSrgb:
+			if out.CandidateFormat == "" {
+				out.CandidateFormat = f.String()
+			}
+			if f == gputypes.TextureFormatBGRA8UnormSrgb || f == gputypes.TextureFormatRGBA8UnormSrgb {
+				out.WideGamut = true
+			}
+		}
+	}
+	if out.CandidateFormat == "" {
+		out.Reason = "surface exposes no HDR/wide-gamut candidate format; using SDR RGBA8"
+	}
+	return out
+}
+
+func detectHDRCapabilities(formats []gputypes.TextureFormat, kind TargetKind) HDRCapabilities {
+	backend := "unknown"
+	switch kind {
+	case TargetWayland:
+		backend = "wayland"
+	case TargetX11:
+		backend = "x11"
+	case TargetWin32:
+		backend = "windows"
+	case TargetMetal:
+		backend = "macos"
+	case TargetAndroid:
+		backend = "android"
+	case TargetWeb:
+		backend = "web"
+	}
+	return DetectHDRCapabilities(formats, backend)
 }

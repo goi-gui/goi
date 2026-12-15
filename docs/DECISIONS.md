@@ -4143,3 +4143,18 @@ second deadline covers an app that never draws.
   assets/disk, applies base64/sibling resolution, reuses frames and input orbits
   (left drag), pans (shift/secondary drag), zooms (wheel) and raycasts clicks to
   OnPick. Transparent parts are not depth-sorted; HDR color remains SDR RGBA8.
+
+- **HDR is tone-mapped on an SDR presentation path; capability detection is
+  explicit.** internal/widecolor owns linear sRGB/Display P3/Rec.2020 matrices,
+  PQ/HLG transfer helpers and ACES/Reinhard/filmic/linear tone mapping.
+  internal/img keeps HDR linear pixels with sanitised values (finite, <=65504,
+  8M pixel cap), reads PNG iCCP/JPEG APP2 Display P3 ICC profiles and converts
+  them to sRGB, and registers x/image/tiff for 16-bit TIFF. Image props
+  exposure/toneMap re-tone-map cached linear pixels; Shader hdr renders into
+  RGBA16Float then tone maps to RGBA8 and leaves the SDR path exact.
+  render.GPU probes surface formats for HDR/wide-gamut candidates, reports
+  HDRCapabilities with a reason, and keeps SDR because the wgpu binding exposes
+  no SurfaceConfiguration color-space metadata. App.SetColorSpace/ThemeInColorSpace
+  provide opt-in wide-gamut palettes and Capture16 returns NRGBA64; PDF stays SDR.
+  Platform notes (Wayland color-management, Windows DXGI, macOS EDR, Android
+  HDR) are documented in docs/guide/hdr.md.

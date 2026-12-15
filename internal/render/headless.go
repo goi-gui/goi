@@ -49,6 +49,7 @@ func NewHeadlessWith(setup func(*text.Library) error) (*GPU, error) {
 	g.device = device
 	g.queue = device.Queue()
 	g.format = gputypes.TextureFormatRGBA8Unorm
+	g.hdrCaps = HDRCapabilities{Backend: "headless", Reason: "headless renderer has no presentation surface; SDR RGBA8 only"}
 	g.textLib = text.NewLibrary()
 	if setup != nil {
 		if err := setup(g.textLib); err != nil {

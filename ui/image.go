@@ -156,6 +156,14 @@ func (a *App) loadImage(im *tree.Image, src string) {
 		a.loadRemoteImage(im, src)
 		return
 	}
+	// A non-default HDR exposure/tone-map needs the linear source, so bypass
+	// the tone-mapped bitmap cache and read/decode the file for this node.
+	if im.Exposure.Get() != 0 || (im.ToneMap.Get() != "" && im.ToneMap.Get() != "aces") {
+		if b, err := a.readSrc(src); err == nil && img.IsHDR(b) {
+			a.loadImageHDR(im, src, b)
+			return
+		}
+	}
 	d, cached := a.images[src]
 	if !cached {
 		b, err := a.readSrc(src)
@@ -163,6 +171,12 @@ func (a *App) loadImage(im *tree.Image, src string) {
 			im.LoadErr = err
 			return
 		}
+		if img.IsHDR(b) {
+			a.loadImageHDR(im, src, b)
+			return
+		}
+		im.HDR = nil
+		im.RenderedExposure, im.RenderedToneMap = 0, ""
 		var anim *img.Anim
 		if d, anim, err = img.DecodeAnimated(b); err != nil {
 			im.LoadErr = fmt.Errorf("%s: %w", src, err)
@@ -182,6 +196,45 @@ func (a *App) loadImage(im *tree.Image, src string) {
 	if anim != nil {
 		a.hasAnim = true
 	}
+}
+
+// loadImageHDR decodes a Radiance HDR file into linear pixels kept on the node
+// and tone-maps them with the element's exposure/toneMap props. The linear copy
+// stays so changing those props later re-tones without re-reading the file.
+func (a *App) loadImageHDR(im *tree.Image, src string, data []byte) {
+	h, err := img.DecodeHDR(data)
+	if err != nil {
+		im.LoadErr = fmt.Errorf("%s: %w", src, err)
+		return
+	}
+	im.HDR = h
+	im.LoadErr = nil
+	a.applyImageHDR(im)
+	im.RenderedSrc = src
+}
+
+func (a *App) applyImageHDR(im *tree.Image) {
+	if im == nil || im.HDR == nil {
+		return
+	}
+	exp := im.Exposure.Get()
+	tm := im.ToneMap.Get()
+	if tm == "" {
+		tm = "aces"
+	}
+	d, err := im.HDR.ToneMap(img.HDRDecodeOptions{Exposure: exp, ToneMap: tm})
+	if err != nil {
+		im.LoadErr = err
+		return
+	}
+	d = capDecoded(d)
+	im.LoadErr = nil
+	beginImageFade(im)
+	im.Data = d
+	im.Anim = nil
+	im.RenderedExposure = exp
+	im.RenderedToneMap = tm
+	im.Base().MarkDirty(tree.DirtyPaint)
 }
 
 // syncImages loads a src that an expression or Go changed after the build. It
@@ -211,6 +264,16 @@ func (a *App) syncImages() {
 		}
 		src := im.Src.Get()
 		if src == im.RenderedSrc {
+			if im.HDR != nil && !im.NoFile {
+				tm := im.ToneMap.Get()
+				if tm == "" {
+					tm = "aces"
+				}
+				if im.RenderedExposure != im.Exposure.Get() || im.RenderedToneMap != tm {
+					a.applyImageHDR(im)
+					return
+				}
+			}
 			if im.Data != nil || im.Loading || src == "" || im.NoFile {
 				return
 			}
@@ -364,7 +427,8 @@ func (a *App) invalidateImage(src string) {
 		if !ok || im.RenderedSrc != src {
 			return
 		}
-		im.Data, im.Anim = nil, nil
+		im.Data, im.Anim, im.HDR = nil, nil, nil
+		im.RenderedExposure, im.RenderedToneMap = 0, ""
 		im.RenderedSrc = ""
 		im.Base().MarkDirty(tree.DirtyPaint)
 	})
