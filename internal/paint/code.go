@@ -3,6 +3,7 @@ package paint
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/goi-gui/goi/internal/highlight"
 	"github.com/goi-gui/goi/internal/m3"
@@ -62,13 +63,88 @@ func CodeCopyRect(r tree.Rect) tree.Rect {
 	}
 }
 
-// CodeStyle is the style a Code block draws with. The input layer measures with
-// it too, so a click cannot drift from the glyphs.
+// CodeStyle is the style a Code block draws with when it has no fontSize set.
+// The input layer measures with CodeStyleFor so clicks stay aligned with glyphs.
 func CodeStyle() m3.TextStyle {
 	st := m3.RoleStyle("bodyMedium")
 	st.Size = codeSize
 	st.LineHeight = codeSize * 1.55
 	return st
+}
+
+// CodeStyleFor is CodeStyle with the block's own fontSize applied.
+func CodeStyleFor(c *tree.Component) m3.TextStyle {
+	st := CodeStyle()
+	if c == nil {
+		return st
+	}
+	if code, ok := c.Node().(*tree.Code); ok {
+		if size := code.FontSize.Get(); size > 0 && size != codeSize {
+			st.Size = size
+			st.LineHeight = size * 1.55
+		}
+	}
+	return st
+}
+
+// CodeRow is one visual row of a wrapped Code block. Line indexes the logical
+// line and From/To are byte offsets in its tab-expanded text.
+type CodeRow struct {
+	Line     int
+	From, To int
+}
+
+// CodeWrapRows splits logical lines into visual rows that fit width, breaking
+// at spaces when possible and at a rune boundary otherwise.
+func CodeWrapRows(c *tree.Component, rawLines []text.Line, width float64, advance func(string) float64) []CodeRow {
+	tabs := CodeTabSize(c)
+	rows := make([]CodeRow, 0, len(rawLines))
+	for i, ln := range rawLines {
+		expanded := CodeExpandLine(ln.Text, tabs)
+		if len(expanded) == 0 {
+			rows = append(rows, CodeRow{Line: i, From: 0, To: 0})
+			continue
+		}
+		if width <= 0 || advance(expanded) <= width {
+			rows = append(rows, CodeRow{Line: i, From: 0, To: len(expanded)})
+			continue
+		}
+		start := 0
+		for start < len(expanded) {
+			end := start
+			lastFit := start
+			lastSpace := -1
+			for end < len(expanded) {
+				_, sz := utf8.DecodeRuneInString(expanded[end:])
+				if sz < 1 {
+					sz = 1
+				}
+				next := end + sz
+				if advance(expanded[start:next]) <= width || end == start {
+					end = next
+					lastFit = end
+					if expanded[end-sz] == ' ' || expanded[end-sz] == '\t' {
+						lastSpace = end
+					}
+				} else {
+					break
+				}
+			}
+			if end < len(expanded) && lastSpace > start {
+				lastFit = lastSpace
+			}
+			if lastFit <= start {
+				_, sz := utf8.DecodeRuneInString(expanded[start:])
+				if sz < 1 {
+					sz = 1
+				}
+				lastFit = start + sz
+			}
+			rows = append(rows, CodeRow{Line: i, From: start, To: lastFit})
+			start = lastFit
+		}
+	}
+	return rows
 }
 
 // CodeDefaultTabSize is how many columns a tab expands to when no tabSize is
@@ -256,13 +332,12 @@ func (l *List) cachedCodeLines(src string) []text.Line {
 func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	col := l.Theme.Colors
 	l.fillRect(r, col.SurfaceContainerLow, m3.ShapeMedium, 0, 0, clip)
-	// Outlined is the default: a code block reads as a block without a declared
-	// border, and `variant: filled` is the one that drops it.
 	if variant(c, "outlined") != "filled" {
 		l.fillRect(r, 0, m3.ShapeMedium, col.OutlineVariant, 1, clip)
 	}
 
-	st := CodeStyle()
+	st := CodeStyleFor(c)
+	lh := st.LineHeight
 	outerBox := CodeBox(r)
 	box := CodeTextRect(c, r)
 	gutter := CodeGutterWidth(c)
@@ -282,6 +357,7 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if editable {
 		rawLines = l.cachedCodeLines(c.Text.Get())
 	}
+	tabs := CodeTabSize(c)
 
 	selA, selB := code.SelA, code.SelB
 	if editable {
@@ -293,53 +369,104 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if selA > selB {
 		selA, selB = selB, selA
 	}
-	visible := int(box.H / st.LineHeight)
+
+	wrap := editable && code.WordWrap.Get()
+	var rows []CodeRow
+	if wrap {
+		rows = CodeWrapRows(c, rawLines, box.W, advance)
+	} else {
+		rows = make([]CodeRow, len(lines))
+		for i, ln := range lines {
+			rows[i] = CodeRow{Line: i, From: 0, To: len(ln.Text)}
+		}
+	}
+	rowOfDisplay := func(line, disp int) int {
+		for ri, row := range rows {
+			if row.Line != line {
+				continue
+			}
+			last := ri+1 >= len(rows) || rows[ri+1].Line != line
+			if disp < row.To || (disp == row.To && last) || (row.From == row.To && disp == row.From) {
+				return ri
+			}
+		}
+		return 0
+	}
+
+	visible := int(box.H / lh)
 	if visible < 1 {
 		visible = 1
 	}
-	maxScroll := float64(maxInt(len(lines)-visible, 0)) * st.LineHeight
+	maxScroll := float64(maxInt(len(rows)-visible, 0)) * lh
 	if c.TextScroll > maxScroll {
 		c.TextScroll = maxScroll
 	}
 	if c.TextScroll < 0 {
 		c.TextScroll = 0
 	}
-	tabs := CodeTabSize(c)
 	caretLine := -1
+	caretRow := 0
 	if editable {
 		for i, ln := range rawLines {
 			if c.Caret >= ln.Start && c.Caret <= ln.End {
 				caretLine = i
+				end := clampInt(c.Caret-ln.Start, 0, len(ln.Text))
+				caretDisp := CodeDisplayIndex(ln.Text, end, tabs)
+				caretRow = rowOfDisplay(caretLine, caretDisp)
 				break
 			}
 		}
 	}
 	if editable && c.Focused && !c.ScrollFree {
-		if caretLine < 0 {
-			caretLine = 0
-		}
-		// Keep a wheel-scrolled view where it is: only pull the view to the
-		// caret when the caret is actually outside the visible lines, so a
-		// click on a partially visible line does not shift the page.
-		first := int(c.TextScroll / st.LineHeight)
-		if caretLine < first {
-			c.TextScroll = float64(caretLine) * st.LineHeight
-		} else if float64(caretLine)*st.LineHeight >= c.TextScroll+box.H {
-			top := caretLine - visible + 1
+		first := int(c.TextScroll / lh)
+		if caretRow < first {
+			c.TextScroll = float64(caretRow) * lh
+		} else if float64(caretRow)*lh >= c.TextScroll+box.H {
+			top := caretRow - visible + 1
 			if top < 0 {
 				top = 0
 			}
-			c.TextScroll = float64(top) * st.LineHeight
+			c.TextScroll = float64(top) * lh
 		}
 	}
 	shift := c.TextScroll
-	if editable && c.Focused && code.HighlightCurrentLine.Get() && caretLine >= 0 {
-		y := box.Y + float64(caretLine)*st.LineHeight - shift
-		if y+st.LineHeight > box.Y && y < box.Bottom() {
-			l.fillRect(tree.Rect{X: outerBox.X, Y: y, W: outerBox.W, H: st.LineHeight},
-				withAlpha(col.OnSurface, 0.08), 0, 0, 0, outerClip)
+
+	drawCaret := func(rawPos int, force bool) {
+		if !editable || (!force && !c.CaretBlink) {
+			return
+		}
+		line := 0
+		for i, ln := range rawLines {
+			if rawPos >= ln.Start && rawPos <= ln.End {
+				line = i
+				break
+			}
+		}
+		if line >= len(rawLines) || line >= len(lines) {
+			return
+		}
+		raw := rawLines[line]
+		end := clampInt(rawPos-raw.Start, 0, len(raw.Text))
+		disp := CodeDisplayIndex(raw.Text, end, tabs)
+		ri := rowOfDisplay(line, disp)
+		row := rows[ri]
+		seg := lines[line].Text
+		from, to := clampInt(row.From, 0, len(seg)), clampInt(row.To, 0, len(seg))
+		if from > to {
+			from = to
+		}
+		local := clampInt(disp-from, 0, to-from)
+		x := box.X + advance(seg[from:from+local])
+		y := box.Y + float64(ri)*lh - shift
+		if y+lh > box.Y && y < box.Bottom() {
+			l.Ops = append(l.Ops, Op{
+				Kind: Fill, Shape: RoundedRect,
+				Rect:  [4]float32{float32(x), float32(y + 3), 2, float32(lh - 6)},
+				Color: col.Primary, Clip: clipArr(textClip),
+			})
 		}
 	}
+
 	if editable && c.Focused {
 		rawText := c.Text.Get()
 		if openPos, closePos, ok := codeBracketPositions(rawText, c.Caret); ok {
@@ -363,37 +490,62 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				if from > len(lineText) || to > len(lineText) || from >= to {
 					continue
 				}
-				x0 := box.X + advance(lineText[:from])
-				x1 := box.X + advance(lineText[:to])
-				y := box.Y + float64(line)*st.LineHeight - shift
-				if y+st.LineHeight <= box.Y || y >= box.Bottom() {
+				ri := rowOfDisplay(line, from)
+				row := rows[ri]
+				segFrom, segTo := clampInt(row.From, 0, len(lineText)), clampInt(row.To, 0, len(lineText))
+				a, b := clampInt(from, segFrom, segTo), clampInt(to, segFrom, segTo)
+				if a >= b {
 					continue
 				}
-				l.fillRect(tree.Rect{X: x0 - 1, Y: y + 3, W: x1 - x0 + 2, H: st.LineHeight - 6},
+				x0 := box.X + advance(lineText[segFrom:a])
+				x1 := box.X + advance(lineText[segFrom:b])
+				y := box.Y + float64(ri)*lh - shift
+				if y+lh <= box.Y || y >= box.Bottom() {
+					continue
+				}
+				l.fillRect(tree.Rect{X: x0 - 1, Y: y + 3, W: x1 - x0 + 2, H: lh - 6},
 					bracketColor, 2, 0, 0, textClip)
 			}
 		}
 	}
+
 	numStyle := st
-	numStyle.Size = 11
-	for i, ln := range lines {
-		y := box.Y + float64(i)*st.LineHeight - shift
-		if y+st.LineHeight <= box.Y+1 || y >= box.Bottom() {
+	if numStyle.Size > 11 {
+		numStyle.Size = 11
+	}
+	for ri, row := range rows {
+		li := row.Line
+		if li < 0 || li >= len(lines) {
 			continue
 		}
-		if gutter > 0 {
+		ln := lines[li]
+		y := box.Y + float64(ri)*lh - shift
+		if y+lh <= box.Y+1 || y >= box.Bottom() {
+			continue
+		}
+		if editable && c.Focused && code.HighlightCurrentLine.Get() && li == caretLine {
+			l.fillRect(tree.Rect{X: outerBox.X, Y: y, W: outerBox.W, H: lh},
+				withAlpha(col.OnSurface, 0.08), 0, 0, 0, outerClip)
+		}
+		if gutter > 0 && row.From == 0 {
 			numColor := withAlpha(col.OnSurfaceVariant, 0.7)
-			if editable && c.Focused && i == caretLine {
+			if editable && c.Focused && li == caretLine {
 				numColor = col.OnSurface
 			}
-			l.textIn(strconv.Itoa(i+1), numStyle, numColor,
-				tree.Rect{X: outerBox.X, Y: y, W: maxf(gutter-10, 0), H: st.LineHeight}, AlignEnd, outerClip)
+			l.textIn(strconv.Itoa(li+1), numStyle, numColor,
+				tree.Rect{X: outerBox.X, Y: y, W: maxf(gutter-10, 0), H: lh}, AlignEnd, outerClip)
 		}
+		segFrom := clampInt(row.From, 0, len(ln.Text))
+		segTo := clampInt(row.To, 0, len(ln.Text))
+		if segFrom > segTo {
+			segFrom = segTo
+		}
+		segText := ln.Text[segFrom:segTo]
 		if selA != selB {
 			from, to := 0, 0
 			if editable {
-				if i < len(rawLines) && rawLines[i].End > selA && rawLines[i].Start < selB {
-					raw := rawLines[i]
+				if li < len(rawLines) && rawLines[li].End > selA && rawLines[li].Start < selB {
+					raw := rawLines[li]
 					from = CodeDisplayIndex(raw.Text, clampInt(selA-raw.Start, 0, len(raw.Text)), tabs)
 					to = CodeDisplayIndex(raw.Text, clampInt(selB-raw.Start, 0, len(raw.Text)), tabs)
 				}
@@ -401,12 +553,15 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				from = clampInt(selA-ln.Start, 0, len(ln.Text))
 				to = clampInt(selB-ln.Start, 0, len(ln.Text))
 			}
+			from, to = clampInt(from, segFrom, segTo), clampInt(to, segFrom, segTo)
 			if from != to {
-				l.codeSelection(ln.Text, from, to, st, box, y, advance, textClip)
+				l.codeSelection(segText, from-segFrom, to-segFrom, st, box, y, advance, textClip)
 			}
 		}
-		l.codeLine(src, ln, spans, st, body, box, y, advance, textClip)
+		segLn := text.Line{Text: segText, Start: ln.Start + segFrom, End: ln.Start + segTo}
+		l.codeLine(src, segLn, spans, st, body, box, y, advance, textClip)
 	}
+
 	if editable && c.Focused && code.BoxSelect {
 		aLine, bLine := code.BoxAnchorLine, code.BoxCaretLine
 		if aLine > bLine {
@@ -416,81 +571,49 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if aCol > bCol {
 			aCol, bCol = bCol, aCol
 		}
-		for row := aLine; row <= bLine; row++ {
-			if row < 0 || row >= len(lines) {
+		for line := aLine; line <= bLine; line++ {
+			if line < 0 || line >= len(lines) {
 				continue
 			}
-			y := box.Y + float64(row)*st.LineHeight - shift
-			if y+st.LineHeight <= box.Y || y >= box.Bottom() {
+			ri := -1
+			for r, row := range rows {
+				if row.Line == line && row.From == 0 {
+					ri = r
+					break
+				}
+			}
+			if ri < 0 {
 				continue
 			}
-			runes := []rune(lines[row].Text)
+			y := box.Y + float64(ri)*lh - shift
+			if y+lh <= box.Y || y >= box.Bottom() {
+				continue
+			}
+			runes := []rune(lines[line].Text)
 			ca, cb := clampInt(aCol, 0, len(runes)), clampInt(bCol, 0, len(runes))
 			if cb > ca {
 				x0 := box.X + advance(string(runes[:ca]))
 				x1 := box.X + advance(string(runes[:cb]))
-				l.fillRect(tree.Rect{X: x0, Y: y + st.LineHeight*0.1, W: x1 - x0, H: st.LineHeight * 0.8},
+				l.fillRect(tree.Rect{X: x0, Y: y + lh*0.1, W: x1 - x0, H: lh * 0.8},
 					withAlpha(col.Primary, m3.SelectionOpacity), 2, 0, 0, textClip)
 			} else {
 				x := box.X + advance(string(runes[:ca]))
-				l.fillRect(tree.Rect{X: x, Y: y + 3, W: 2, H: st.LineHeight - 6}, col.Primary, 0, 0, 0, textClip)
+				l.fillRect(tree.Rect{X: x, Y: y + 3, W: 2, H: lh - 6}, col.Primary, 0, 0, 0, textClip)
 			}
 		}
 	}
 	if editable && c.Focused && c.CaretBlink {
 		for _, extra := range code.ExtraCarets {
-			line := 0
-			for i, ln := range rawLines {
-				if extra >= ln.Start && extra <= ln.End {
-					line = i
-					break
-				}
-			}
-			prefix := ""
-			if line < len(rawLines) {
-				end := clampInt(extra-rawLines[line].Start, 0, len(rawLines[line].Text))
-				prefix = CodeExpandLine(rawLines[line].Text[:end], tabs)
-			}
-			x := box.X + advance(prefix)
-			y := box.Y + float64(line)*st.LineHeight - shift
-			if y+st.LineHeight > box.Y && y < box.Bottom() {
-				l.Ops = append(l.Ops, Op{
-					Kind: Fill, Shape: RoundedRect,
-					Rect:  [4]float32{float32(x), float32(y + 3), 2, float32(st.LineHeight - 6)},
-					Color: col.Primary, Clip: clipArr(textClip),
-				})
-			}
+			drawCaret(extra, true)
 		}
 	}
 	if editable && c.Focused && c.CaretBlink {
-		line := 0
-		for i, ln := range rawLines {
-			if c.Caret >= ln.Start && c.Caret <= ln.End {
-				line = i
-				break
-			}
-		}
-		prefix := ""
-		if line < len(rawLines) {
-			end := clampInt(c.Caret-rawLines[line].Start, 0, len(rawLines[line].Text))
-			prefix = CodeExpandLine(rawLines[line].Text[:end], tabs)
-		}
-		x := box.X + advance(prefix)
-		y := box.Y + float64(line)*st.LineHeight - shift
-		if y+st.LineHeight > box.Y && y < box.Bottom() {
-			l.Ops = append(l.Ops, Op{
-				Kind: Fill, Shape: RoundedRect,
-				Rect:  [4]float32{float32(x), float32(y + 3), 2, float32(st.LineHeight - 6)},
-				Color: col.Primary, Clip: clipArr(textClip),
-			})
-		}
+		drawCaret(c.Caret, true)
 	}
 
 	if c.ShowCopy.Get() {
 		btn := CodeCopyRect(r)
 		l.fillRect(btn, withAlpha(col.SecondaryContainer, 0.9), m3.ShapeSmall, 0, 0, clip)
-		// The copy button is one small press target inside the block, so its
-		// ripple is clipped to the button rather than to the whole Code box.
 		l.ripple(c, btn, m3.ShapeSmall, col.OnSecondaryContainer, intersect(clip, btn))
 		l.iconIn("content_copy", 18, col.OnSecondaryContainer, btn.X+btn.W/2, btn.Y+btn.H/2, clip)
 	}

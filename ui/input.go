@@ -3446,13 +3446,21 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 		}
 	}
 	if code := codeAt(hit); code != nil && panY != 0 {
-		box := paint.CodeBox(absoluteRect(code))
-		st := paint.CodeStyle()
+		comp := code.M3()
+		box := paint.CodeTextRect(comp, absoluteRect(code))
+		st := paint.CodeStyleFor(comp)
 		visible := int(box.H / st.LineHeight)
 		if visible < 1 {
 			visible = 1
 		}
-		maxScroll := float64(max(len(paint.CodeLines(code.Text.Get()))-visible, 0)) * st.LineHeight
+		rawLines := paint.CodeLines(code.Text.Get())
+		rows := len(rawLines)
+		if code.Editable.Get() && code.WordWrap.Get() {
+			rows = len(paint.CodeWrapRows(comp, rawLines, box.W, func(t string) float64 {
+				return i.fieldWidth(comp, t)
+			}))
+		}
+		maxScroll := float64(max(rows-visible, 0)) * st.LineHeight
 		before := code.TextScroll
 		next := min(max(before+panY, 0), maxScroll)
 		if next != before {
@@ -4602,7 +4610,7 @@ func (i *interactor) imeSync() {
 		lh := textAreaLineHeight()
 		if n.Kind() == "Code" {
 			box = paint.CodeTextRect(f, absoluteRect(n))
-			lh = paint.CodeStyle().LineHeight
+			lh = paint.CodeStyleFor(f).LineHeight
 		} else if n.Kind() == "RichTextEditor" {
 			box = paint.RichEditorBox(absoluteRect(n))
 			lh = paint.RichEditorLineHeight()
@@ -7028,7 +7036,11 @@ func (i *interactor) fieldLineMap(f *tree.Component, line string, lineStart int,
 // with, matching paint's text-role choices.
 func lineFieldSize(n tree.Node) (size, lh float64) {
 	if n != nil && n.Kind() == "Code" {
-		st := paint.CodeStyle()
+		var comp *tree.Component
+		if code, ok := n.(*tree.Code); ok {
+			comp = code.M3()
+		}
+		st := paint.CodeStyleFor(comp)
 		return st.Size, st.LineHeight
 	}
 	st := m3.RoleStyle("bodyLarge")
@@ -7045,7 +7057,7 @@ func (i *interactor) fieldWidth(f *tree.Component, s string) float64 {
 	}
 	size := 16.0
 	if n := f.Base().Node(); n != nil && n.Kind() == "Code" {
-		size = paint.CodeStyle().Size
+		size = paint.CodeStyleFor(f).Size
 	}
 	if i.measure != nil {
 		return i.measure(s, size, 400)
@@ -7154,7 +7166,7 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 	lh := textAreaLineHeight()
 	if n.Kind() == "Code" {
 		box = paint.CodeTextRect(f, absoluteRect(n))
-		lh = paint.CodeStyle().LineHeight
+		lh = paint.CodeStyleFor(f).LineHeight
 	} else if n.Kind() == "RichTextEditor" {
 		box = paint.RichEditorBox(absoluteRect(n))
 		lh = paint.RichEditorLineHeight()
@@ -7164,6 +7176,52 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 	lines := i.areaLines(f)
 	if len(lines) == 0 {
 		return 0
+	}
+	if n.Kind() == "Code" {
+		if code, ok := n.(*tree.Code); ok && code.WordWrap.Get() {
+			rows := paint.CodeWrapRows(f, lines, box.W, func(t string) float64 { return i.fieldWidth(f, t) })
+			if len(rows) == 0 {
+				return 0
+			}
+			ri := int((y - box.Y + f.TextScroll) / lh)
+			if ri < 0 {
+				ri = 0
+			}
+			if ri >= len(rows) {
+				ri = len(rows) - 1
+			}
+			row := rows[ri]
+			if row.Line < 0 || row.Line >= len(lines) {
+				return 0
+			}
+			rawLine := lines[row.Line]
+			tabs := paint.CodeTabSize(f)
+			expanded := paint.CodeExpandLine(rawLine.Text, tabs)
+			from, to := clampInt(row.From, 0, len(expanded)), clampInt(row.To, 0, len(expanded))
+			if from > to {
+				from = to
+			}
+			segment := expanded[from:to]
+			measure := func(t string) float64 { return i.fieldWidth(f, t) }
+			size, _ := lineFieldSize(n)
+			cmap := i.fieldLineMap(f, segment, rawLine.Start, size)
+			lineW := measure(segment)
+			if cmap != nil {
+				lineW = cmap.LineWidth()
+			}
+			lineLeft := box.X
+			if i.windowRTL() {
+				lineLeft = box.Right() - lineW
+			}
+			var best int
+			if cmap != nil {
+				best = cmap.IndexAt(x - lineLeft)
+			} else {
+				best = text.CaretIndexAt(segment, x-lineLeft, measure)
+			}
+			rawLocal := paint.CodeRawIndex(rawLine.Text, from+best, tabs)
+			return rawLine.Start + rawLocal
+		}
 	}
 	li := int((y - box.Y + f.TextScroll) / lh)
 	if li < 0 {

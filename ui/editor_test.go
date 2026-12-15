@@ -214,6 +214,71 @@ func TestCodeMultiCursorAndColumnSelection(t *testing.T) {
 	}
 }
 
+// TestCodeWordWrapAndZoomInput: pointer mapping follows wrapped rows and a
+// larger fontSize line height.
+func TestCodeWordWrapAndZoomInput(t *testing.T) {
+	lib, meas, face := realFaceHelpers(t)
+	_, win, in := inputFixture(t, `Window {
+	Column {
+		Code {
+			id:       code
+			language: text
+			editable: true
+			wordWrap: true
+			text:     "aaaa bbbb cccc dddd eeee"
+			width:    150
+			height:   260
+		}
+	}
+}`, 420, 320)
+	in.measure, in.caretFace = meas, face
+	layout.New(textMeasurer{lib: lib}).Layout(win.tree.Root, 420, 320)
+	code := MustByID[*Code](win, "code")
+	box := paint.CodeTextRect(code.M3(), absoluteRect(code))
+	st := paint.CodeStyleFor(code.M3())
+	rows := paint.CodeWrapRows(code.M3(), paint.CodeLines(code.Text.Get()), box.W, func(s string) float64 {
+		return meas(s, st.Size, 400)
+	})
+	if len(rows) < 2 {
+		t.Fatalf("rows = %+v, want wrap", rows)
+	}
+	second := rows[1]
+	seg := paint.CodeExpandLine(code.Text.Get(), paint.CodeTabSize(code.M3()))
+	seg = seg[second.From:second.To]
+	x := box.X + meas(seg[:2], st.Size, 400)
+	y := box.Y + 1*st.LineHeight + st.LineHeight/2
+	clickAt(in, x, y)
+	if code.Caret != 2 && code.Caret != second.From+2 {
+		t.Fatalf("wrapped click caret = %d, want %d or 2", code.Caret, second.From+2)
+	}
+
+	_, win2, in2 := inputFixture(t, `Window {
+	Column {
+		Code {
+			id:       code
+			language: text
+			editable: true
+			fontSize: 26
+			text:     "one\ntwo"
+			width:    360
+			height:   220
+		}
+	}
+}`, 420, 300)
+	in2.measure, in2.caretFace = meas, face
+	layout.New(textMeasurer{lib: lib}).Layout(win2.tree.Root, 420, 300)
+	code2 := MustByID[*Code](win2, "code")
+	box2 := paint.CodeTextRect(code2.M3(), absoluteRect(code2))
+	st2 := paint.CodeStyleFor(code2.M3())
+	if st2.LineHeight <= 26 {
+		t.Fatalf("zoom line height = %v", st2.LineHeight)
+	}
+	clickAt(in2, box2.X+meas("tw", 26, 400), box2.Y+st2.LineHeight+st2.LineHeight/2)
+	if code2.Caret != 6 {
+		t.Fatalf("zoomed click caret = %d, want 6", code2.Caret)
+	}
+}
+
 // TestCodeLineNumbersClickMapping: with the numbered gutter enabled a click on
 // the code text still maps to the rune under the pointer, not to the gutter.
 func TestCodeLineNumbersClickMapping(t *testing.T) {

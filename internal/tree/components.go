@@ -1773,6 +1773,8 @@ type Code struct {
 	// insert that many spaces instead of a tab character.
 	TabSize      Prop[float64]
 	InsertSpaces Prop[bool]
+	WordWrap     Prop[bool]
+	FontSize     Prop[float64]
 	// ExtraCarets are additional byte offsets edited together with the primary
 	// caret, and BoxSelect marks a rectangular column selection between the
 	// anchor and caret cells.
@@ -1788,12 +1790,14 @@ type Code struct {
 func (*Code) Kind() string { return "Code" }
 
 func (c *Code) namedProps() []NamedProp {
-	return append(c.propsExcept("Code", "editable", "lineNumbers", "highlightCurrentLine", "tabSize", "insertSpaces"),
+	return append(c.propsExcept("Code", "editable", "lineNumbers", "highlightCurrentLine", "tabSize", "insertSpaces", "wordWrap", "fontSize"),
 		BoolProp(&c.NodeBase, "editable", DirtyPaint, &c.Editable),
 		BoolProp(&c.NodeBase, "lineNumbers", DirtyLayout, &c.LineNumbers),
 		BoolProp(&c.NodeBase, "highlightCurrentLine", DirtyPaint, &c.HighlightCurrentLine),
 		NumberProp(&c.NodeBase, "tabSize", DirtyLayout, &c.TabSize),
-		BoolProp(&c.NodeBase, "insertSpaces", DirtyLayout, &c.InsertSpaces))
+		BoolProp(&c.NodeBase, "insertSpaces", DirtyLayout, &c.InsertSpaces),
+		BoolProp(&c.NodeBase, "wordWrap", DirtyLayout, &c.WordWrap),
+		NumberProp(&c.NodeBase, "fontSize", DirtyLayout, &c.FontSize))
 }
 
 // Source is the text the block draws. Tabs are expanded here because the font

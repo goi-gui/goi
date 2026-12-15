@@ -108,7 +108,7 @@ func (i *interactor) selIndexAt(n tree.Node, x, y float64) int {
 func (i *interactor) codeIndexAt(code *tree.Code, x, y float64) int {
 	r := absoluteRect(code)
 	box := paint.CodeTextRect(code.M3(), r)
-	st := paint.CodeStyle()
+	st := paint.CodeStyleFor(code.M3())
 	lines := paint.CodeLines(code.Source())
 	if len(lines) == 0 {
 		return 0

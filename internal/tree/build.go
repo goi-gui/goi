@@ -1368,6 +1368,8 @@ func newM3Component(name string) Node {
 			HighlightCurrentLine: newProp(nil, "highlightCurrentLine", DirtyPaint, false),
 			TabSize:              newProp(nil, "tabSize", DirtyLayout, 4.0),
 			InsertSpaces:         newProp(nil, "insertSpaces", DirtyLayout, true),
+			WordWrap:             newProp(nil, "wordWrap", DirtyLayout, false),
+			FontSize:             newProp(nil, "fontSize", DirtyLayout, 13.0),
 		}
 	case "Terminal":
 		return &Terminal{

@@ -138,6 +138,57 @@ func TestCodeBracketMatching(t *testing.T) {
 	}
 }
 
+// TestCodeWordWrapAndFontZoom: long lines split into visual rows that rejoin
+// to the source, and fontSize scales the glyph op.
+func TestCodeWordWrapAndFontZoom(t *testing.T) {
+	const long = "one two three four five six seven eight nine ten"
+	tr, diag := tree.BuildSource([]byte(`Window {
+	Column {
+		Code {
+			id:       code
+			editable: true
+			showCopy: false
+			language: text
+			wordWrap: true
+			fontSize: 22
+			text:     "`+long+`"
+			width:    160
+			height:   240
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 400, 300)
+	n, _ := tr.ByID("code")
+	code := n.(*tree.Code)
+	box := CodeTextRect(code.M3(), absolute(code))
+	rows := CodeWrapRows(code.M3(), CodeLines(long), box.W, func(s string) float64 { return float64(len(s)) * 13 })
+	if len(rows) < 2 {
+		t.Fatalf("wrapped rows = %+v, want at least 2", rows)
+	}
+	l := &List{}
+	l.Build(tr, 400, 300)
+	var joined strings.Builder
+	glyphSize := float32(0)
+	for _, op := range l.Ops {
+		if op.Kind != Text {
+			continue
+		}
+		joined.WriteString(op.Text)
+		if strings.Contains(op.Text, "one") {
+			glyphSize = op.FontSize
+		}
+	}
+	if joined.String() != long {
+		t.Fatalf("wrapped text = %q, want %q", joined.String(), long)
+	}
+	if glyphSize != 22 {
+		t.Fatalf("glyph fontSize = %v, want 22", glyphSize)
+	}
+}
+
 // TestEditableCodeSelectionMapsRawOffsetsToExpandedLines: the editable
 // selection lives in raw byte offsets while paint draws tab-expanded lines, so
 // a selection on a tab-indented line must still highlight that line.
