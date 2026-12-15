@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"image"
 	"math"
 
 	"github.com/goi-gui/goi/internal/render"
@@ -19,6 +18,10 @@ type shaderState struct {
 	hdr            bool
 	exposure       float64
 	toneMap        string
+	resolution     float64
+	vertex         string
+	textures       int
+	frame          uint64
 }
 
 // syncShaders renders dynamic Shader nodes at their laid-out box and reports
@@ -55,8 +58,9 @@ func (a *App) syncShaders(d *gpuDriver) bool {
 		if b.W <= 0 || b.H <= 0 {
 			return
 		}
-		pixelW := max(1, int(math.Ceil(b.W*float64(scale))))
-		pixelH := max(1, int(math.Ceil(b.H*float64(scale))))
+		resScale := sh.ResolutionScale()
+		pixelW := max(1, int(math.Ceil(b.W*float64(scale)*resScale)))
+		pixelH := max(1, int(math.Ceil(b.H*float64(scale)*resScale)))
 		const maxShaderPixels = 2048
 		if pixelW > maxShaderPixels || pixelH > maxShaderPixels {
 			f := min(float64(maxShaderPixels)/float64(pixelW), float64(maxShaderPixels)/float64(pixelH))
@@ -71,15 +75,20 @@ func (a *App) syncShaders(d *gpuDriver) bool {
 		if toneMap == "" {
 			toneMap = "aces"
 		}
+		vertex := sh.VertexSource()
+		texData := sh.Textures()
 		if st.failed && st.source == src && st.revision == revision && st.pixelW == pixelW && st.pixelH == pixelH &&
-			st.hdr == hdr && st.exposure == exposure && st.toneMap == toneMap {
+			st.hdr == hdr && st.exposure == exposure && st.toneMap == toneMap &&
+			st.resolution == resScale && st.vertex == vertex && st.textures == len(texData) {
 			return
 		}
 		need := !st.ready || st.source != src || st.pixelW != pixelW || st.pixelH != pixelH ||
-			st.revision != revision || st.hdr != hdr || st.exposure != exposure || st.toneMap != toneMap || sh.Animating()
+			st.revision != revision || st.hdr != hdr || st.exposure != exposure || st.toneMap != toneMap ||
+			st.resolution != resScale || st.vertex != vertex || st.textures != len(texData) || sh.Animating()
 		if !need {
 			return
 		}
+		st.frame++
 		var px, py float32 = -1, -1
 		if d.input != nil && d.input.pointerInside {
 			rect := absoluteRect(sh)
@@ -88,20 +97,33 @@ func (a *App) syncShaders(d *gpuDriver) bool {
 				py = float32((d.input.cursorY - rect.Y) / rect.H)
 			}
 		}
-		var frame *image.RGBA
-		var err error
-		if hdr {
-			frame, err = gpu.RenderShaderHDR(src, pixelW, pixelH, float32(b.W), float32(b.H), scale, a.clock.Seconds(), px, py, exposure, toneMap)
-		} else {
-			frame, err = gpu.RenderShader(src, pixelW, pixelH, float32(b.W), float32(b.H), scale, a.clock.Seconds(), px, py)
+		opts := render.ShaderRenderOptions{
+			HDR: hdr, Exposure: exposure, ToneMap: toneMap,
+			Frame: st.frame, Vertex: vertex, Textures: texData,
+			Touch: d.input != nil && d.input.pressed != nil,
 		}
+		theme := a.displayTheme(a.win)
+		if theme != nil {
+			cols := [4]uint32{theme.Colors.Primary, theme.Colors.Secondary, theme.Colors.Tertiary, theme.Colors.Surface}
+			for i, c := range cols {
+				opts.Palette[i] = [4]float32{
+					float32((c>>24)&255) / 255, float32((c>>16)&255) / 255,
+					float32((c>>8)&255) / 255, float32(c&255) / 255,
+				}
+			}
+		}
+		frame, err := gpu.RenderShaderEx(src, pixelW, pixelH, float32(b.W), float32(b.H), scale, a.clock.Seconds(), px, py, opts)
 		if err != nil {
 			a.reportError(fmt.Errorf("ui: shader %s: %w", sh.Base().ID(), err))
-			a.shaderStates[sh] = shaderState{ready: true, failed: true, source: src, pixelW: pixelW, pixelH: pixelH, revision: revision, hdr: hdr, exposure: exposure, toneMap: toneMap}
+			sh.SetError(err.Error())
+			a.shaderStates[sh] = shaderState{ready: true, failed: true, source: src, pixelW: pixelW, pixelH: pixelH, revision: revision,
+				hdr: hdr, exposure: exposure, toneMap: toneMap, resolution: resScale, vertex: vertex, textures: len(texData), frame: st.frame}
 			return
 		}
+		sh.SetError("")
 		sh.SetFrame(frame)
-		a.shaderStates[sh] = shaderState{ready: true, source: src, pixelW: pixelW, pixelH: pixelH, revision: revision, hdr: hdr, exposure: exposure, toneMap: toneMap}
+		a.shaderStates[sh] = shaderState{ready: true, source: src, pixelW: pixelW, pixelH: pixelH, revision: revision,
+			hdr: hdr, exposure: exposure, toneMap: toneMap, resolution: resScale, vertex: vertex, textures: len(texData), frame: st.frame}
 		if sh.Animating() {
 			animating = true
 		}
@@ -112,4 +134,41 @@ func (a *App) syncShaders(d *gpuDriver) bool {
 		}
 	}
 	return animating
+}
+
+// RunCompute dispatches a WGSL compute shader on the window's GPU using the
+// renderer's storage-buffer helper. source is prefixed with goiInput and
+// goiOutput array<f32> bindings and must define @compute fn main. It is for
+// GPU post-processing chains; call it on the UI goroutine or from a goroutine
+// serialized by the app (the GPU queue is not thread-safe).
+func (a *App) RunCompute(source string, input []float32, outputLen int) ([]float32, error) {
+	if a == nil || a.driver == nil {
+		return nil, fmt.Errorf("ui: compute needs a live window")
+	}
+	d, ok := a.driver.(*gpuDriver)
+	if !ok || d == nil {
+		return nil, fmt.Errorf("ui: compute needs a live window")
+	}
+	gpu, ok := d.gpu.(*render.GPU)
+	if !ok || gpu == nil {
+		return nil, fmt.Errorf("ui: compute renderer unavailable")
+	}
+	return gpu.RunCompute(source, input, outputLen, 0, 1, 1)
+}
+
+// ImageAtlasSize reports the current bitmap atlas dimensions (width, height),
+// packed region count and packed pixel count for memory monitoring.
+func (a *App) ImageAtlasStats() (width, height, regions, packedPixels int) {
+	if a == nil || a.driver == nil {
+		return 0, 0, 0, 0
+	}
+	d, ok := a.driver.(*gpuDriver)
+	if !ok || d == nil {
+		return 0, 0, 0, 0
+	}
+	gpu, ok := d.gpu.(*render.GPU)
+	if !ok || gpu == nil {
+		return 0, 0, 0, 0
+	}
+	return gpu.ImageAtlasStats()
 }

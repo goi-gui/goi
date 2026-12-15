@@ -34,6 +34,15 @@ type Shader struct {
 	revision uint64
 	// Data is the rendered RGBA frame painted in the box.
 	Data *img.Data
+	// Error is the last compile/render error, shown on the component when no
+	// frame is available and reported through App.OnError.
+	Error string
+	// vertex overrides goi's default fullscreen vertex shader when non-empty.
+	vertex string
+	// textures are optional inputs bound as goiTex0..goiTex3.
+	textures []*img.Data
+	// resolutionScale multiplies the offscreen pixel size (0.25..2, default 1).
+	resolutionScale float64
 }
 
 // Kind implements Node.
@@ -61,6 +70,7 @@ func (s *Shader) SetFragment(source string) {
 	if s.source != source {
 		s.source = source
 		s.revision++
+		s.Error = ""
 		if source == "" {
 			s.Data = nil
 		}
@@ -110,6 +120,124 @@ func (s *Shader) Revision() uint64 {
 		return 0
 	}
 	return s.revision
+}
+
+// SetVertex installs an optional WGSL vertex shader replacing goi's default
+// fullscreen quad. It must declare @vertex fn goi_vs(@builtin(vertex_index) vi: u32) -> GoiOut
+// using the GoiOut struct and GoiUniforms/texture declarations goi prepends.
+func (s *Shader) SetVertex(source string) {
+	if s == nil {
+		return
+	}
+	if s.vertex != source {
+		s.vertex = source
+		s.revision++
+		s.Error = ""
+	}
+	s.MarkDirty(DirtyPaint)
+}
+
+// VertexSource returns the installed vertex shader, or "" for the default.
+func (s *Shader) VertexSource() string {
+	if s == nil {
+		return ""
+	}
+	return s.vertex
+}
+
+// SetTextures installs up to four optional image inputs bound as goiTex0..3.
+// Extra images are ignored; nil clears them.
+func (s *Shader) SetTextures(images ...image.Image) {
+	if s == nil {
+		return
+	}
+	out := make([]*img.Data, 0, len(images))
+	for i, im := range images {
+		if i >= 4 {
+			break
+		}
+		if im == nil {
+			out = append(out, nil)
+			continue
+		}
+		out = append(out, img.FromImage(im))
+	}
+	s.textures = out
+	s.revision++
+	s.Error = ""
+	s.MarkDirty(DirtyPaint)
+}
+
+// Textures returns the installed texture inputs.
+func (s *Shader) Textures() []*img.Data {
+	if s == nil {
+		return nil
+	}
+	return s.textures
+}
+
+// SetResolutionScale scales the offscreen shader target (0.25..2, 1 default).
+// Lower values trade sharpness for speed on large or animated boxes.
+func (s *Shader) SetResolutionScale(scale float64) {
+	if s == nil {
+		return
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	if scale < 0.25 {
+		scale = 0.25
+	}
+	if scale > 2 {
+		scale = 2
+	}
+	if s.resolutionScale == 0 {
+		s.resolutionScale = 1
+	}
+	if s.resolutionScale != scale {
+		s.resolutionScale = scale
+		s.revision++
+	}
+	s.MarkDirty(DirtyPaint)
+}
+
+// ResolutionScale returns the offscreen resolution multiplier.
+func (s *Shader) ResolutionScale() float64 {
+	if s == nil || s.resolutionScale <= 0 {
+		return 1
+	}
+	return s.resolutionScale
+}
+
+// SetError records or clears the visible render error on the component.
+func (s *Shader) SetError(msg string) {
+	if s == nil || s.Error == msg {
+		return
+	}
+	s.Error = msg
+	s.MarkDirty(DirtyPaint)
+}
+
+// Reload forces recompilation and a fresh frame even when the source is
+// unchanged, which is how a hot-reloaded shader picks up edits or recovers
+// after a GPU context error.
+func (s *Shader) Reload() {
+	if s == nil {
+		return
+	}
+	s.revision++
+	s.Error = ""
+	s.MarkDirty(DirtyPaint)
+}
+
+// FrameImage returns the latest rendered frame as an image.Image view, or nil
+// before the first frame. Passing it to another Shader's SetTextures builds a
+// render-to-texture chain.
+func (s *Shader) FrameImage() image.Image {
+	if s == nil || s.Data == nil || s.Data.W <= 0 || s.Data.H <= 0 {
+		return nil
+	}
+	return &image.RGBA{Pix: s.Data.Pix, Stride: s.Data.W * 4, Rect: image.Rect(0, 0, s.Data.W, s.Data.H)}
 }
 
 // SetFrame stores a rendered frame, reusing the bitmap when its size matches.

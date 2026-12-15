@@ -741,7 +741,11 @@ func (l *List) paintContent(b *tree.NodeBase, r tree.Rect, clip, shadowClip tree
 		l.paintCanvas(cv, r, clip)
 	}
 	if sh, ok := b.Node().(*tree.Shader); ok {
-		l.paintBitmap(sh.Data, "fill", &sh.NodeBase, false, 0, r, clip)
+		if sh.Data != nil {
+			l.paintBitmap(sh.Data, "fill", &sh.NodeBase, false, 0, r, clip)
+		} else if sh.Error != "" {
+			l.paintShaderError(sh, r, clip)
+		}
 	}
 	if m, ok := b.Node().(*tree.Model3D); ok {
 		l.paintBitmap(m.Data, "fill", &m.NodeBase, false, 0, r, clip)
@@ -1523,6 +1527,25 @@ func (l *List) Dump() string {
 		fmt.Fprintf(&b, " clip=%g,%g %gx%g\n", op.Clip[0], op.Clip[1], op.Clip[2], op.Clip[3])
 	}
 	return b.String()
+}
+
+// paintShaderError draws a visible error wash and message when a Shader has no
+// frame because compilation or rendering failed.
+func (l *List) paintShaderError(sh *tree.Shader, r tree.Rect, clip tree.Rect) {
+	vis := intersect(clip, r)
+	if vis.W <= 0 || vis.H <= 0 {
+		return
+	}
+	col := l.Theme.Colors
+	l.fillRect(r, withAlpha(col.ErrorContainer, 1), sh.Radius(), 0, 0, vis)
+	msg := sh.Error
+	if len(msg) > 160 {
+		msg = msg[:157] + "..."
+	}
+	st := l.style("bodySmall")
+	box := tree.Rect{X: r.X + 12, Y: r.Y + 12, W: maxf(r.W-24, 1), H: maxf(r.H-24, 1)}
+	l.textIn(msg, st, col.OnErrorContainer, box, AlignStart, vis)
+	l.imageBorder(&sh.NodeBase, r, clip)
 }
 
 // paintCameraView paints a live camera preview with cover/contain/fill fit,

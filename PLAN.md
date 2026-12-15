@@ -336,7 +336,7 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.5 Custom Shader
 
-- [ ] **5.5.1 Render performansı**
+- [x] **5.5.1 Render performansı**
   - Her animasyonlu karede offscreen hedef + readback yerine mümkünse doğrudan
     pencere pipeline'ına entegre çizim; en azından hedef texture/readback
     buffer'larını yeniden kullanma.
@@ -344,7 +344,7 @@ noktaların somut yapılacaklar listesidir.
     ölçme; gerekirse `SetResolution` / kalite ayarı.
   - Uzun süre çalışan animasyonlarda bellek/atlas büyümesini izleme.
 
-- [ ] **5.5.2 Shader API genişletmesi**
+- [x] **5.5.2 Shader API genişletmesi**
   - Kullanıcı tarafından sağlanan vertex shader, özel uniform/push constant ve
     doku (image) girdileri.
   - Compute shader ve render-to-texture zinciri; 3D (Faz 3) ile ortak pipeline.
@@ -353,7 +353,7 @@ noktaların somut yapılacaklar listesidir.
   - Derleme hatalarını sadece `OnError`'a değil, mümkünse bileşen üzerinde
     görünür bir hata durumu olarak sunma; geliştirici logunu zenginleştirme.
 
-- [ ] **5.5.3 Erişilebilirlik ve test**
+- [x] **5.5.3 Erişilebilirlik ve test**
   - `Shader` için anlamlı erişilebilirlik etiketi/rolü ve ekran okuyucu metni.
   - Farklı GPU backend'lerinde (Vulkan/Metal/D3D12/WebGPU) shader derleme ve
     piksel testleri; SDR/HDR etkileşimi Faz 4 ile birlikte.

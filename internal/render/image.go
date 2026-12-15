@@ -521,3 +521,13 @@ func (t *imageRenderer) release() {
 		t.texture.Release()
 	}
 }
+
+// ImageAtlasStats reports the bitmap atlas size, live region count and packed
+// pixel count for long-running animation memory monitoring.
+func (g *GPU) ImageAtlasStats() (width, height, regions, packedPixels int) {
+	if g == nil || g.images == nil {
+		return 0, 0, 0, 0
+	}
+	t := g.images
+	return t.w, t.h, len(t.regions), t.packedPix
+}

@@ -4203,3 +4203,16 @@ second deadline covers an app that never draws.
   call goiShortcutClick; App frame dispatches to Window.OnShortcutClick or
   automatically Router.OpenURL(url). Static shortcut XML, generated widget
   provider/config/layouts/drawables and manifest blocks are managed files.
+
+- **Custom Shader reuses offscreen targets and exposes extended WGSL inputs.**
+  GoiUniforms grows to 112 bytes (frame counter/touch/seconds/resolution and
+  four palette vec4s); layout binds four textures goiTex0..3 and sampler at
+  binding 5 with cached shaderTextures/white fallback. customShader caches a
+  size-specific target/readback pair and bind group; RenderShaderEx adds
+  HDR/custom vertex/options while RenderShader/RenderShaderHDR remain wrappers.
+  Compute runs through RunCompute with storage bindings goiInput/goiOutput and
+  copy-to-staging readback. tree.Shader adds Vertex/textures/resolutionScale/
+  Error/Reload/FrameImage; syncShaders passes theme palette/frame/touch and
+  paints Error on the node (paintShaderError) while reporting once. Image atlas
+  stats expose bounded growth; direct window-pipeline integration remains out
+  of scope because node content paints through bitmaps.

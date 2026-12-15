@@ -11,6 +11,7 @@ import (
 	"github.com/gogpu/gputypes"
 	"github.com/gogpu/wgpu"
 	"github.com/goi-gui/goi/internal/csscolor"
+	"github.com/goi-gui/goi/internal/img"
 	"github.com/goi-gui/goi/internal/paint"
 	"github.com/goi-gui/goi/internal/text"
 	"github.com/goi-gui/goi/internal/tree"
@@ -625,6 +626,12 @@ type GPU struct {
 
 	// customShaders caches compiled ui.Shader programs by fragment source.
 	customShaders map[string]*customShader
+	// Shader shared resources: sampler, white fallback texture and textures
+	// uploaded for goiTex0..3 inputs.
+	shaderSampler   *wgpu.Sampler
+	shaderWhiteTex  *wgpu.Texture
+	shaderWhiteView *wgpu.TextureView
+	shaderTextures  map[*img.Data]*modelTexture
 	// model3d lazily owns the depth-buffered mesh pipeline and its GPU buffers.
 	model3d *modelRenderer
 	// hdrCaps records what the surface/adapter advertises for HDR output.
@@ -1539,6 +1546,27 @@ func (g *GPU) Release() {
 		sh.release()
 	}
 	g.customShaders = nil
+	for _, t := range g.shaderTextures {
+		if t.view != nil {
+			t.view.Release()
+		}
+		if t.tex != nil {
+			t.tex.Release()
+		}
+	}
+	g.shaderTextures = nil
+	if g.shaderWhiteView != nil {
+		g.shaderWhiteView.Release()
+		g.shaderWhiteView = nil
+	}
+	if g.shaderWhiteTex != nil {
+		g.shaderWhiteTex.Release()
+		g.shaderWhiteTex = nil
+	}
+	if g.shaderSampler != nil {
+		g.shaderSampler.Release()
+		g.shaderSampler = nil
+	}
 	if g.text != nil {
 		g.text.release()
 	}
