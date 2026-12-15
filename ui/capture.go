@@ -37,6 +37,7 @@ func (w *Window) Screenshot() (*image.RGBA, error) {
 		w.tree.ApplyAutoScroll()
 		markAll(w.tree.Root.Base(), tree.DirtyPaint)
 	}
+	a.syncShaders(d)
 	list := paint.List{
 		Theme:         a.displayTheme(w),
 		ReducedMotion: a.reducedMotion,

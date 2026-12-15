@@ -623,6 +623,9 @@ type GPU struct {
 	// command buffer that uses them is submitted.
 	passBinds []*wgpu.BindGroup
 
+	// customShaders caches compiled ui.Shader programs by fragment source.
+	customShaders map[string]*customShader
+
 	closed bool
 	// headlessImage is the last offscreen frame captured by RenderOffscreen.
 	headlessImage *image.RGBA
@@ -1523,6 +1526,10 @@ func (g *GPU) Release() {
 		return
 	}
 	g.closed = true
+	for _, sh := range g.customShaders {
+		sh.release()
+	}
+	g.customShaders = nil
 	if g.text != nil {
 		g.text.release()
 	}

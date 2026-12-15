@@ -737,6 +737,9 @@ func (l *List) paintContent(b *tree.NodeBase, r tree.Rect, clip, shadowClip tree
 	if cv, ok := b.Node().(*tree.Canvas); ok {
 		l.paintCanvas(cv, r, clip)
 	}
+	if sh, ok := b.Node().(*tree.Shader); ok {
+		l.paintBitmap(sh.Data, "fill", &sh.NodeBase, false, 0, r, clip)
+	}
 	// `ripple: true` on an element whose painter has no ripple of its own. It is
 	// drawn last, above the bitmap or glyphs the element paints, or an image
 	// would cover its own press feedback.

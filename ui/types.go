@@ -154,6 +154,7 @@ type (
 	TreeItem   = tree.TreeItem
 	Rectangle  = tree.Rectangle
 	Canvas     = tree.Canvas
+	Shader     = tree.Shader
 	Painter    = tree.CanvasPainter
 	QRCode     = tree.QRCode
 	Barcode    = tree.Barcode

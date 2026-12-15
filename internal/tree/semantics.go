@@ -180,7 +180,7 @@ func semanticRole(kind string, b *NodeBase) string {
 		return "text"
 	case "RichText", "Markdown":
 		return "text"
-	case "Image", "SVG", "QRCode", "Barcode":
+	case "Image", "SVG", "QRCode", "Barcode", "Shader":
 		return "image"
 	case "Divider":
 		return "separator"

@@ -4065,3 +4065,15 @@ second deadline covers an app that never draws.
   Desktop/browser keep the same API as a no-op handle. Tasks do not survive
   process death; workers remain ordinary Go goroutines and Android 12+ start
   restrictions / data-sync limits still apply.
+
+- **Custom shaders are a Shader element rendered offscreen with the window GPU
+  and painted as an Image-like bitmap.** The component has only common box
+  props; Go calls SetFragment/Animate/Invalidate, and the UI layer renders dirty
+  or animating boxes through render.GPU.RenderShader into an RGBA8Unorm target
+  (capped at 2048px on the long side), reusing one img.Data region per node via
+  Gen. The renderer supplies a fullscreen vertex shader and GoiUniforms
+  (logical size, device scale, seconds, pointer), requires a user fs_main
+  fragment entry point, caches pipelines by source, reports WGSL errors once per
+  revision through App.OnError, and reads pixels back synchronously. This covers
+  2D custom WGSL fragment effects; there is still no 3D scene graph, model
+  loader or compute pipeline.

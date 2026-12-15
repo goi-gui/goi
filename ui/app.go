@@ -141,6 +141,10 @@ type App struct {
 	// hasMaps is true while the tree holds a Map, so the tile scheduler only
 	// walks a design that draws one.
 	hasMaps bool
+	// hasShaders is true while the tree holds a Shader, and shaderStates keeps
+	// what each Shader last rendered so unchanged boxes skip GPU work.
+	hasShaders   bool
+	shaderStates map[*tree.Shader]shaderState
 	// mapQueue is the tile URLs waiting for one of mapTileParallel downloads;
 	// mapPending dedupes them, mapFailed remembers a URL that 404ed so the same
 	// blank tile is not requested every frame, and mapKeys is the insertion

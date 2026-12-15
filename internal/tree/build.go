@@ -952,6 +952,8 @@ func newNode(name string) Node {
 		return &Rectangle{NodeBase: b()}
 	case "Canvas":
 		return &Canvas{NodeBase: b()}
+	case "Shader":
+		return &Shader{NodeBase: b()}
 	case "QRCode":
 		return newQRCode()
 	case "Barcode":

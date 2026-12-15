@@ -93,9 +93,14 @@ func (a *App) loadImages(tr *tree.Tree) {
 	a.hasSVGAnim = false
 	a.hasImages = false
 	a.hasMaps = false
+	a.hasShaders = false
+	a.shaderStates = nil
 	for _, n := range tr.All() {
 		if _, ok := n.(*tree.Map); ok {
 			a.hasMaps = true
+		}
+		if _, ok := n.(*tree.Shader); ok {
+			a.hasShaders = true
 		}
 		if s, ok := n.(*tree.SVG); ok {
 			a.hasSVG = true

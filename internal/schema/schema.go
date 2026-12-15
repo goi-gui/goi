@@ -640,6 +640,9 @@ var elements = func() []Element {
 		// Canvas is drawn from Go with a painter callback; only the common box
 		// properties are written in the design.
 		{Name: "Canvas", Children: false, Attrs: withCommon()},
+		// Shader is drawn from Go with a WGSL fragment source; its box and common
+		// properties are written in the design.
+		{Name: "Shader", Children: false, Attrs: withCommon()},
 		{Name: "Image", Children: false, Attrs: withCommon(
 			Prop{Name: "src", Type: TypeString, Dirty: DirtyLayout, Default: ""},
 			Prop{Name: "fit", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"cover", "contain", "fill"}, Default: "cover"},
