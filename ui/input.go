@@ -5944,6 +5944,11 @@ func walkHit(b *tree.NodeBase, ox, oy float64, x, y float64, clip, scroll tree.R
 	if !b.Visible() {
 		return
 	}
+	// A closed command palette is a full-window placeholder that draws
+	// nothing; it must not swallow presses meant for the page beneath it.
+	if p, ok := b.Node().(*tree.CommandPalette); ok && !p.Shown.Get() {
+		return
+	}
 	br := b.Bounds()
 	ox += br.X
 	oy += br.Y
@@ -5996,6 +6001,9 @@ func walkHit(b *tree.NodeBase, ox, oy float64, x, y float64, clip, scroll tree.R
 
 func walkHitOffset(b *tree.NodeBase, ox, oy float64, bounds tree.Rect, x, y float64, clip, scroll tree.Rect, found *tree.Node) {
 	if !b.Visible() {
+		return
+	}
+	if p, ok := b.Node().(*tree.CommandPalette); ok && !p.Shown.Get() {
 		return
 	}
 	ox += bounds.X

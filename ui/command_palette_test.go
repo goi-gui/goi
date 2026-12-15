@@ -233,3 +233,25 @@ func TestCommandPalettePropsAndSemantics(t *testing.T) {
 	}
 	_ = in
 }
+
+// TestClosedPaletteDoesNotTakePointer: a palette placed over the page is
+// invisible while closed, so the control underneath keeps its press.
+func TestClosedPaletteDoesNotTakePointer(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	Stack {
+		width:  100%
+		height: 100%
+		Button { id: open label: "Open" width: 120 height: 40 }
+		CommandPalette { id: palette }
+	}
+}`, 600, 480)
+	btn := MustByID[*Button](win, "open")
+	b := absoluteRect(btn)
+	if hit := in.hit(b.X+b.W/2, b.Y+b.H/2); hit != btn.Base().Node() {
+		t.Fatalf("closed palette hit = %v, want the button", hit)
+	}
+	MustByID[*CommandPalette](win, "palette").Open()
+	if hit := in.hit(b.X+b.W/2, b.Y+b.H/2); hit == nil || hit.Kind() != "CommandPalette" {
+		t.Fatalf("open palette hit = %v, want the palette", hit)
+	}
+}
