@@ -93,6 +93,9 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 	case *Step:
 		if st, idx := n.ParentStepper(); st != nil {
 			s.Selected = idx == st.Current()
+			if s.Value == "" {
+				s.Value = strconv.Itoa(idx+1) + " of " + strconv.Itoa(st.StepCount())
+			}
 		}
 	case *TimelineItem:
 		if s.Value == "" {
@@ -101,6 +104,30 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 	case *TransferList:
 		if s.Value == "" {
 			s.Value = strings.Join(n.SelectedValues(), ", ")
+		}
+	case *Shader:
+		if s.Label == "" {
+			s.Label = "Custom shader"
+		}
+		if s.Hint == "" && n.Error != "" {
+			s.Hint = n.Error
+		}
+	case *CameraView:
+		if s.Label == "" {
+			s.Label = "Camera preview"
+		}
+		if s.Value == "" && n.State != "" {
+			s.Value = n.State
+		}
+		if s.Hint == "" && n.LoadErr != nil {
+			s.Hint = n.LoadErr.Error()
+		}
+	case *Model3D:
+		if s.Label == "" {
+			s.Label = "3D model"
+		}
+		if s.Hint == "" && n.LoadErr != "" {
+			s.Hint = n.LoadErr
 		}
 	case *QRCode:
 		if s.Label == "" {
@@ -204,6 +231,9 @@ func semanticRole(kind string, b *NodeBase) string {
 		return "list"
 	case "Step":
 		return "listitem"
+	case "LineChart", "AreaChart", "BarChart", "PieChart", "ScatterChart", "RadarChart",
+		"GaugeChart", "CandlestickChart", "HeatmapChart", "FunnelChart", "TreemapChart", "SankeyChart":
+		return "image"
 	case "Timeline":
 		return "list"
 	case "TimelineItem":
@@ -233,6 +263,12 @@ func semanticRole(kind string, b *NodeBase) string {
 
 // semanticValue is what a control reads as its current value.
 func semanticValue(b *NodeBase) string {
+	if c := chartCoreOf(b); c != nil {
+		series := len(c.Data.Series)
+		if cats := c.CategoryCount(); cats > 0 {
+			return strconv.Itoa(cats) + " categories, " + strconv.Itoa(series) + " series"
+		}
+	}
 	switch n := b.Node().(type) {
 	case *Select:
 		if q := n.Query(); q != "" {
@@ -293,4 +329,15 @@ func formatSemanticNumber(v float64) string {
 		}
 	}
 	return s
+}
+
+// chartCoreOf returns the shared Chart core for any chart element.
+func chartCoreOf(b *NodeBase) *Chart {
+	if b == nil || b.Node() == nil {
+		return nil
+	}
+	if h, ok := b.Node().(interface{ ChartCore() *Chart }); ok {
+		return h.ChartCore()
+	}
+	return nil
 }

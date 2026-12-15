@@ -439,7 +439,7 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.11 Test, Erişilebilirlik ve Sürüm Hazırlığı
 
-- [ ] **5.11.1 Erişilebilirlik kontrolü**
+- [x] **5.11.1 Erişilebilirlik kontrolü**
   - Yeni P2 bileşenlerinin (Stepper, Timeline, TransferList, TreeTable, yeni
     grafikler, Shader, kamera önizlemesi, PDF/print düğmeleri) rol, ad, durum
     ve klavye erişilebilirliğinin gözden geçirilmesi.
