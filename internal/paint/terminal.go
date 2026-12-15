@@ -111,14 +111,19 @@ func (l *List) paintTerminal(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				run = append(run, r)
 				run = append(run, []rune(c.Comb)...)
 			}
-			cellFG, cellBG := termColors(cell, fg, bg)
+			draw := cell
+			if !l.Theme.Dark {
+				draw.FG = tree.TerminalThemeColor(cell.FG, false)
+				draw.BG = tree.TerminalThemeColor(cell.BG, false)
+			}
+			cellFG, cellBG := termColors(draw, fg, bg)
 			x := inner.X + float64(col)*cellW
 			w := float64(end-col) * cellW
 			if cellBG != bg {
 				l.fillRect(tree.Rect{X: x, Y: y, W: w, H: cellH}, cellBG, 0, 0, 0, textClip)
 			}
 			if !cell.Hidden {
-				l.termRun(string(run), cell, cellFG, x, y, w, cellH, st, textClip)
+				l.termRun(string(run), draw, cellFG, x, y, w, cellH, st, textClip)
 			}
 			col = end
 		}

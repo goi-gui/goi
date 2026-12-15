@@ -833,6 +833,7 @@ func (i *interactor) MouseMove(x, y float64) {
 		if i.splitDrag.Orientation.Get() == "vertical" {
 			avail := maxf(r.H-thick, 0)
 			i.splitDrag.SetRatio((y - r.Y - thick/2) / avail)
+			i.pointer(platform.CursorResizeNS)
 		} else {
 			avail := maxf(r.W-thick, 0)
 			ratio := (x - r.X - thick/2) / avail
@@ -840,6 +841,7 @@ func (i *interactor) MouseMove(x, y float64) {
 				ratio = 1 - ratio
 			}
 			i.splitDrag.SetRatio(ratio)
+			i.pointer(platform.CursorResizeEW)
 		}
 		return
 	}
@@ -1186,6 +1188,16 @@ func (i *interactor) pointerAt(hit tree.Node) {
 	if _, _, _, ok := tableResizeAt(hit, i.cursorX, i.cursorY); ok {
 		i.pointer(platform.CursorResizeEW)
 		return
+	}
+	if sv, ok := hit.(*tree.SplitView); ok {
+		if _, div, _ := sv.Panes(absoluteRect(sv)); div.Contains(i.cursorX, i.cursorY) {
+			if sv.Orientation.Get() == "vertical" {
+				i.pointer(platform.CursorResizeNS)
+			} else {
+				i.pointer(platform.CursorResizeEW)
+			}
+			return
+		}
 	}
 	if c, ok := cursorFor(hit); ok {
 		i.pointer(c)
@@ -6855,10 +6867,6 @@ func (i *interactor) fieldLineMap(f *tree.Component, line string, lineStart int,
 		return nil
 	}
 	weight := 400
-	base := m3.RoleStyle("bodyLarge")
-	if base.Size > 0 {
-		size = base.Size
-	}
 	var rte *tree.RichTextEditor
 	if f != nil {
 		if n, ok := f.Base().Node().(*tree.RichTextEditor); ok {

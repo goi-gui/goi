@@ -2321,51 +2321,58 @@ func (l *List) paintListItem(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		supportColor = v
 	}
 
+	// Padding insets the content the same way it insets the layout's slots.
+	pe, be := c.PaddingEdges(), c.BorderEdges()
+	left, right := r.X+pe.Left+be.Left, r.Right()-pe.Right-be.Right
+	top, bottom := r.Y+pe.Top+be.Top, r.Bottom()-pe.Bottom-be.Bottom
+	innerW, innerH := maxf(right-left, 0), maxf(bottom-top, 0)
+	midY := top + innerH/2
+
 	// An explicit icon wins over the slot; the slot node is only laid out when
 	// the icon is empty, so its space is reserved exactly when it draws.
 	leadSpace, trailSpace := 0.0, 0.0
 	if c.Icon.Get() != "" {
 		leading = c.Icon.Get()
-		cx := r.X + 28
+		cx := left + 28
 		if l.RTL {
-			cx = r.Right() - 28
+			cx = right - 28
 		}
-		l.leadingIconIn(leading, 24, leadColor, cx, r.Y+r.H/2, clip)
+		l.leadingIconIn(leading, 24, leadColor, cx, midY, clip)
 		leadSpace = 40
 	} else if slots != nil && slots.LeadingNode != nil {
 		leadSpace = 40
 	}
 	if c.Trailing.Get() != "" {
 		trailing = c.Trailing.Get()
-		cx := r.Right() - 28
+		cx := right - 28
 		if l.RTL {
-			cx = r.X + 28
+			cx = left + 28
 		}
-		l.trailingIconIn(trailing, 24, trailColor, cx, r.Y+r.H/2, clip)
+		l.trailingIconIn(trailing, 24, trailColor, cx, midY, clip)
 		trailSpace = 40
 	} else if slots != nil && slots.TrailingNode != nil {
 		trailSpace = 40
 	}
-	x := r.X + 16 + leadSpace
-	textW := r.W - 32 - leadSpace - trailSpace
+	x := left + 16 + leadSpace
+	textW := innerW - 32 - leadSpace - trailSpace
 	align := AlignStart
 	if l.RTL {
-		x = r.X + 16 + trailSpace
+		x = left + 16 + trailSpace
 		align = AlignEnd
 	}
 
 	fg := disabledAlpha(c, labelColor)
 	if c.Supporting.Get() != "" {
 		// Two line boxes centred as one block.
-		top := r.Y + (r.H-44)/2
+		blockTop := top + (innerH-44)/2
 		l.textIn(c.Label.Get(), l.style("bodyLarge"), fg,
-			tree.Rect{X: x, Y: top, W: textW, H: 24}, align, clip)
+			tree.Rect{X: x, Y: blockTop, W: textW, H: 24}, align, clip)
 		l.textIn(c.Supporting.Get(), l.style("bodyMedium"), disabledAlpha(c, supportColor),
-			tree.Rect{X: x, Y: top + 24, W: textW, H: 20}, align, clip)
+			tree.Rect{X: x, Y: blockTop + 24, W: textW, H: 20}, align, clip)
 		return
 	}
 	l.textIn(c.Label.Get(), l.style("bodyLarge"), fg,
-		tree.Rect{X: x, Y: r.Y, W: textW, H: r.H}, align, clip)
+		tree.Rect{X: x, Y: top, W: textW, H: innerH}, align, clip)
 }
 
 func (l *List) paintMenu(c *tree.Component, r tree.Rect, clip tree.Rect) {

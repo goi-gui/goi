@@ -1554,6 +1554,31 @@ var ansiPalette = [16]uint32{
 	0x5c5cffff, 0xff00ffff, 0x00ffffff, 0xffffffff,
 }
 
+// ansiPaletteLight keeps the same hues readable on a light background; the
+// dark palette's bright green, yellow, cyan and white disappear on white.
+var ansiPaletteLight = [16]uint32{
+	0x000000ff, 0xc41a16ff, 0x1a7f37ff, 0x9a6700ff,
+	0x0d4f9cff, 0xa21aafff, 0x0e7a8aff, 0x6e7781ff,
+	0x57606aff, 0xcf222eff, 0x116329ff, 0x7d4e00ff,
+	0x0550aeff, 0x8250dfff, 0x1b7c83ff, 0x8c959fff,
+}
+
+// TerminalThemeColor maps one of the 16 ANSI palette colours to the readable
+// palette for the active scheme; truecolour and other 256-index values pass
+// through. shortcut: matched by RGB value, tag ANSI cells directly if an app's
+// truecolour output must never be remapped.
+func TerminalThemeColor(c uint32, dark bool) uint32 {
+	if dark {
+		return c
+	}
+	for i, v := range ansiPalette {
+		if c == v {
+			return ansiPaletteLight[i]
+		}
+	}
+	return c
+}
+
 func ansiColor(n int) uint32 {
 	if n < 0 || n >= len(ansiPalette) {
 		return 0

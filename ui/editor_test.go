@@ -2,8 +2,11 @@ package ui
 
 import (
 	"testing"
+	"time"
 
+	"github.com/goi-gui/goi/internal/layout"
 	"github.com/goi-gui/goi/internal/paint"
+	"github.com/goi-gui/goi/internal/text"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -41,6 +44,40 @@ func TestCodeEditing(t *testing.T) {
 	}
 	if len(edits) < 3 {
 		t.Fatalf("edits = %v", edits)
+	}
+}
+
+// TestCodeClickCaretMatchesGlyphs: a click in an editable Code block lands on
+// the rune boundary under the painted glyphs, measured at the code font size.
+func TestCodeClickCaretMatchesGlyphs(t *testing.T) {
+	lib, meas, face := realFaceHelpers(t)
+	_, win, in := inputFixture(t, `Window {
+	Column {
+		Code {
+			id:       code
+			language: go
+			editable: true
+			text:     "package main\nfunc hello() {}"
+			width:    480
+			height:   160
+		}
+	}
+}`, 500, 200)
+	in.measure, in.caretFace = meas, face
+	layout.New(textMeasurer{lib: lib}).Layout(win.tree.Root, 500, 200)
+	code := MustByID[*Code](win, "code")
+	box := paint.CodeBox(absoluteRect(code))
+	st := paint.CodeStyle()
+	line := "func hello() {}"
+	cm := lib.Face(st.Size, text.Weight(st.Weight)).CaretMap(line)
+	y := box.Y + st.LineHeight + st.LineHeight/2
+	for _, stop := range cm.Stops() {
+		in.lastField, in.lastClick = nil, time.Time{}
+		clickAt(in, box.X+stop.X, y)
+		want := len("package main\n") + stop.Index
+		if code.Caret != want {
+			t.Fatalf("click at x %.2f (stop %d) placed caret at %d, want %d", stop.X, stop.Index, code.Caret, want)
+		}
 	}
 }
 

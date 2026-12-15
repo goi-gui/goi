@@ -889,6 +889,89 @@ func TestListItemColours(t *testing.T) {
 	}
 }
 
+// TestListItemPaddingInsetsContent: padding on a row moves its icons and label
+// in and narrows the text, the way the layout's slots already obey it.
+func TestListItemPaddingInsetsContent(t *testing.T) {
+	find := func(l *List, text string, icon bool) *Op {
+		for i := range l.Ops {
+			op := &l.Ops[i]
+			if op.Kind == Text && op.Text == text && op.Icon == icon {
+				return op
+			}
+		}
+		return nil
+	}
+	plain := list(t, `Window {
+		ListItem { label: "Row" leadingIcon: home trailingIcon: star width: 320 height: 56 }
+	}`, 400, 100)
+	padded := list(t, `Window {
+		ListItem {
+			label:        "Row"
+			leadingIcon:  home
+			trailingIcon: star
+			width:        320
+			height:       56
+			paddingLeft:  40
+			paddingRight: 20
+			paddingTop:   10
+		}
+	}`, 400, 100)
+	checks := []struct {
+		text string
+		icon bool
+		dx   float32
+	}{
+		{"Row", false, 40},
+		{"home", true, 40},
+		{"star", true, -20},
+	}
+	for _, c := range checks {
+		p, q := find(plain, c.text, c.icon), find(padded, c.text, c.icon)
+		if p == nil || q == nil {
+			t.Fatalf("%q missing: plain=%v padded=%v", c.text, p != nil, q != nil)
+		}
+		if got := q.Rect[0] - p.Rect[0]; got != c.dx {
+			t.Errorf("%q x shift = %v, want %v", c.text, got, c.dx)
+		}
+	}
+	p, q := find(plain, "Row", false), find(padded, "Row", false)
+	if got := q.Rect[2] - p.Rect[2]; got != -60 {
+		t.Errorf("label width change = %v, want -60", got)
+	}
+}
+
+// TestTerminalLightPalette: an ANSI green in a light scheme uses the readable
+// light palette, while the dark scheme keeps the usual xterm colours.
+func TestTerminalLightPalette(t *testing.T) {
+	build := func(theme *m3.Theme) uint32 {
+		tr, diag := tree.BuildSource([]byte(`Window {
+			Terminal { id: t width: 300 height: 100 }
+		}`), nil)
+		if !diag.Empty() {
+			t.Fatalf("%v", diag)
+		}
+		layout.New(nil).Layout(tr.Root, 300, 100)
+		n, _ := tr.ByID("t")
+		term := n.(*tree.Terminal)
+		term.FeedString("\x1b[32mgreen\x1b[0m")
+		l := &List{Theme: theme}
+		l.Build(tr, 300, 100)
+		for _, op := range l.Ops {
+			if op.Kind == Text && op.Text == "green" {
+				return op.Color
+			}
+		}
+		t.Fatal("green run was not painted")
+		return 0
+	}
+	if got := build(m3.Light()); got != 0x1a7f37ff {
+		t.Fatalf("light ANSI green = %08x, want 1a7f37ff", got)
+	}
+	if got := build(m3.Dark()); got != 0x00cd00ff {
+		t.Fatalf("dark ANSI green = %08x, want 00cd00ff", got)
+	}
+}
+
 // TestExtendedFABHugsItsLabel is the width/alignment rule: 20dp at each end,
 // the icon and a 12dp gap when there is one, and the label between them. The
 // metrics and the paint have to agree or the pill grows a gap at its end.
