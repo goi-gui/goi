@@ -208,6 +208,12 @@ type android struct {
 	// the app name and "Tap to open".
 	WidgetLabel string `yaml:"widgetLabel"`
 	WidgetText  string `yaml:"widgetText"`
+	// GoogleServices is the path to google-services.json for Firebase Cloud
+	// Messaging. Setting it (or push: fcm) enables FCM generation.
+	GoogleServices string `yaml:"googleServices"`
+	// Push selects a native push provider. The only supported value is "fcm";
+	// empty with GoogleServices set also enables FCM.
+	Push string `yaml:"push"`
 }
 
 // androidShortcut is one launcher shortcut entry in goi.yaml.

@@ -2,10 +2,12 @@
 
 package ui
 
+import "github.com/goi-gui/goi/internal/platform"
+
 // PushSupported reports whether this platform can register for remote push
-// notifications. Desktop builds and Android have no push provider wired yet,
-// so this is false outside a browser PWA build.
-func PushSupported() bool { return false }
+// notifications. Desktop builds have no native provider wired; Android returns
+// true when FCM is configured in goi.yaml.
+func PushSupported() bool { return platform.NativePushSupported() }
 
 // PushSubscribe registers a browser PWA for Web Push. On a built page it asks
 // for notification permission, waits for the service worker, subscribes with
@@ -25,3 +27,17 @@ func PushUnsubscribe(done func(err error)) {
 		done(ErrPushUnsupported)
 	}
 }
+
+// CurrentPushSubscription reports the page's active Web Push subscription JSON.
+// On platforms without browser Web Push it reports ErrPushUnsupported.
+func CurrentPushSubscription(done func(subscription string, err error)) {
+	if done != nil {
+		done("", ErrPushUnsupported)
+	}
+}
+
+// startWebPush is browser-only.
+func (*App) startWebPush() {}
+
+// OnPushSubscription is a no-op outside browser Web Push.
+func OnPushSubscription(func(string)) {}

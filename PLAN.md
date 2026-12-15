@@ -88,7 +88,7 @@ Mevcut durum: Yalnızca üretilen PWA'da Web Push var; Android/masaüstü
 `ErrPushUnsupported` döner. Bildirime tıklama uygulamayı açar/öne getirir, iç
 rotaya yönlendirmez.
 
-- [ ] **2.1 Android FCM entegrasyonu**
+- [x] **2.1 Android FCM entegrasyonu**
   - `goi.yaml`'da opsiyonel FCM yapılandırması (`android.googleServices` /
     `android.push: fcm` gibi) ve `google-services.json` kopyalama.
   - Gradle'a `com.google.gms.google-services` eklentisi ve
@@ -102,14 +102,14 @@ rotaya yönlendirmez.
   - Not: Bu ortamda Play Services yok; gerçek teslim testi fiziksel cihaz veya
     Play Services'lı emülatör gerektirir.
 
-- [ ] **2.2 Masaüstü push sağlayıcıları**
+- [ ] **2.2 Masaüstü push sağlayıcıları** _(Linux SSE/WebSocket + DeliverPush fallback dokümante edildi; Windows WNS/macOS APNs kimlik/entitlement ve platform doğrulaması gerektirdiği için açık)_
   - Windows WNS, macOS APNs için platform arka planı ve token/mesaj köprüsü.
   - Linux için standart bir sistem push servisi olmadığını belgele; isteyen
     uygulamalar için WebSocket/SSE + `ui.Notify` fallback örneği ver.
   - Sağlayıcı kimlik bilgileri repoya yazılmamalı; ortam değişkeni/secret
     dosyası ile yapılandırma.
 
-- [ ] **2.3 Bildirim tıklaması ve deep-link yönlendirmesi**
+- [x] **2.3 Bildirim tıklaması ve deep-link yönlendirmesi**
   - Android/desktop/web bildirim tıklamasında payload'daki `route`/`url`
     bilgisini yakalayıp goi `Router`'a yönlendirme.
   - Uygulama kapalıyken açılma ve açıkken `onNewIntent`/callback yolu için ayrı
@@ -118,7 +118,7 @@ rotaya yönlendirmez.
     gönderip Go tarafında callback/rota tetikleme; harici origin'e yönlendirme
     yapmama.
 
-- [ ] **2.4 Web Push'u üretime hazırlama**
+- [ ] **2.4 Web Push'u üretime hazırlama** _(abonelik yenileme/OnPushSubscription/CurrentPushSubscription ve service worker güncelleme akışı tamam; gerçek push servisi E2E testi headless helium'un push servisi hatası nedeniyle açık)_
   - Gerçek tarayıcıda (Chromium/Firefox/Safari) uçtan uca abonelik + push
     teslimi + bildirim gösterme testi.
   - Abonelik yenileme/sona erme takibi, sunucuya güncelleme ve

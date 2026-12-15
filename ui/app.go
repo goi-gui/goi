@@ -369,6 +369,7 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 	// A browser build has no directory either. When goi serve injected the
 	// marker, the stream from it supplies the same reload path.
 	a.startWebReload()
+	a.startWebPush()
 	return w, nil
 }
 

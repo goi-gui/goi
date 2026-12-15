@@ -222,7 +222,7 @@ func androidGradleEnv(tools androidTools, signing androidSigning) []string {
 // that goi pack signs through. A file a user edited keeps its own content.
 func ensureGeneratedGradle(project androidProject, cfg config) error {
 	files := androidProjectFiles(cfg)
-	for _, name := range []string{"app/build.gradle", "app/goi-release.gradle"} {
+	for _, name := range []string{"build.gradle", "app/build.gradle", "app/goi-release.gradle"} {
 		path := filepath.Join(project.dir, filepath.FromSlash(name))
 		b, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -4,6 +4,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"syscall/js"
 )
 
@@ -251,6 +252,171 @@ func PushUnsubscribe(done func(err error)) {
 	reg := sw.Call("getRegistration")
 	if !reg.Truthy() || !reg.Get("then").Truthy() {
 		finish(ErrPushUnsupported)
+		return
+	}
+	reg.Call("then", gotReg).Call("catch", fail)
+}
+
+var pushSubFn func(string)
+
+// OnPushSubscription registers a callback for browser Web Push subscription
+// changes (for example after the push service rotates an endpoint). The
+// callback receives the new subscription JSON and should update the app server.
+// It runs on the UI goroutine.
+func OnPushSubscription(fn func(subscription string)) {
+	pushHandlerMu.Lock()
+	pushSubFn = fn
+	pushHandlerMu.Unlock()
+}
+
+// handleWebPushRoute handles a notification click route coming from the page's
+// service worker or launch query on the UI goroutine.
+func (a *App) handleWebPushRoute(route string) {
+	route = strings.TrimSpace(route)
+	if route == "" {
+		return
+	}
+	_, _, clickFn := takePushHandlers()
+	if clickFn != nil {
+		clickFn(route)
+		return
+	}
+	if r := a.pushRouter(); r != nil {
+		r.OpenURL(route)
+		a.markDirty(0)
+	}
+}
+
+// startWebPush wires notification-click and subscription-change messages from
+// the service worker to the UI goroutine, and reads a launch route passed in
+// the page query after a notification opened a fresh window.
+func (a *App) startWebPush() {
+	if a == nil {
+		return
+	}
+	g := js.Global()
+	click := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || args[0].Type() != js.TypeString {
+			return nil
+		}
+		route := args[0].String()
+		a.Post(func() { a.handleWebPushRoute(route) })
+		return nil
+	})
+	g.Set("__goiPushClick", click)
+	sub := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 {
+			return nil
+		}
+		var json string
+		if args[0].Type() == js.TypeString {
+			json = args[0].String()
+		} else {
+			json = g.Get("JSON").Call("stringify", args[0]).String()
+		}
+		a.Post(func() {
+			pushHandlerMu.Lock()
+			fn := pushSubFn
+			pushHandlerMu.Unlock()
+			if fn != nil {
+				fn(json)
+			}
+		})
+		return nil
+	})
+	g.Set("__goiPushSubscription", sub)
+	// A notification click that opened a new window carries the route in
+	// goi_push_route; strip it from the address bar and deliver it once.
+	loc := g.Get("location")
+	if loc.Truthy() {
+		u := g.Get("URL").New(loc.Get("href").String())
+		if route := u.Get("searchParams").Call("get", "goi_push_route"); route.Type() == js.TypeString && route.String() != "" {
+			u.Get("searchParams").Call("delete", "goi_push_route")
+			if h := g.Get("history"); h.Truthy() {
+				h.Call("replaceState", nil, "", u.Call("toString"))
+			}
+			r := route.String()
+			a.Post(func() { a.handleWebPushRoute(r) })
+		}
+	}
+}
+
+// CurrentPushSubscription reads the page's existing Web Push subscription
+// without asking for permission. done receives "" and nil when the page has no
+// subscription.
+func CurrentPushSubscription(done func(subscription string, err error)) {
+	if done == nil {
+		return
+	}
+	if !PushSupported() {
+		done("", ErrPushUnsupported)
+		return
+	}
+	g := js.Global()
+	sw := g.Get("navigator").Get("serviceWorker")
+	var fail, gotReg, useReg, gotSub js.Func
+	finished := false
+	cleanup := func() {
+		for _, f := range []*js.Func{&fail, &gotReg, &useReg, &gotSub} {
+			if f.Truthy() {
+				f.Release()
+			}
+		}
+	}
+	finish := func(sub string, err error) {
+		if finished {
+			return
+		}
+		finished = true
+		cleanup()
+		done(sub, err)
+	}
+	fail = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		msg := "push request failed"
+		if len(args) > 0 {
+			msg = jsErrorText(args[0])
+		}
+		finish("", fmt.Errorf("ui: push: %s", msg))
+		return nil
+	})
+	gotSub = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || !args[0].Truthy() {
+			finish("", nil)
+			return nil
+		}
+		sub := args[0]
+		text := g.Get("JSON").Call("stringify", sub).String()
+		if (text == "" || text == "{}") && sub.Get("toJSON").Type() == js.TypeFunction {
+			text = g.Get("JSON").Call("stringify", sub.Call("toJSON")).String()
+		}
+		if text == "" || text == "{}" {
+			finish("", nil)
+			return nil
+		}
+		finish(text, nil)
+		return nil
+	})
+	useReg = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || !args[0].Truthy() {
+			finish("", nil)
+			return nil
+		}
+		promise := args[0].Get("pushManager").Call("getSubscription")
+		promise.Call("then", gotSub).Call("catch", fail)
+		return nil
+	})
+	gotReg = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || !args[0].Truthy() {
+			finish("", nil)
+			return nil
+		}
+		promise := sw.Get("ready")
+		promise.Call("then", useReg).Call("catch", fail)
+		return nil
+	})
+	reg := sw.Call("getRegistration")
+	if !reg.Truthy() || !reg.Get("then").Truthy() {
+		finish("", ErrPushUnsupported)
 		return
 	}
 	reg.Call("then", gotReg).Call("catch", fail)

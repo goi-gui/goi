@@ -159,6 +159,15 @@ func buildWebIndex(name, wasmName string) string {
 		if (loader) { loader.classList.add("done"); loader.setAttribute("aria-hidden", "true"); }
 	}, { once: true });
 	if ("serviceWorker" in navigator) {
+		navigator.serviceWorker.addEventListener("message", (event) => {
+			const msg = event && event.data;
+			if (!msg) return;
+			if (msg.type === "goi-push-click" && typeof window.__goiPushClick === "function") {
+				window.__goiPushClick(msg.route || "");
+			} else if (msg.type === "goi-push-subscription" && typeof window.__goiPushSubscription === "function") {
+				window.__goiPushSubscription(msg.subscription || "");
+			}
+		});
 		window.addEventListener("load", () => {
 			navigator.serviceWorker.register("./service-worker.js").catch(() => {});
 		});
@@ -253,17 +262,48 @@ self.addEventListener("push", (event) => {
 		badge: "./icon-192.png",
 	};
 	if (typeof payload.tag === "string" && payload.tag) options.tag = payload.tag;
+	let route = "";
+	if (typeof payload.route === "string") route = payload.route;
+	else if (typeof payload.url === "string") route = payload.url;
+	if (route) options.data = { route };
 	event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
+	const data = event.notification.data || {};
+	const route = typeof data.route === "string" ? data.route : "";
 	event.notification.close();
 	event.waitUntil(
 		self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
 			for (const client of clients) {
-				if ("focus" in client) return client.focus();
+				if ("focus" in client) {
+					if (typeof client.postMessage === "function") {
+						client.postMessage({ type: "goi-push-click", route });
+					}
+					return client.focus();
+				}
 			}
-			if (self.clients.openWindow) return self.clients.openWindow("./");
+			if (self.clients.openWindow) {
+				const url = route ? "./?goi_push_route=" + encodeURIComponent(route) : "./";
+				return self.clients.openWindow(url);
+			}
+		})
+	);
+});
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+	const old = event.oldSubscription;
+	if (!old || !old.options) return;
+	event.waitUntil(
+		self.registration.pushManager.subscribe(old.options).then((sub) => {
+			const json = typeof sub.toJSON === "function" ? sub.toJSON() : sub;
+			return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+				for (const client of clients) {
+					if (typeof client.postMessage === "function") {
+						client.postMessage({ type: "goi-push-subscription", subscription: json });
+					}
+				}
+			});
 		})
 	);
 });

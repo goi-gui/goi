@@ -255,6 +255,9 @@ func (d *gpuDriver) close() {
 // something is dirty, then a single draw.
 func (a *App) frame() {
 	a.drainPosted()
+	if a.dispatchPush() {
+		a.needsFrame = true
+	}
 	d, ok := a.driver.(*gpuDriver)
 	if !ok || d == nil || a.win == nil {
 		return

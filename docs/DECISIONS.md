@@ -4114,3 +4114,19 @@ second deadline covers an app that never draws.
   bridge. CaptureOptions adds scale, region crop, transparent clear, debug
   overlay hiding and FullContent expansion for full-window vertical scroll
   pages.
+
+- **Native push routes through one queue and callback surface (OnPushToken,
+  OnPush, OnPushClick).** Android FCM is opt-in via android.googleServices /
+  android.push: fcm: generated Gradle applies google-services and
+  firebase-messaging, copies the JSON, adds GoiFirebaseMessagingService and
+  marker-delimited manifest entries, syncs the token on launch, prompts for
+  POST_NOTIFICATIONS once, posts notifications on channel goi_push and forwards
+  JSON messages/routes through new JNI exports. Go dispatches the platform queue
+  in App.frame (click defaults to Router.OpenURL). Web service worker click
+  routes postMessage to the page or relaunch with ?goi_push_route=, and
+  pushsubscriptionchange resubscribes and calls OnPushSubscription;
+  CurrentPushSubscription reads the active subscription. Desktop has
+  DeliverPush/DeliverPushClick for SSE/WebSocket relays; WNS/APNs remain
+  unimplemented because they need package identity/APNs entitlement and
+  credentials. Headless Chromium in this environment cannot reach a push service
+  for a real Web Push subscription, so browser E2E delivery remains unverified.

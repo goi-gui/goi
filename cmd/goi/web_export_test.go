@@ -75,6 +75,7 @@ func TestBuildWebExportWritesPWA(t *testing.T) {
 		`WebAssembly.instantiateStreaming(fetch("./myapp.wasm"), go.importObject)`,
 		`id="goi-loader"`,
 		`src="./wasm_exec.js"`,
+		`__goiPushClick`, `__goiPushSubscription`,
 	} {
 		if !strings.Contains(string(index), want) {
 			t.Errorf("index.html lacks %q:\n%s", want, index)
@@ -116,6 +117,7 @@ func TestBuildWebExportWritesPWA(t *testing.T) {
 		`"./icon-192.png"`, `"./icon-512.png"`,
 		`addEventListener("install"`, `addEventListener("activate"`, `addEventListener("fetch"`,
 		`addEventListener("push"`, `addEventListener("notificationclick"`,
+		`addEventListener("pushsubscriptionchange"`, `goi-push-click`, `goi-push-subscription`, `goi_push_route`,
 		`showNotification(title, options)`, `const DEFAULT_TITLE = "myapp";`,
 		`self.skipWaiting()`, `caches.match("./index.html")`,
 	} {

@@ -56,4 +56,15 @@ func TestPushUnsupportedOffBrowser(t *testing.T) {
 	}
 	PushSubscribe("key", nil)
 	PushUnsubscribe(nil)
+	gotErr = nil
+	CurrentPushSubscription(func(sub string, err error) {
+		if sub != "" {
+			t.Errorf("subscription = %q, want empty", sub)
+		}
+		gotErr = err
+	})
+	if !errors.Is(gotErr, ErrPushUnsupported) {
+		t.Fatalf("CurrentPushSubscription = %v", gotErr)
+	}
+	CurrentPushSubscription(nil)
 }
