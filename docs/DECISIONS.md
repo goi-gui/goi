@@ -4181,3 +4181,15 @@ second deadline covers an app that never draws.
   ErrLocationDisabled + OpenLocationSettings/LocationEnabled, browser
   navigator.geolocation, and ui.WatchLocation with distance filter and geofence
   enter/exit callbacks. Desktop returns clear ErrLocationUnsupported.
+
+- **Background tasks split live foreground work from the persisted job queue.**
+  BackgroundTask adds progress, silent channel (IMPORTANCE_MIN), per-task
+  notifications (1000+id) with Pause/Cancel PendingIntent.getService actions and
+  JNI goiTaskAction; GoiTaskService parses tasks[] and removes stale
+  notifications. Manifest declares FOREGROUND_SERVICE_DATA_SYNC and GoiJobService
+  (BIND_JOB_SERVICE). Persistent BackgroundJob JSON in DataDir stores state,
+  attempts, backoff, result/error; running jobs become queued/recovered on load;
+  handlers run with 5m timeout and panic recovery, retries arm timers and queue
+  JobScheduler requests (goiJobRequest) whose service starts the app; Android
+  background activity restrictions mean force-stopped wake resumes on next open.
+  Closing the app clears live tasks; desktop/iOS have clear no-service behavior.

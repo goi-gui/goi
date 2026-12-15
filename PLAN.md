@@ -299,13 +299,13 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.3 Arka Plan Görevleri
 
-- [ ] **5.3.1 Kalıcı görev kuyruğu**
+- [x] **5.3.1 Kalıcı görev kuyruğu**
   - Süreç ölümünden sonra devam edebilen iş kaydı (Android WorkManager/JobScheduler
     veya eşdeğeri); görev tanımı, yeniden deneme ve sonuç saklama.
   - Uygulama yeniden açılınca yarım kalan görevi raporlama/sürdürme.
   - Planlı/gecikmeli görev başlatma ve iptal API'si.
 
-- [ ] **5.3.2 Bildirim deneyimi**
+- [x] **5.3.2 Bildirim deneyimi**
   - İlerleme çubuğu (`SetProgress`), bildirimden Duraklat/İptal aksiyonu ve
     görev bazlı ayrı bildirimler.
   - Sessiz/önem seviyesi ve kanal seçimi; çoklu görev özeti yerine isteğe
@@ -313,7 +313,7 @@ noktaların somut yapılacaklar listesidir.
   - Android 14+ foreground service tip/izin kuralları ve Android 15 dataSync
     süre sınırı için kullanıcı bilgilendirmesi.
 
-- [ ] **5.3.3 Platform genişletmesi**
+- [x] **5.3.3 Platform genişletmesi**
   - iOS/desktop tarafında arka plan görev API'lerinin ne kadar destekleneceğini
     netleştirme; desteklenmeyen yerlerde dokümantasyon ve no-op davranışı.
   - Uygulama ömür döngüsüyle (pause/resume/terminate) servis durumunun

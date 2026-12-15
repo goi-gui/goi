@@ -843,16 +843,17 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class GoiTaskService extends Service {
     static boolean running;
 
     private static final String CHANNEL = "goi_task";
+    private static final String CHANNEL_SILENT = "goi_task_silent";
     private Handler handler;
-    private String shownTitle = "";
-    private String shownBody = "";
-    private boolean shownNotified;
+    private String shownSignature = "";
+    private final java.util.Map<Integer, Boolean> shownIds = new java.util.HashMap<>();
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -865,15 +866,22 @@ public class GoiTaskService extends Service {
     public void onCreate() {
         super.onCreate();
         running = true;
-        createChannel();
+        createChannels();
         handler = new Handler(Looper.getMainLooper());
         handler.post(poll);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            String action = intent.getStringExtra("goi_action");
+            int taskId = intent.getIntExtra("goi_task_id", 0);
+            if (action != null && taskId != 0) {
+                MainActivity.goiTaskAction(taskId, action);
+            }
+        }
         try {
-            startInForeground(buildNotification("Working", ""));
+            startInForeground(buildNotification("Working", "", -1, false, false, 0));
         } catch (Exception e) {
             stopSelf();
             return START_NOT_STICKY;
@@ -882,7 +890,7 @@ public class GoiTaskService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void createChannel() {
+    private void createChannels() {
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null) {
             return;
@@ -891,6 +899,10 @@ public class GoiTaskService extends Service {
                 CHANNEL, "Background task", NotificationManager.IMPORTANCE_LOW);
         channel.setShowBadge(false);
         manager.createNotificationChannel(channel);
+        NotificationChannel silent = new NotificationChannel(
+                CHANNEL_SILENT, "Background task (silent)", NotificationManager.IMPORTANCE_MIN);
+        silent.setShowBadge(false);
+        manager.createNotificationChannel(silent);
     }
 
     private void startInForeground(Notification notification) {
@@ -907,32 +919,66 @@ public class GoiTaskService extends Service {
         }
         String json = MainActivity.goiTaskState();
         if (json == null) {
+            clearNotifications();
             stopSelf();
             return;
         }
         try {
             JSONObject state = new JSONObject(json);
             if (!state.optBoolean("enabled")) {
+                clearNotifications();
                 stopSelf();
                 return;
             }
-            String title = state.optString("title", "Working");
-            String body = state.optString("body", "");
-            int count = state.optInt("count", 1);
-            if (count > 1) {
-                String more = "(+" + (count - 1) + " more)";
-                body = body.isEmpty() ? more : body + " " + more;
+            JSONArray tasks = state.optJSONArray("tasks");
+            boolean canNotify = Build.VERSION.SDK_INT < 33 || checkSelfPermission(
+                    "android.permission.POST_NOTIFICATIONS")
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            String signature = state.optString("title", "Working") + "|" + state.optString("body", "")
+                    + "|" + tasks.length();
+            if (tasks != null) {
+                java.util.HashSet<Integer> active = new java.util.HashSet<>();
+                for (int i = 0; i < tasks.length(); i++) {
+                    JSONObject task = tasks.optJSONObject(i);
+                    if (task == null) continue;
+                    int id = task.optInt("id", 0);
+                    if (id == 0) continue;
+                    active.add(id);
+                    String title = task.optString("title", "Working");
+                    String body = task.optString("body", "");
+                    double progress = task.optDouble("progress", -1);
+                    boolean indeterminate = task.optBoolean("indeterminate", false);
+                    boolean silent = task.optBoolean("silent", false);
+                    int notifId = 1000 + id;
+                    signature += "|" + id + ":" + title + ":" + body + ":" + progress + ":" + indeterminate + ":" + silent;
+                    if (canNotify && manager != null) {
+                        manager.notify(notifId, buildNotification(title, body, progress, indeterminate, silent, id));
+                    }
+                    shownIds.put(id, true);
+                }
+                for (Integer old : new java.util.ArrayList<>(shownIds.keySet())) {
+                    if (!active.contains(old)) {
+                        if (manager != null) {
+                            manager.cancel(1000 + old);
+                        }
+                        shownIds.remove(old);
+                    }
+                }
             }
-            if (!title.equals(shownTitle) || !body.equals(shownBody) || !shownNotified) {
-                shownTitle = title;
-                shownBody = body;
-                boolean canNotify = Build.VERSION.SDK_INT < 33 || checkSelfPermission(
-                        "android.permission.POST_NOTIFICATIONS")
-                        == android.content.pm.PackageManager.PERMISSION_GRANTED;
-                NotificationManager manager = getSystemService(NotificationManager.class);
+            if (!signature.equals(shownSignature)) {
+                shownSignature = signature;
                 if (canNotify && manager != null) {
-                    manager.notify(2, buildNotification(title, body));
-                    shownNotified = true;
+                    String title = state.optString("title", "Working");
+                    String body = state.optString("body", "");
+                    double progress = state.optDouble("progress", -1);
+                    boolean indeterminate = state.optBoolean("indeterminate", false);
+                    boolean silent = state.optBoolean("silent", false);
+                    int taskId = 0;
+                    if (tasks != null && tasks.length() > 0) {
+                        taskId = tasks.optJSONObject(tasks.length() - 1).optInt("id", 0);
+                    }
+                    manager.notify(2, buildNotification(title, body, progress, indeterminate, silent, taskId));
                 }
             }
         } catch (Exception ignored) {
@@ -941,12 +987,31 @@ public class GoiTaskService extends Service {
         handler.postDelayed(poll, 500);
     }
 
-    private Notification buildNotification(String title, String body) {
+    private void clearNotifications() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            for (Integer old : shownIds.keySet()) {
+                manager.cancel(1000 + old);
+            }
+        }
+        shownIds.clear();
+    }
+
+    private PendingIntent actionIntent(String action, int taskId, int requestCode) {
+        Intent intent = new Intent(this, GoiTaskService.class);
+        intent.putExtra("goi_action", action);
+        intent.putExtra("goi_task_id", taskId);
+        return PendingIntent.getService(this, requestCode, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private Notification buildNotification(String title, String body, double progress,
+            boolean indeterminate, boolean silent, int taskId) {
         Intent open = new Intent(this, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent content = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, CHANNEL)
+        Notification.Builder builder = new Notification.Builder(this, silent ? CHANNEL_SILENT : CHANNEL)
                 .setSmallIcon(getApplicationInfo().icon)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -954,13 +1019,23 @@ public class GoiTaskService extends Service {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .build();
+                .setOnlyAlertOnce(true);
+        if (progress >= 0 || indeterminate) {
+            builder.setProgress(100, (int) Math.max(0, Math.min(100, progress)), indeterminate);
+        }
+        if (taskId != 0) {
+            builder.addAction(new Notification.Action.Builder(
+                    android.R.drawable.ic_media_pause, "Pause", actionIntent("pause", taskId, 2100 + taskId)).build());
+            builder.addAction(new Notification.Action.Builder(
+                    android.R.drawable.ic_menu_close_clear_cancel, "Cancel", actionIntent("cancel", taskId, 2200 + taskId)).build());
+        }
+        return builder.build();
     }
 
     @Override
     public void onDestroy() {
         running = false;
+        clearNotifications();
         if (handler != null) {
             handler.removeCallbacksAndMessages(null);
         }
@@ -971,6 +1046,39 @@ public class GoiTaskService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+}
+`
+}
+
+// androidJobServiceSource is the JobScheduler service that wakes the app for a
+// persisted background job. Android runs it in the app process; it starts the
+// activity so Go resumes due jobs and then finishes the job.
+func androidJobServiceSource(id string) string {
+	return `// Code generated by goi run -d android. DO NOT EDIT.
+package ` + id + `;
+
+import android.app.job.JobParameters;
+import android.app.job.JobService;
+import android.content.Intent;
+
+public class GoiJobService extends JobService {
+    @Override
+    public boolean onStartJob(JobParameters params) {
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(launch);
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    @Override
+    public boolean onStopJob(JobParameters params) {
+        return true;
     }
 }
 `
@@ -1048,6 +1156,7 @@ dependencies {
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:allowBackup="false"
@@ -1072,6 +1181,10 @@ dependencies {
             android:name=".GoiTaskService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".GoiJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver
             android:name=".GoiAlarmReceiver"
             android:exported="false" />
@@ -1081,6 +1194,7 @@ dependencies {
 		"app/src/main/java/" + pkgPath + "/MainActivity.java":     androidActivitySourceFor(cfg.ID, androidFCMEnabled(cfg)),
 		"app/src/main/java/" + pkgPath + "/GoiMediaService.java":  androidMediaServiceSource(cfg.ID),
 		"app/src/main/java/" + pkgPath + "/GoiTaskService.java":   androidTaskServiceSource(cfg.ID),
+		"app/src/main/java/" + pkgPath + "/GoiJobService.java":    androidJobServiceSource(cfg.ID),
 		"app/src/main/java/" + pkgPath + "/GoiAlarmReceiver.java": androidAlarmReceiverSource(cfg.ID),
 		"app/src/main/java/org/libsdl/app/GoiTextEdit.java":       androidAutofillEditSource(cfg.ID),
 	}
@@ -1592,6 +1706,12 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
 
     // goiSensorValues carries one SensorManager reading (kind, a, b, c, d).
     private static native void goiSensorValues(int kind, float a, float b, float c, float d);
+
+    // goiTaskAction carries a background task notification Pause/Cancel.
+    public static native void goiTaskAction(int id, String action);
+
+    // goiJobRequest is the next persistent job schedule/cancel request as JSON.
+    private static native String goiJobRequest();
 
     // goiFileRequest is the picker request, "mime\n1" for several files and
     // "mime\n0" for one, or null.
@@ -2120,6 +2240,40 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         systemPollHandler.postDelayed(activeLocationTimeout, 15000);
     }
 
+    // handleBackgroundJobRequest schedules or cancels a persisted job wake-up
+    // through JobScheduler. GoiJobService starts the activity so the Go runtime
+    // can resume the job when the process was dead.
+    private void handleBackgroundJobRequest(String raw) {
+        try {
+            JSONObject req = new JSONObject(raw);
+            String op = req.optString("op", "");
+            String id = req.optString("id", "");
+            if (id.isEmpty()) {
+                return;
+            }
+            int jobId = id.hashCode() & 0x7fffffff;
+            android.app.job.JobScheduler scheduler =
+                    (android.app.job.JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
+            if (scheduler == null) {
+                return;
+            }
+            if ("cancel".equals(op)) {
+                scheduler.cancel(jobId);
+                return;
+            }
+            long at = req.optLong("at", System.currentTimeMillis());
+            long delay = Math.max(0, at - System.currentTimeMillis());
+            android.content.ComponentName component = new android.content.ComponentName(this, GoiJobService.class);
+            android.app.job.JobInfo.Builder builder =
+                    new android.app.job.JobInfo.Builder(jobId, component)
+                            .setMinimumLatency(delay)
+                            .setOverrideDeadline(delay + 60000)
+                            .setPersisted(true);
+            scheduler.schedule(builder.build());
+        } catch (Exception ignored) {
+        }
+    }
+
     // startSystemPoll asks the app for the two things only it knows: the bar
     // icon colour, which it reads from what it draws behind each bar, and the
     // keyboard the focused field asks for. Polling is the return path, so
@@ -2267,6 +2421,10 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                     goiLocationEnabled(locOn);
                 }
                 goiSetExtraSensors(goiSensorsWanted() != 0);
+                String jobReq;
+                while ((jobReq = goiJobRequest()) != null) {
+                    handleBackgroundJobRequest(jobReq);
+                }
                 String pick = goiFileRequest();
                 if (pick != null) {
                     openFilePicker(pick);

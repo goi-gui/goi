@@ -320,6 +320,8 @@ func (a *App) frame() {
 			a.reportError(err)
 		}
 	}
+	pumpBackgroundTaskActions()
+	initBackgroundJobPump()
 	// Setup effects run next, on the same frame and before layout, so a value
 	// one of them writes is in this frame's paint.
 	if a.setupPump != nil {
