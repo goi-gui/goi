@@ -15,11 +15,12 @@ type TrayIcon struct {
 
 // TrayItem is one row of a tray menu.
 type TrayItem struct {
-	ID       string
-	Label    string
-	Disabled bool
-	Checked  bool
-	Submenu  []TrayItem
+	ID        string
+	Label     string
+	Disabled  bool
+	Checked   bool
+	Separator bool
+	Submenu   []TrayItem
 }
 
 // SetTray is not available in the browser.

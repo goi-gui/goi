@@ -315,9 +315,10 @@ func goStringAt(p uintptr) string {
 	if p == 0 {
 		return ""
 	}
+	base := *(*unsafe.Pointer)(unsafe.Pointer(&p))
 	var out []byte
 	for i := uintptr(0); i < 1<<16; i++ {
-		b := *(*byte)(unsafe.Pointer(p + i))
+		b := *(*byte)(unsafe.Add(base, i))
 		if b == 0 {
 			break
 		}
