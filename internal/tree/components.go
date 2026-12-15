@@ -1773,6 +1773,15 @@ type Code struct {
 	// insert that many spaces instead of a tab character.
 	TabSize      Prop[float64]
 	InsertSpaces Prop[bool]
+	// ExtraCarets are additional byte offsets edited together with the primary
+	// caret, and BoxSelect marks a rectangular column selection between the
+	// anchor and caret cells.
+	ExtraCarets   []int
+	BoxSelect     bool
+	BoxAnchorLine int
+	BoxAnchorCol  int
+	BoxCaretLine  int
+	BoxCaretCol   int
 }
 
 // Kind implements Node.

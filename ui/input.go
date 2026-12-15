@@ -4240,6 +4240,29 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 	if f == nil {
 		return
 	}
+	if code, ok := f.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
+		!code.ReadOnly.Get() && !code.Disabled.Get() {
+		if (k == tree.KeyDown || k == tree.KeyUp) && mods.Ctrl && mods.Alt && !mods.Shift {
+			dir := 1
+			if k == tree.KeyUp {
+				dir = -1
+			}
+			i.addCodeCursorVertical(f, code, dir)
+			return
+		}
+		if mods.Alt && mods.Shift {
+			if i.extendCodeBox(f, code, k) {
+				return
+			}
+		}
+		if k == tree.KeyEscape && (len(code.ExtraCarets) > 0 || code.BoxSelect) {
+			code.ExtraCarets = nil
+			code.BoxSelect = false
+			f.Base().MarkDirty(tree.DirtyPaint)
+			i.markDirty()
+			return
+		}
+	}
 	if sel, ok := f.Base().Node().(*tree.Select); ok && sel.Searchable.Get() {
 		if i.searchSelectKey(sel, k) {
 			return
@@ -6556,6 +6579,12 @@ func (i *interactor) deleteBefore(f *tree.Component) {
 	}
 	if code, ok := f.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
 		!code.ReadOnly.Get() && !code.Disabled.Get() {
+		if code.BoxSelect && i.editCodeBox(f, code, s, "", true, false) {
+			return
+		}
+		if len(code.ExtraCarets) > 0 && i.deleteCodeMulti(f, code, s, true) {
+			return
+		}
 		if start, end, ok := codePairDelete(s, c); ok {
 			i.applyEdit(f, s[:start]+s[end:], start)
 			return
@@ -6576,6 +6605,15 @@ func (i *interactor) deleteAfter(f *tree.Component) {
 	c := f.Caret
 	if c >= len(s) {
 		return
+	}
+	if code, ok := f.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
+		!code.ReadOnly.Get() && !code.Disabled.Get() {
+		if code.BoxSelect && i.editCodeBox(f, code, s, "", false, true) {
+			return
+		}
+		if len(code.ExtraCarets) > 0 && i.deleteCodeMulti(f, code, s, false) {
+			return
+		}
 	}
 	n := nextRune(s, c)
 	ns, caret := s[:c]+s[n:], c
@@ -7193,6 +7231,10 @@ func isMultiline(c *tree.Component) bool {
 // shift-click extends, double click selects a word, triple click selects all.
 func (i *interactor) pressText(f *tree.Component, x, y float64, shift bool) {
 	i.closeSelMenu()
+	if code, ok := f.Base().Node().(*tree.Code); ok {
+		code.ExtraCarets = nil
+		code.BoxSelect = false
+	}
 	idx := i.indexAtXY(f, x, y)
 	now := time.Now()
 	multi := f == i.lastField && now.Sub(i.lastClick) < 400*time.Millisecond &&
@@ -7381,10 +7423,18 @@ func (i *interactor) insert(f *tree.Component, text string) {
 		a, b = x, y
 	}
 	if code, ok := f.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
-		!code.ReadOnly.Get() && !code.Disabled.Get() && utf8.RuneCountInString(text) == 1 {
-		r, _ := utf8.DecodeRuneInString(text)
-		if i.insertCodeRune(f, s, a, b, r) {
+		!code.ReadOnly.Get() && !code.Disabled.Get() {
+		if code.BoxSelect && i.editCodeBox(f, code, s, text, false, false) {
 			return
+		}
+		if a == b && len(code.ExtraCarets) > 0 && i.insertCodeMulti(f, code, s, text) {
+			return
+		}
+		if utf8.RuneCountInString(text) == 1 {
+			r, _ := utf8.DecodeRuneInString(text)
+			if i.insertCodeRune(f, s, a, b, r) {
+				return
+			}
 		}
 	}
 	ns, caret := s[:a]+text+s[b:], a+len(text)

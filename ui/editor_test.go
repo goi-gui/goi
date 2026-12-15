@@ -167,6 +167,53 @@ func TestCodeAutoIndentAndPairs(t *testing.T) {
 	}
 }
 
+// TestCodeMultiCursorAndColumnSelection: Ctrl+Alt+Up/Down adds carets on other
+// lines, Alt+Shift+arrows builds a column box, and edits apply to every caret.
+func TestCodeMultiCursorAndColumnSelection(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	Column {
+		Code { id: code language: text editable: true text: "" width: 320 height: 160 }
+	}
+}`, 400, 220)
+	code := MustByID[*Code](win, "code")
+	in.focus = code.M3()
+	in.kbd = code
+	code.Text.Set("a\nb\nc")
+	code.MoveCaret(1, false)
+	in.key(tree.KeyDown, Mods{Ctrl: true, Alt: true})
+	if len(code.ExtraCarets) != 1 || code.Caret != 3 {
+		t.Fatalf("multi-cursor add: caret=%d extras=%v", code.Caret, code.ExtraCarets)
+	}
+	in.Char('!')
+	if got := code.Text.Get(); got != "a!\nb!\nc" {
+		t.Fatalf("multi insert = %q", got)
+	}
+	if code.Caret != 5 || len(code.ExtraCarets) != 1 || code.ExtraCarets[0] != 2 {
+		t.Fatalf("after multi insert caret=%d extras=%v", code.Caret, code.ExtraCarets)
+	}
+	in.key(tree.KeyBackspace, Mods{})
+	if got := code.Text.Get(); got != "a\nb\nc" {
+		t.Fatalf("multi delete = %q", got)
+	}
+
+	code.Text.Set("abc\ndef\nghi")
+	code.MoveCaret(1, false)
+	code.ExtraCarets = nil
+	in.key(tree.KeyDown, Mods{Alt: true, Shift: true})
+	in.key(tree.KeyRight, Mods{Alt: true, Shift: true})
+	if !code.BoxSelect || code.BoxAnchorLine != 0 || code.BoxCaretLine != 1 ||
+		code.BoxAnchorCol != 1 || code.BoxCaretCol != 2 {
+		t.Fatalf("box selection = %+v", code)
+	}
+	in.Char('X')
+	if got := code.Text.Get(); got != "aXc\ndXf\nghi" {
+		t.Fatalf("column replace = %q", got)
+	}
+	if code.BoxSelect {
+		t.Fatal("box selection stayed active after editing")
+	}
+}
+
 // TestCodeLineNumbersClickMapping: with the numbered gutter enabled a click on
 // the code text still maps to the rune under the pointer, not to the gutter.
 func TestCodeLineNumbersClickMapping(t *testing.T) {

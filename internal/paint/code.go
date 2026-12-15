@@ -407,6 +407,61 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		}
 		l.codeLine(src, ln, spans, st, body, box, y, advance, textClip)
 	}
+	if editable && c.Focused && code.BoxSelect {
+		aLine, bLine := code.BoxAnchorLine, code.BoxCaretLine
+		if aLine > bLine {
+			aLine, bLine = bLine, aLine
+		}
+		aCol, bCol := code.BoxAnchorCol, code.BoxCaretCol
+		if aCol > bCol {
+			aCol, bCol = bCol, aCol
+		}
+		for row := aLine; row <= bLine; row++ {
+			if row < 0 || row >= len(lines) {
+				continue
+			}
+			y := box.Y + float64(row)*st.LineHeight - shift
+			if y+st.LineHeight <= box.Y || y >= box.Bottom() {
+				continue
+			}
+			runes := []rune(lines[row].Text)
+			ca, cb := clampInt(aCol, 0, len(runes)), clampInt(bCol, 0, len(runes))
+			if cb > ca {
+				x0 := box.X + advance(string(runes[:ca]))
+				x1 := box.X + advance(string(runes[:cb]))
+				l.fillRect(tree.Rect{X: x0, Y: y + st.LineHeight*0.1, W: x1 - x0, H: st.LineHeight * 0.8},
+					withAlpha(col.Primary, m3.SelectionOpacity), 2, 0, 0, textClip)
+			} else {
+				x := box.X + advance(string(runes[:ca]))
+				l.fillRect(tree.Rect{X: x, Y: y + 3, W: 2, H: st.LineHeight - 6}, col.Primary, 0, 0, 0, textClip)
+			}
+		}
+	}
+	if editable && c.Focused && c.CaretBlink {
+		for _, extra := range code.ExtraCarets {
+			line := 0
+			for i, ln := range rawLines {
+				if extra >= ln.Start && extra <= ln.End {
+					line = i
+					break
+				}
+			}
+			prefix := ""
+			if line < len(rawLines) {
+				end := clampInt(extra-rawLines[line].Start, 0, len(rawLines[line].Text))
+				prefix = CodeExpandLine(rawLines[line].Text[:end], tabs)
+			}
+			x := box.X + advance(prefix)
+			y := box.Y + float64(line)*st.LineHeight - shift
+			if y+st.LineHeight > box.Y && y < box.Bottom() {
+				l.Ops = append(l.Ops, Op{
+					Kind: Fill, Shape: RoundedRect,
+					Rect:  [4]float32{float32(x), float32(y + 3), 2, float32(st.LineHeight - 6)},
+					Color: col.Primary, Clip: clipArr(textClip),
+				})
+			}
+		}
+	}
 	if editable && c.Focused && c.CaretBlink {
 		line := 0
 		for i, ln := range rawLines {
