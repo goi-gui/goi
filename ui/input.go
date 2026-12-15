@@ -4566,7 +4566,11 @@ func (i *interactor) imeSync() {
 		for idx, ln := range lines {
 			if f.Caret >= ln.Start && f.Caret <= ln.End {
 				line = idx
-				x = i.textWidth(ln.Text[:clampRune(ln.Text, f.Caret-ln.Start)])
+				prefix := ln.Text[:clampRune(ln.Text, f.Caret-ln.Start)]
+				if n.Kind() == "Code" {
+					prefix = paint.CodeExpandLine(prefix)
+				}
+				x = i.textWidth(prefix)
 				break
 			}
 		}
@@ -6998,15 +7002,21 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 	}
 	measure := func(t string) float64 { return i.fieldWidth(f, t) }
 	size, _ := lineFieldSize(i.focusNode(f))
+	isCode := i.focusNode(f).Kind() == "Code"
 	cur, x, curW := 0, 0.0, 0.0
 	for idx, ln := range lines {
 		if f.Caret >= ln.Start && f.Caret <= ln.End {
 			cur = idx
+			lineText := ln.Text
 			local := clampRune(ln.Text, f.Caret-ln.Start)
-			if cm := i.fieldLineMap(f, ln.Text, ln.Start, size); cm != nil {
+			if isCode {
+				lineText = paint.CodeExpandLine(ln.Text)
+				local = paint.CodeDisplayIndex(ln.Text, local)
+			}
+			if cm := i.fieldLineMap(f, lineText, ln.Start, size); cm != nil {
 				x, curW = cm.CaretX(local), cm.LineWidth()
 			} else {
-				x, curW = text.CaretX(ln.Text, local, measure)
+				x, curW = text.CaretX(lineText, local, measure)
 			}
 			break
 		}
@@ -7016,26 +7026,33 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 		return
 	}
 	target := lines[next]
+	targetText := target.Text
+	if isCode {
+		targetText = paint.CodeExpandLine(target.Text)
+	}
 	var targetW float64
 	var stops []text.CaretStop
-	if cm := i.fieldLineMap(f, target.Text, target.Start, size); cm != nil {
+	if cm := i.fieldLineMap(f, targetText, target.Start, size); cm != nil {
 		targetW = cm.LineWidth()
 		stops = cm.Stops()
 	} else {
-		targetW = measure(target.Text)
-		stops = text.CaretStops(target.Text, measure)
+		targetW = measure(targetText)
+		stops = text.CaretStops(targetText, measure)
 	}
 	want := x
 	if i.windowRTL() {
 		want = x + targetW - curW
 	}
-	best, bestD := target.Start, math.Inf(1)
+	best, bestD := 0, math.Inf(1)
 	for _, stop := range stops {
 		if d := math.Abs(stop.X - want); d < bestD {
-			best, bestD = target.Start+stop.Index, d
+			best, bestD = stop.Index, d
 		}
 	}
-	i.caretTo(f, best, extend)
+	if isCode {
+		best = paint.CodeRawIndex(target.Text, best)
+	}
+	i.caretTo(f, target.Start+best, extend)
 }
 
 // areaFilled reports whether a multiline field uses the filled variant, whose
@@ -7088,10 +7105,15 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 		li = len(lines) - 1
 	}
 	line := lines[li]
+	isCode := n.Kind() == "Code"
+	lineText := line.Text
+	if isCode {
+		lineText = paint.CodeExpandLine(line.Text)
+	}
 	measure := func(t string) float64 { return i.fieldWidth(f, t) }
 	size, _ := lineFieldSize(n)
-	cmap := i.fieldLineMap(f, line.Text, line.Start, size)
-	lineW := measure(line.Text)
+	cmap := i.fieldLineMap(f, lineText, line.Start, size)
+	lineW := measure(lineText)
 	if cmap != nil {
 		lineW = cmap.LineWidth()
 	}
@@ -7103,7 +7125,10 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 	if cmap != nil {
 		best = cmap.IndexAt(x - lineLeft)
 	} else {
-		best = text.CaretIndexAt(line.Text, x-lineLeft, measure)
+		best = text.CaretIndexAt(lineText, x-lineLeft, measure)
+	}
+	if isCode {
+		best = paint.CodeRawIndex(line.Text, best)
 	}
 	return line.Start + best
 }
@@ -7457,8 +7482,14 @@ func (i *interactor) visualCaretNeighbor(f *tree.Component, dir int) (int, bool)
 	if f.Caret < start || f.Caret > end {
 		return 0, false
 	}
-	line := s[start:end]
-	caret := clampRune(line, f.Caret-start)
+	lineRaw := s[start:end]
+	isCode := f.Base().Node().Kind() == "Code"
+	line := lineRaw
+	caret := clampRune(lineRaw, f.Caret-start)
+	if isCode {
+		line = paint.CodeExpandLine(lineRaw)
+		caret = paint.CodeDisplayIndex(lineRaw, caret)
+	}
 	measure := func(t string) float64 { return i.fieldWidth(f, t) }
 	size, _ := lineFieldSize(i.focusNode(f))
 	var curX, lineW float64
@@ -7480,6 +7511,9 @@ func (i *interactor) visualCaretNeighbor(f *tree.Component, dir int) (int, bool)
 			}
 		}
 		if best >= 0 {
+			if isCode {
+				best = paint.CodeRawIndex(lineRaw, best)
+			}
 			return start + best, true
 		}
 	} else {
@@ -7490,6 +7524,9 @@ func (i *interactor) visualCaretNeighbor(f *tree.Component, dir int) (int, bool)
 			}
 		}
 		if best >= 0 {
+			if isCode {
+				best = paint.CodeRawIndex(lineRaw, best)
+			}
 			return start + best, true
 		}
 	}

@@ -1,6 +1,8 @@
 package paint
 
 import (
+	"strings"
+
 	"github.com/goi-gui/goi/internal/highlight"
 	"github.com/goi-gui/goi/internal/m3"
 	"github.com/goi-gui/goi/internal/text"
@@ -38,6 +40,62 @@ func CodeStyle() m3.TextStyle {
 	st.Size = codeSize
 	st.LineHeight = codeSize * 1.55
 	return st
+}
+
+const codeTabSpaces = "    "
+
+// CodeExpandLine expands tabs in one raw source line the way Code paints it.
+func CodeExpandLine(s string) string {
+	if !strings.ContainsRune(s, '\t') {
+		return s
+	}
+	return strings.ReplaceAll(s, "\t", codeTabSpaces)
+}
+
+// CodeDisplayIndex maps a byte offset in a raw line to the expanded line the
+// painter and caret shaper use.
+func CodeDisplayIndex(raw string, rawPos int) int {
+	if rawPos <= 0 {
+		return 0
+	}
+	if rawPos > len(raw) {
+		rawPos = len(raw)
+	}
+	off := 0
+	for i := 0; i < rawPos; i++ {
+		if raw[i] == '\t' {
+			off += len(codeTabSpaces)
+		} else {
+			off++
+		}
+	}
+	return off
+}
+
+// CodeRawIndex maps a byte offset in the expanded line back to the raw line,
+// snapping a point inside a tab to the nearer tab boundary.
+func CodeRawIndex(raw string, dispPos int) int {
+	if dispPos <= 0 {
+		return 0
+	}
+	d := 0
+	for i := 0; i < len(raw); i++ {
+		w := 1
+		if raw[i] == '\t' {
+			w = len(codeTabSpaces)
+		}
+		if dispPos < d+w {
+			if dispPos-d <= w/2 {
+				return i
+			}
+			return i + 1
+		}
+		d += w
+		if dispPos == d {
+			return i + 1
+		}
+	}
+	return len(raw)
 }
 
 // CodeLines splits a code block's source on hard line breaks. A code block does
@@ -147,8 +205,21 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if y+st.LineHeight <= box.Y+1 || y >= box.Bottom() {
 			continue
 		}
-		if selA != selB && ln.End > selA && ln.Start < selB {
-			l.codeSelection(ln, selA, selB, st, box, y, advance, textClip)
+		if selA != selB {
+			from, to := 0, 0
+			if editable {
+				if i < len(rawLines) && rawLines[i].End > selA && rawLines[i].Start < selB {
+					raw := rawLines[i]
+					from = CodeDisplayIndex(raw.Text, clampInt(selA-raw.Start, 0, len(raw.Text)))
+					to = CodeDisplayIndex(raw.Text, clampInt(selB-raw.Start, 0, len(raw.Text)))
+				}
+			} else if ln.End > selA && ln.Start < selB {
+				from = clampInt(selA-ln.Start, 0, len(ln.Text))
+				to = clampInt(selB-ln.Start, 0, len(ln.Text))
+			}
+			if from != to {
+				l.codeSelection(ln.Text, from, to, st, box, y, advance, textClip)
+			}
 		}
 		l.codeLine(src, ln, spans, st, body, box, y, advance, textClip)
 	}
@@ -163,7 +234,7 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		prefix := ""
 		if line < len(rawLines) {
 			end := clampInt(c.Caret-rawLines[line].Start, 0, len(rawLines[line].Text))
-			prefix = rawLines[line].Text[:end]
+			prefix = CodeExpandLine(rawLines[line].Text[:end])
 		}
 		x := box.X + advance(prefix)
 		y := box.Y + float64(line)*st.LineHeight - shift
@@ -184,19 +255,58 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.ripple(c, btn, m3.ShapeSmall, col.OnSecondaryContainer, intersect(clip, btn))
 		l.iconIn("content_copy", 18, col.OnSecondaryContainer, btn.X+btn.W/2, btn.Y+btn.H/2, clip)
 	}
+	if thumb, ok := codeScrollbarThumb(c, r, maxScroll); ok {
+		color := c.Base().ScrollbarColor()
+		if color == 0 {
+			color = withAlpha(col.OnSurfaceVariant, 0.4)
+		}
+		l.fillRect(thumb, color, c.Base().ScrollbarWidth()/2, 0, 0, clip)
+	}
+}
+
+// codeScrollbarThumb returns the proportional pill for a scrolled Code box.
+func codeScrollbarThumb(c *tree.Component, r tree.Rect, maxScroll float64) (tree.Rect, bool) {
+	if maxScroll <= 0 {
+		return tree.Rect{}, false
+	}
+	box := CodeBox(r)
+	view := box.H
+	if view <= 0 {
+		return tree.Rect{}, false
+	}
+	thumb := view * view / (view + maxScroll)
+	if thumb < tree.ScrollbarMinLength {
+		thumb = tree.ScrollbarMinLength
+	}
+	if thumb > view {
+		thumb = view
+	}
+	frac := c.TextScroll / maxScroll
+	if frac < 0 {
+		frac = 0
+	} else if frac > 1 {
+		frac = 1
+	}
+	w := c.Base().ScrollbarWidth()
+	return tree.Rect{
+		X: box.Right() - w - tree.ScrollbarInset,
+		Y: box.Y + (view-thumb)*frac,
+		W: w,
+		H: thumb,
+	}, true
 }
 
 // codeSelection draws the highlight for a byte range on one line.
-func (l *List) codeSelection(ln text.Line, a, b int, st m3.TextStyle, box tree.Rect, y float64,
+func (l *List) codeSelection(line string, from, to int, st m3.TextStyle, box tree.Rect, y float64,
 	advance func(string) float64, clip tree.Rect,
 ) {
-	from := clampInt(a-ln.Start, 0, len(ln.Text))
-	to := clampInt(b-ln.Start, 0, len(ln.Text))
+	from = clampInt(from, 0, len(line))
+	to = clampInt(to, 0, len(line))
 	if from == to {
 		return
 	}
-	x0 := advance(ln.Text[:from])
-	x1 := advance(ln.Text[:to])
+	x0 := advance(line[:from])
+	x1 := advance(line[:to])
 	if x1 < x0 {
 		x0, x1 = x1, x0
 	}

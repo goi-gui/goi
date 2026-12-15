@@ -113,7 +113,7 @@ func (i *interactor) codeIndexAt(code *tree.Code, x, y float64) int {
 	if len(lines) == 0 {
 		return 0
 	}
-	li := int((y - box.Y) / st.LineHeight)
+	li := int((y - box.Y + code.TextScroll) / st.LineHeight)
 	if li < 0 {
 		li = 0
 	}

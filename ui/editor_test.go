@@ -124,6 +124,73 @@ func TestCodeWheelScrollsView(t *testing.T) {
 	}
 }
 
+// TestEditableCodeClickAndDragWithTabs: clicks and drags on tab-indented lines
+// map to raw byte offsets even after the view has been wheel-scrolled.
+func TestEditableCodeClickAndDragWithTabs(t *testing.T) {
+	lib, meas, face := realFaceHelpers(t)
+	lines := make([]string, 40)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("\tline%02d", i)
+	}
+	text := strings.Join(lines, "\n")
+	_, win, in := inputFixture(t, fmt.Sprintf(`Window {
+	Column {
+		Code {
+			id:       code
+			language: text
+			editable: true
+			width:    420
+			height:   160
+			text:     %q
+		}
+	}
+}`, text), 460, 220)
+	in.measure, in.caretFace = meas, face
+	layout.New(textMeasurer{lib: lib}).Layout(win.tree.Root, 460, 220)
+	code := MustByID[*Code](win, "code")
+	box := paint.CodeBox(absoluteRect(code))
+	st := paint.CodeStyle()
+	lh := st.LineHeight
+	in.MouseMove(box.X+20, box.Y+20)
+	for i := 0; i < 5; i++ {
+		in.Scroll(0, -1, false)
+	}
+	if code.TextScroll <= 0 {
+		t.Fatalf("did not scroll: TextScroll = %v", code.TextScroll)
+	}
+	lineAt := func(i int) float64 {
+		return box.Y + float64(i+1)*lh - code.TextScroll - lh/2
+	}
+	first := int((code.TextScroll + lh/2) / lh)
+	clickLine := first + 2
+	clickAt(in, box.X+meas("    line", st.Size, 400), lineAt(clickLine))
+	lineStart := 0
+	for i := 0; i < clickLine; i++ {
+		lineStart += len(lines[i]) + 1
+	}
+	if want := lineStart + 5; code.Caret != want {
+		t.Fatalf("click caret = %d, want %d", code.Caret, want)
+	}
+	dragEnd := clickLine + 2
+	in.lastField, in.lastClick = nil, time.Time{}
+	dragX := box.X + meas("    line", st.Size, 400)
+	in.MouseDown(box.X+1, lineAt(clickLine), 0, false)
+	in.MouseMove(dragX, lineAt(dragEnd))
+	in.MouseUp(dragX, lineAt(dragEnd), 0)
+	a, b, ok := code.Selection()
+	if !ok {
+		t.Fatal("drag did not select text")
+	}
+	endStart := lineStart
+	for i := clickLine; i < dragEnd; i++ {
+		endStart += len(lines[i]) + 1
+	}
+	want := strings.Join(lines[clickLine:dragEnd], "\n") + "\n\tline"
+	if got := text[a:b]; got != want {
+		t.Fatalf("selected %q, want %q (from line %d to %d)", got, want, clickLine, dragEnd)
+	}
+}
+
 // TestRichTextEditorFormatting: Ctrl+B/I/U style the selected range, typing
 // keeps the run it starts in, and Spans reports the coalesced runs.
 func TestRichTextEditorFormatting(t *testing.T) {
