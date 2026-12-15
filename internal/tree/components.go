@@ -1763,21 +1763,28 @@ type Code struct {
 	hlLang, hlText string
 	hlSrc          string
 	hlSpans        []highlight.Span
+	hlTabs         int
 	Editable       Prop[bool]
 	// LineNumbers draws a numbered gutter beside editable code, and
 	// HighlightCurrentLine tints the caret's line behind the text.
 	LineNumbers          Prop[bool]
 	HighlightCurrentLine Prop[bool]
+	// TabSize is the columns a tab expands to, and InsertSpaces makes Tab
+	// insert that many spaces instead of a tab character.
+	TabSize      Prop[float64]
+	InsertSpaces Prop[bool]
 }
 
 // Kind implements Node.
 func (*Code) Kind() string { return "Code" }
 
 func (c *Code) namedProps() []NamedProp {
-	return append(c.propsExcept("Code", "editable", "lineNumbers", "highlightCurrentLine"),
+	return append(c.propsExcept("Code", "editable", "lineNumbers", "highlightCurrentLine", "tabSize", "insertSpaces"),
 		BoolProp(&c.NodeBase, "editable", DirtyPaint, &c.Editable),
 		BoolProp(&c.NodeBase, "lineNumbers", DirtyLayout, &c.LineNumbers),
-		BoolProp(&c.NodeBase, "highlightCurrentLine", DirtyPaint, &c.HighlightCurrentLine))
+		BoolProp(&c.NodeBase, "highlightCurrentLine", DirtyPaint, &c.HighlightCurrentLine),
+		NumberProp(&c.NodeBase, "tabSize", DirtyLayout, &c.TabSize),
+		BoolProp(&c.NodeBase, "insertSpaces", DirtyLayout, &c.InsertSpaces))
 }
 
 // Source is the text the block draws. Tabs are expanded here because the font
@@ -1798,11 +1805,15 @@ func (c *Code) Spans() []highlight.Span {
 
 func (c *Code) highlight() (string, []highlight.Span) {
 	raw, lang := c.Text.Get(), c.Language.Get()
-	if raw == c.hlText && lang == c.hlLang {
+	tabs := int(c.TabSize.Get())
+	if tabs < 1 {
+		tabs = 4
+	}
+	if raw == c.hlText && lang == c.hlLang && tabs == c.hlTabs {
 		return c.hlSrc, c.hlSpans
 	}
-	c.hlText, c.hlLang = raw, lang
-	c.hlSrc = strings.ReplaceAll(raw, "\t", "    ")
+	c.hlText, c.hlLang, c.hlTabs = raw, lang, tabs
+	c.hlSrc = strings.ReplaceAll(raw, "\t", strings.Repeat(" ", tabs))
 	c.hlSpans = highlight.Spans(c.hlSrc, lang)
 	return c.hlSrc, c.hlSpans
 }

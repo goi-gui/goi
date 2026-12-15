@@ -41,7 +41,7 @@ func TestCodeEditing(t *testing.T) {
 	in.Char('x')
 	in.key(tree.KeyTab, Mods{})
 	in.Char('y')
-	if code.Text.Get() != "package main!\nx  y" {
+	if code.Text.Get() != "package main!\nx    y" {
 		t.Fatalf("after newline/tab: %q", code.Text.Get())
 	}
 	if len(edits) < 3 {
@@ -83,6 +83,39 @@ func TestCodeClickCaretMatchesGlyphs(t *testing.T) {
 	}
 }
 
+// TestCodeTabSizeAndInsertSpaces: tabSize sets the visual tab columns and Tab
+// inserts that many spaces or one tab character depending on insertSpaces.
+func TestCodeTabSizeAndInsertSpaces(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	Column {
+		Code { id: code language: go editable: true text: "" width: 320 height: 140 tabSize: 2 }
+	}
+}`, 400, 220)
+	code := MustByID[*Code](win, "code")
+	in.focus = code.M3()
+	in.kbd = code
+	code.Text.Set("if x {")
+	code.MoveCaret(len(code.Text.Get()), false)
+	in.key(tree.KeyEnter, Mods{})
+	if got := code.Text.Get(); got != "if x {\n  " {
+		t.Fatalf("auto-indent with tabSize 2 = %q", got)
+	}
+	code.InsertSpaces.Set(false)
+	code.Text.Set("a")
+	code.MoveCaret(1, false)
+	in.key(tree.KeyTab, Mods{})
+	if got := code.Text.Get(); got != "a\t" {
+		t.Fatalf("Tab with insertSpaces off = %q", got)
+	}
+	if got := code.Source(); got != "a  " {
+		t.Fatalf("Source with tabSize 2 = %q, want %q", got, "a  ")
+	}
+	code.TabSize.Set(4)
+	if got := code.Source(); got != "a    " {
+		t.Fatalf("Source with tabSize 4 = %q", got)
+	}
+}
+
 // TestCodeAutoIndentAndPairs: Enter copies indentation and opens a block, and
 // typing brackets/quotes auto-closes, skips closers and deletes empty pairs.
 func TestCodeAutoIndentAndPairs(t *testing.T) {
@@ -97,21 +130,21 @@ func TestCodeAutoIndentAndPairs(t *testing.T) {
 	code.Text.Set("if x {")
 	code.MoveCaret(len(code.Text.Get()), false)
 	in.key(tree.KeyEnter, Mods{})
-	if got := code.Text.Get(); got != "if x {\n  " {
+	if got := code.Text.Get(); got != "if x {\n    " {
 		t.Fatalf("auto-indent = %q", got)
 	}
-	if code.Caret != len("if x {\n  ") {
+	if code.Caret != len("if x {\n    ") {
 		t.Fatalf("caret after indent = %d", code.Caret)
 	}
 
 	code.Text.Set("{}")
 	code.MoveCaret(1, false)
 	in.key(tree.KeyEnter, Mods{})
-	if got := code.Text.Get(); got != "{\n  \n}" {
+	if got := code.Text.Get(); got != "{\n    \n}" {
 		t.Fatalf("enter between braces = %q", got)
 	}
-	if code.Caret != 4 {
-		t.Fatalf("caret between braces = %d, want 4", code.Caret)
+	if code.Caret != 6 {
+		t.Fatalf("caret between braces = %d, want 6", code.Caret)
 	}
 
 	code.Text.Set("")

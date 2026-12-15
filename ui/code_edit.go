@@ -9,7 +9,18 @@ import (
 )
 
 // codeIndentUnit is the indentation one level adds in an editable Code block.
-const codeIndentUnit = "  "
+const codeIndentUnit = "    "
+
+func codeIndentFor(code *tree.Code) string {
+	tabs := int(code.TabSize.Get())
+	if tabs < 1 {
+		tabs = 4
+	}
+	if code.InsertSpaces.Get() {
+		return strings.Repeat(" ", tabs)
+	}
+	return "\t"
+}
 
 func codeOpenCloser(r rune) (rune, bool) {
 	switch r {
@@ -130,7 +141,11 @@ func (i *interactor) insertCodeNewline(f *tree.Component) {
 	if x, y, ok := f.Selection(); ok {
 		a, b = x, y
 	}
-	ins, off := codeNewlineInsert(s, a, codeIndentUnit)
+	unit := codeIndentUnit
+	if code, ok := f.Base().Node().(*tree.Code); ok {
+		unit = codeIndentFor(code)
+	}
+	ins, off := codeNewlineInsert(s, a, unit)
 	ns := s[:a] + ins + s[b:]
 	i.applyEdit(f, ns, a+off)
 }

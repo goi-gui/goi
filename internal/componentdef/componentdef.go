@@ -206,7 +206,7 @@ var props = map[string][]string{
 	"RichTextEditor":   {"text", "placeholder", "disabled", "readOnly", "keyboardType", "autoFocus"},
 	"Select":           {"label", "placeholder", "options", "selectedIndex", "selectedIndices", "multiple", "searchable", "open", "supporting", "error", "variant", "disabled", "readOnly", "leadingIcon", "filledIcon", "filledLeadingIcon"},
 	"TransferList":     {"options", "selectedIndices", "sourceLabel", "targetLabel"},
-	"Code":             {"text", "language", "variant", "showCopy", "editable", "lineNumbers", "highlightCurrentLine"},
+	"Code":             {"text", "language", "variant", "showCopy", "editable", "lineNumbers", "highlightCurrentLine", "tabSize", "insertSpaces"},
 	"Terminal":         {"fontSize", "scrollback", "foreground"},
 	"WebView":          {"src", "html", "baseURL", "userAgent", "zoom", "devtools"},
 	"Markdown":         {"text"},
@@ -351,6 +351,7 @@ var kindDefaults = map[string]map[string]any{
 	"Stepper":      {"active": 0.0, "orientation": "horizontal", "linear": true},
 	"TransferList": {"sourceLabel": "Available", "targetLabel": "Selected"},
 	"QRCode":       {"errorCorrection": "medium"},
+	"Code":         {"tabSize": 4.0, "insertSpaces": true},
 }
 
 // slots lists the child slots a built-in component declares, by bare name. A
@@ -438,7 +439,7 @@ func TypeOfFor(kind, name string) PropType {
 // TypeOf returns the literal type of a component property.
 func TypeOf(name string) PropType {
 	switch name {
-	case "disabled", "readOnly", "checked", "selected", "expanded", "show", "showCopy", "showTooltip", "animated", "lineNumbers", "highlightCurrentLine", "obscureText", "autoFocus", "resizable", "wrap", "truncate", "devtools", "error", "open", "multiple", "searchable", "editable",
+	case "disabled", "readOnly", "checked", "selected", "expanded", "show", "showCopy", "showTooltip", "animated", "lineNumbers", "highlightCurrentLine", "insertSpaces", "obscureText", "autoFocus", "resizable", "wrap", "truncate", "devtools", "error", "open", "multiple", "searchable", "editable",
 		"filledIcon", "filledLeadingIcon", "filledTrailingIcon", "linear", "zoomable", "brushable",
 		"sortable", "numeric", "striped", "showHeader", "stickyHeader", "sortAscending",
 		"grid", "axis", "legend", "values", "stacked", "horizontal", "smooth", "points",
@@ -447,7 +448,7 @@ func TypeOf(name string) PropType {
 	case "value", "end", "center", "min", "max", "step", "length", "spacing", "gap", "size", "hourFormat", "separatorSize",
 		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink", "frozenColumns", "active",
 		"innerRadius", "startAngle", "thickness", "zoom",
-		"barRadius", "barGap", "barBorderThickness", "fontSize", "scrollback",
+		"barRadius", "barGap", "barBorderThickness", "fontSize", "scrollback", "tabSize",
 		"leadingIconSize", "leadingIconWidth", "leadingIconHeight",
 		"trailingIconSize", "trailingIconWidth", "trailingIconHeight",
 		"iconSize", "iconWidth", "iconHeight",

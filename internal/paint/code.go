@@ -71,29 +71,52 @@ func CodeStyle() m3.TextStyle {
 	return st
 }
 
-const codeTabSpaces = "    "
+// CodeDefaultTabSize is how many columns a tab expands to when no tabSize is
+// given or the Code block leaves it unset.
+const CodeDefaultTabSize = 4
+
+func codeTabWidth(tabSize []int) int {
+	if len(tabSize) > 0 && tabSize[0] > 0 {
+		return tabSize[0]
+	}
+	return CodeDefaultTabSize
+}
+
+// CodeTabSize returns a Code block's effective tab width.
+func CodeTabSize(c *tree.Component) int {
+	if c == nil {
+		return CodeDefaultTabSize
+	}
+	if code, ok := c.Node().(*tree.Code); ok {
+		if n := int(code.TabSize.Get()); n > 0 {
+			return n
+		}
+	}
+	return CodeDefaultTabSize
+}
 
 // CodeExpandLine expands tabs in one raw source line the way Code paints it.
-func CodeExpandLine(s string) string {
+func CodeExpandLine(s string, tabSize ...int) string {
 	if !strings.ContainsRune(s, '\t') {
 		return s
 	}
-	return strings.ReplaceAll(s, "\t", codeTabSpaces)
+	return strings.ReplaceAll(s, "\t", strings.Repeat(" ", codeTabWidth(tabSize)))
 }
 
 // CodeDisplayIndex maps a byte offset in a raw line to the expanded line the
 // painter and caret shaper use.
-func CodeDisplayIndex(raw string, rawPos int) int {
+func CodeDisplayIndex(raw string, rawPos int, tabSize ...int) int {
 	if rawPos <= 0 {
 		return 0
 	}
 	if rawPos > len(raw) {
 		rawPos = len(raw)
 	}
+	tabs := codeTabWidth(tabSize)
 	off := 0
 	for i := 0; i < rawPos; i++ {
 		if raw[i] == '\t' {
-			off += len(codeTabSpaces)
+			off += tabs
 		} else {
 			off++
 		}
@@ -103,15 +126,16 @@ func CodeDisplayIndex(raw string, rawPos int) int {
 
 // CodeRawIndex maps a byte offset in the expanded line back to the raw line,
 // snapping a point inside a tab to the nearer tab boundary.
-func CodeRawIndex(raw string, dispPos int) int {
+func CodeRawIndex(raw string, dispPos int, tabSize ...int) int {
 	if dispPos <= 0 {
 		return 0
 	}
+	tabs := codeTabWidth(tabSize)
 	d := 0
 	for i := 0; i < len(raw); i++ {
 		w := 1
 		if raw[i] == '\t' {
-			w = len(codeTabSpaces)
+			w = tabs
 		}
 		if dispPos < d+w {
 			if dispPos-d <= w/2 {
@@ -280,6 +304,7 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if c.TextScroll < 0 {
 		c.TextScroll = 0
 	}
+	tabs := CodeTabSize(c)
 	caretLine := -1
 	if editable {
 		for i, ln := range rawLines {
@@ -332,8 +357,8 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				}
 				raw := rawLines[line]
 				local := pos - raw.Start
-				from := CodeDisplayIndex(raw.Text, local)
-				to := CodeDisplayIndex(raw.Text, local+1)
+				from := CodeDisplayIndex(raw.Text, local, tabs)
+				to := CodeDisplayIndex(raw.Text, local+1, tabs)
 				lineText := lines[line].Text
 				if from > len(lineText) || to > len(lineText) || from >= to {
 					continue
@@ -369,8 +394,8 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			if editable {
 				if i < len(rawLines) && rawLines[i].End > selA && rawLines[i].Start < selB {
 					raw := rawLines[i]
-					from = CodeDisplayIndex(raw.Text, clampInt(selA-raw.Start, 0, len(raw.Text)))
-					to = CodeDisplayIndex(raw.Text, clampInt(selB-raw.Start, 0, len(raw.Text)))
+					from = CodeDisplayIndex(raw.Text, clampInt(selA-raw.Start, 0, len(raw.Text)), tabs)
+					to = CodeDisplayIndex(raw.Text, clampInt(selB-raw.Start, 0, len(raw.Text)), tabs)
 				}
 			} else if ln.End > selA && ln.Start < selB {
 				from = clampInt(selA-ln.Start, 0, len(ln.Text))
@@ -393,7 +418,7 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		prefix := ""
 		if line < len(rawLines) {
 			end := clampInt(c.Caret-rawLines[line].Start, 0, len(rawLines[line].Text))
-			prefix = CodeExpandLine(rawLines[line].Text[:end])
+			prefix = CodeExpandLine(rawLines[line].Text[:end], tabs)
 		}
 		x := box.X + advance(prefix)
 		y := box.Y + float64(line)*st.LineHeight - shift

@@ -4184,7 +4184,15 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		if !mods.Shift && i.focus != nil {
 			if code, ok := i.focus.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
 				!code.ReadOnly.Get() && !code.Disabled.Get() {
-				i.insert(i.focus, "  ")
+				tabs := int(code.TabSize.Get())
+				if tabs < 1 {
+					tabs = 4
+				}
+				if code.InsertSpaces.Get() {
+					i.insert(i.focus, strings.Repeat(" ", tabs))
+				} else {
+					i.insert(i.focus, "\t")
+				}
 				return
 			}
 		}
@@ -4582,7 +4590,7 @@ func (i *interactor) imeSync() {
 				line = idx
 				prefix := ln.Text[:clampRune(ln.Text, f.Caret-ln.Start)]
 				if n.Kind() == "Code" {
-					prefix = paint.CodeExpandLine(prefix)
+					prefix = paint.CodeExpandLine(prefix, paint.CodeTabSize(f))
 				}
 				x = i.textWidth(prefix)
 				break
@@ -7024,6 +7032,7 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 	measure := func(t string) float64 { return i.fieldWidth(f, t) }
 	size, _ := lineFieldSize(i.focusNode(f))
 	isCode := i.focusNode(f).Kind() == "Code"
+	codeTabs := paint.CodeTabSize(f)
 	cur, x, curW := 0, 0.0, 0.0
 	for idx, ln := range lines {
 		if f.Caret >= ln.Start && f.Caret <= ln.End {
@@ -7031,8 +7040,8 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 			lineText := ln.Text
 			local := clampRune(ln.Text, f.Caret-ln.Start)
 			if isCode {
-				lineText = paint.CodeExpandLine(ln.Text)
-				local = paint.CodeDisplayIndex(ln.Text, local)
+				lineText = paint.CodeExpandLine(ln.Text, codeTabs)
+				local = paint.CodeDisplayIndex(ln.Text, local, codeTabs)
 			}
 			if cm := i.fieldLineMap(f, lineText, ln.Start, size); cm != nil {
 				x, curW = cm.CaretX(local), cm.LineWidth()
@@ -7049,7 +7058,7 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 	target := lines[next]
 	targetText := target.Text
 	if isCode {
-		targetText = paint.CodeExpandLine(target.Text)
+		targetText = paint.CodeExpandLine(target.Text, codeTabs)
 	}
 	var targetW float64
 	var stops []text.CaretStop
@@ -7071,7 +7080,7 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 		}
 	}
 	if isCode {
-		best = paint.CodeRawIndex(target.Text, best)
+		best = paint.CodeRawIndex(target.Text, best, codeTabs)
 	}
 	i.caretTo(f, target.Start+best, extend)
 }
@@ -7127,9 +7136,10 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 	}
 	line := lines[li]
 	isCode := n.Kind() == "Code"
+	codeTabs := paint.CodeTabSize(f)
 	lineText := line.Text
 	if isCode {
-		lineText = paint.CodeExpandLine(line.Text)
+		lineText = paint.CodeExpandLine(line.Text, codeTabs)
 	}
 	measure := func(t string) float64 { return i.fieldWidth(f, t) }
 	size, _ := lineFieldSize(n)
@@ -7149,7 +7159,7 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 		best = text.CaretIndexAt(lineText, x-lineLeft, measure)
 	}
 	if isCode {
-		best = paint.CodeRawIndex(line.Text, best)
+		best = paint.CodeRawIndex(line.Text, best, codeTabs)
 	}
 	return line.Start + best
 }
@@ -7512,11 +7522,12 @@ func (i *interactor) visualCaretNeighbor(f *tree.Component, dir int) (int, bool)
 	}
 	lineRaw := s[start:end]
 	isCode := f.Base().Node().Kind() == "Code"
+	codeTabs := paint.CodeTabSize(f)
 	line := lineRaw
 	caret := clampRune(lineRaw, f.Caret-start)
 	if isCode {
-		line = paint.CodeExpandLine(lineRaw)
-		caret = paint.CodeDisplayIndex(lineRaw, caret)
+		line = paint.CodeExpandLine(lineRaw, codeTabs)
+		caret = paint.CodeDisplayIndex(lineRaw, caret, codeTabs)
 	}
 	measure := func(t string) float64 { return i.fieldWidth(f, t) }
 	size, _ := lineFieldSize(i.focusNode(f))
@@ -7540,7 +7551,7 @@ func (i *interactor) visualCaretNeighbor(f *tree.Component, dir int) (int, bool)
 		}
 		if best >= 0 {
 			if isCode {
-				best = paint.CodeRawIndex(lineRaw, best)
+				best = paint.CodeRawIndex(lineRaw, best, codeTabs)
 			}
 			return start + best, true
 		}
@@ -7553,7 +7564,7 @@ func (i *interactor) visualCaretNeighbor(f *tree.Component, dir int) (int, bool)
 		}
 		if best >= 0 {
 			if isCode {
-				best = paint.CodeRawIndex(lineRaw, best)
+				best = paint.CodeRawIndex(lineRaw, best, codeTabs)
 			}
 			return start + best, true
 		}
