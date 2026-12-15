@@ -138,13 +138,13 @@ rotaya yönlendirmez.
 Mevcut durum: Yalnızca 2D fragment `Shader` var. 3D için sahne, kamera, mesh,
 derinlik, ışık ve model yükleme yok.
 
-- [ ] **3.1 Matematik ve kamera katmanı**
+- [x] **3.1 Matematik ve kamera katmanı**
   - `Vec3`, `Mat4`, quaternion veya Euler dönüşleri; look-at, perspective ve
     orthographic projeksiyon.
   - Kamera hareketi (orbit/pan/zoom), viewport ve aspect oranı yönetimi.
   - Birim testleri: projeksiyon, dönüşüm bileşimi, ters matris, sınır kutusu.
 
-- [ ] **3.2 Mesh ve GPU 3D pipeline**
+- [x] **3.2 Mesh ve GPU 3D pipeline**
   - Vertex formatı (pozisyon, normal, UV, renk), index buffer, draw call
     birleştirme ve depth buffer.
   - WebGPU pipeline'ının mevcut `GPU` cihazıyla oluşturulması; MSAA/offscreen
@@ -153,7 +153,7 @@ derinlik, ışık ve model yükleme yok.
   - 3D render'ın ekran görüntüsü/headless yolunda da çalışması; mevcut 2D
     `Shader`'ın bozmaması.
 
-- [ ] **3.3 Materyal, ışık ve doku**
+- [x] **3.3 Materyal, ışık ve doku**
   - Temel PBR veya Lambert/Blinn-Phong materyal; direction/ambient ışık.
   - Mevcut `internal/img` verisini 3D doku olarak kullanma ve örnekleyici
     filtreleme.
@@ -161,7 +161,7 @@ derinlik, ışık ve model yükleme yok.
     uyumlu olmalı).
   - Saydamlık, çift yüz ve tel kafes çizim seçenekleri.
 
-- [ ] **3.4 Model yükleyiciler**
+- [x] **3.4 Model yükleyiciler**
   - OBJ (+ MTL) yükleyici: pozisyon, normal, UV, temel materyaller, çoklu
     nesne/grup.
   - glTF 2.0 (`.gltf` + `.glb`) yükleyici: node hiyerarşisi, mesh primitive,
@@ -170,7 +170,7 @@ derinlik, ışık ve model yükleme yok.
   - Hatalı/eksik dosyalarda net hata; büyük modellerde bellek ve yükleme
     maliyetini sınırlama.
 
-- [ ] **3.5 UI bileşeni ve etkileşim**
+- [x] **3.5 UI bileşeni ve etkileşim**
   - `Model3D` / `Scene3D` benzeri bir bileşen: kamera, model kaynağı, otomatik
     döndürme, arka plan ve ışık ayarları.
   - Pointer drag ile orbit/pan, tekerlek ile zoom; hit-test/raycast ile mesh
@@ -179,7 +179,7 @@ derinlik, ışık ve model yükleme yok.
     (`image` benzeri) ve yeniden boyutlandırma.
   - Doküman sayfası ve örnek uygulama.
 
-- [ ] **3.6 Performans ve testler**
+- [x] **3.6 Performans ve testler**
   - Görünürlük kırpma (frustum culling), sabit buffer yeniden kullanımı,
     gereksiz upload'ı önleme ve animasyon frame pacing'i.
   - GPU doğrulama hatalarını `App.OnError` üzerinden raporlama.

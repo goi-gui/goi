@@ -74,6 +74,7 @@ func (w *Window) captureDisplayList(opt CaptureOptions) (*paint.List, *gpuDriver
 		}
 	}
 	a.syncShaders(d)
+	a.syncModels(d)
 	list := paint.List{
 		Theme:         a.displayTheme(w),
 		ReducedMotion: a.reducedMotion,

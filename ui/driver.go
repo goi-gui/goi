@@ -577,6 +577,9 @@ func (a *App) frame() {
 	if a.syncShaders(d) {
 		a.needsFrame = true
 	}
+	if a.syncModels(d) {
+		a.needsFrame = true
+	}
 	theme := a.displayTheme(a.win)
 	if a.themeWipe {
 		a.buildWipeList(&d.list, a.win.tree, lw, lh)

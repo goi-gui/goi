@@ -954,6 +954,20 @@ func newNode(name string) Node {
 		return &Canvas{NodeBase: b()}
 	case "Shader":
 		return &Shader{NodeBase: b()}
+	case "Model3D":
+		return &Model3D{
+			NodeBase:       b(),
+			Src:            newProp(nil, "src", DirtyLayout, ""),
+			AutoRotate:     newProp(nil, "autoRotate", DirtyPaint, false),
+			Wireframe:      newProp(nil, "wireframe", DirtyPaint, false),
+			CameraYaw:      newProp(nil, "cameraYaw", DirtyPaint, 0.0),
+			CameraPitch:    newProp(nil, "cameraPitch", DirtyPaint, 20.0),
+			CameraDistance: newProp(nil, "cameraDistance", DirtyPaint, 0.0),
+			LightAzimuth:   newProp(nil, "lightAzimuth", DirtyPaint, 35.0),
+			LightElevation: newProp(nil, "lightElevation", DirtyPaint, 45.0),
+			Ambient:        newProp(nil, "ambient", DirtyPaint, 0.25),
+			LightColor:     newProp(nil, "lightColor", DirtyPaint, uint32(0xFFFFFFFF)),
+		}
 	case "QRCode":
 		return newQRCode()
 	case "Barcode":

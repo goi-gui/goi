@@ -4130,3 +4130,16 @@ second deadline covers an app that never draws.
   unimplemented because they need package identity/APNs entitlement and
   credentials. Headless Chromium in this environment cannot reach a push service
   for a real Web Push subscription, so browser E2E delivery remains unverified.
+
+- **Model3D uses an internal scene3d package and an offscreen depth-buffered
+  WebGPU pass cached on the window GPU.** scene3d owns column-major Mat4/Quat
+  math, OrbitCamera, AABB/mesh primitives, Raycast, frustum culling, OBJ/MTL and
+  glTF/GLB loaders (triangle primitives, node transforms, base-color textures,
+  no compressed extensions). render.GPU.RenderModel3D keeps cached vertex/index
+  and texture objects, uses a depth24plus target and RGBA8Unorm color target
+  with alpha blending, Lambert+Blinn-Phong lighting and wireframe pipelines,
+  then reads back the frame. tree.Model3D stores props (src, autoRotate,
+  wireframe, camera, light) and rendered img.Data; ui.syncModels loads src from
+  assets/disk, applies base64/sibling resolution, reuses frames and input orbits
+  (left drag), pans (shift/secondary drag), zooms (wheel) and raycasts clicks to
+  OnPick. Transparent parts are not depth-sorted; HDR color remains SDR RGBA8.

@@ -625,6 +625,8 @@ type GPU struct {
 
 	// customShaders caches compiled ui.Shader programs by fragment source.
 	customShaders map[string]*customShader
+	// model3d lazily owns the depth-buffered mesh pipeline and its GPU buffers.
+	model3d *modelRenderer
 
 	closed bool
 	// headlessImage is the last offscreen frame captured by RenderOffscreen.
@@ -1526,6 +1528,10 @@ func (g *GPU) Release() {
 		return
 	}
 	g.closed = true
+	if g.model3d != nil {
+		g.model3d.release()
+		g.model3d = nil
+	}
 	for _, sh := range g.customShaders {
 		sh.release()
 	}

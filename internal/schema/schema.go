@@ -643,6 +643,20 @@ var elements = func() []Element {
 		// Shader is drawn from Go with a WGSL fragment source; its box and common
 		// properties are written in the design.
 		{Name: "Shader", Children: false, Attrs: withCommon()},
+		// Model3D renders a 3D model; src and camera/light settings are .goi
+		// properties while models can also be handed over from Go.
+		{Name: "Model3D", Children: false, Attrs: withCommon(
+			Prop{Name: "src", Type: TypeString, Dirty: DirtyLayout, Default: ""},
+			Prop{Name: "autoRotate", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+			Prop{Name: "wireframe", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+			Prop{Name: "cameraYaw", Type: TypeNumber, Dirty: DirtyPaint, Default: 0.0},
+			Prop{Name: "cameraPitch", Type: TypeNumber, Dirty: DirtyPaint, Default: 20.0},
+			Prop{Name: "cameraDistance", Type: TypeNumber, Dirty: DirtyPaint, Default: 0.0},
+			Prop{Name: "lightAzimuth", Type: TypeNumber, Dirty: DirtyPaint, Default: 35.0},
+			Prop{Name: "lightElevation", Type: TypeNumber, Dirty: DirtyPaint, Default: 45.0},
+			Prop{Name: "ambient", Type: TypeNumber, Dirty: DirtyPaint, Default: 0.25},
+			Prop{Name: "lightColor", Type: TypeColor, Dirty: DirtyPaint, Default: uint32(0xFFFFFFFF)},
+		)},
 		{Name: "Image", Children: false, Attrs: withCommon(
 			Prop{Name: "src", Type: TypeString, Dirty: DirtyLayout, Default: ""},
 			Prop{Name: "fit", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"cover", "contain", "fill"}, Default: "cover"},

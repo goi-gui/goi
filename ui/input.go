@@ -215,6 +215,13 @@ type interactor struct {
 	mapClickAt           time.Time
 	mapClickX, mapClickY float64
 
+	// modelDrag is the Model3D the pointer is orbiting or panning.
+	modelDrag                *tree.Model3D
+	modelPan                 bool
+	modelMoved               bool
+	modelStartX, modelStartY float64
+	modelLastX, modelLastY   float64
+
 	// chartDrag tracks a pan or brush drag on a cartesian chart. panLo/panHi
 	// are the zoom range at the press and brushAnchor is the original category
 	// under the press for a brush drag (-1 when outside the plot).
@@ -800,6 +807,21 @@ func (i *interactor) MouseMove(x, y float64) {
 	// The wheel has no position of its own, so it uses the last one seen.
 	i.cursorX, i.cursorY = x, y
 	i.pointerInside = true
+	if i.modelDrag != nil {
+		dx, dy := x-i.modelLastX, y-i.modelLastY
+		if math.Hypot(x-i.modelStartX, y-i.modelStartY) > 3 {
+			i.modelMoved = true
+		}
+		r := absoluteRect(i.modelDrag)
+		if i.modelPan {
+			i.modelDrag.PanPixels(dx, dy, r.W, r.H)
+		} else {
+			i.modelDrag.OrbitPixels(dx, dy)
+		}
+		i.modelLastX, i.modelLastY = x, y
+		i.markDirty()
+		return
+	}
 	if i.tipNode != nil && math.Hypot(x-i.tipX, y-i.tipY) > gestureSlop {
 		i.stopTooltipTimer()
 	}
@@ -1249,6 +1271,17 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		return
 	}
 	hit := i.hit(x, y)
+	if m, ok := hit.(*tree.Model3D); ok && (button == 0 || button == 1 || button == 2) {
+		i.modelDrag = m
+		i.modelPan = button != 0 || shift
+		i.modelMoved = false
+		i.modelStartX, i.modelStartY = x, y
+		i.modelLastX, i.modelLastY = x, y
+		if button == 0 {
+			i.setKbd(hit)
+		}
+		return
+	}
 	if button == 0 {
 		i.hidePinnedTooltip()
 		i.armTooltip(hit, x, y)
@@ -1615,6 +1648,16 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 
 func (i *interactor) MouseUp(x, y float64, button int) {
 	i.stopTooltipTimer()
+	if m := i.modelDrag; m != nil {
+		moved, pan := i.modelMoved, i.modelPan
+		i.modelDrag, i.modelMoved, i.modelPan = nil, false, false
+		if !moved && !pan {
+			r := absoluteRect(m)
+			m.Pick(x-r.X, y-r.Y, r.W, r.H)
+		}
+		i.markDirty()
+		return
+	}
 	if e := i.app.pressWebview; e != nil {
 		if r, ok := i.app.webviewFrame(e.node); ok {
 			e.view.ForwardPointer(platform.PointerUp, x-r.X, y-r.Y, button, 0, 0, false)
@@ -3174,6 +3217,11 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 		return
 	}
 	i.event("Scroll", "dx", dx, "dy", dy, "shift", shift)
+	if m, ok := i.hit(i.cursorX, i.cursorY).(*tree.Model3D); ok {
+		m.ZoomBy(dy * 0.12)
+		i.markDirty()
+		return
+	}
 	precise := preciseWheel(dx) || preciseWheel(dy)
 	if !precise {
 		// A notched wheel is one step on one axis. Shift turns the vertical

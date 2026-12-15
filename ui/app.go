@@ -12,6 +12,7 @@ import (
 	"github.com/goi-gui/goi/internal/m3"
 	"github.com/goi-gui/goi/internal/mermaid"
 	"github.com/goi-gui/goi/internal/platform"
+	"github.com/goi-gui/goi/internal/scene3d"
 	"github.com/goi-gui/goi/internal/svg"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -145,6 +146,10 @@ type App struct {
 	// what each Shader last rendered so unchanged boxes skip GPU work.
 	hasShaders   bool
 	shaderStates map[*tree.Shader]shaderState
+	// hasModels, modelStates and models mirror the Shader fields for Model3D.
+	hasModels   bool
+	modelStates map[*tree.Model3D]modelRenderState
+	models      map[string]*scene3d.Model
 	// mapQueue is the tile URLs waiting for one of mapTileParallel downloads;
 	// mapPending dedupes them, mapFailed remembers a URL that 404ed so the same
 	// blank tile is not requested every frame, and mapKeys is the insertion

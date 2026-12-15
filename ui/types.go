@@ -155,6 +155,7 @@ type (
 	Rectangle  = tree.Rectangle
 	Canvas     = tree.Canvas
 	Shader     = tree.Shader
+	Model3D    = tree.Model3D
 	Painter    = tree.CanvasPainter
 	QRCode     = tree.QRCode
 	Barcode    = tree.Barcode
