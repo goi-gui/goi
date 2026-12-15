@@ -647,6 +647,17 @@ var elements = func() []Element {
 			Prop{Name: "exposure", Type: TypeNumber, Dirty: DirtyPaint, Default: 0.0},
 			Prop{Name: "toneMap", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"aces", "reinhard", "filmic", "linear"}, Default: "aces"},
 		)},
+		// CameraView previews a live camera selected by facing with optional
+		// mirroring, fit, digital zoom and open resolution/fps.
+		{Name: "CameraView", Children: false, Attrs: withCommon(
+			Prop{Name: "facing", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"any", "front", "back"}, Default: "any"},
+			Prop{Name: "mirror", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+			Prop{Name: "fit", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"cover", "contain", "fill"}, Default: "cover"},
+			Prop{Name: "active", Type: TypeBool, Dirty: DirtyPaint, Default: true},
+			Prop{Name: "resolution", Type: TypeString, Dirty: DirtyPaint, Default: "640x480"},
+			Prop{Name: "fps", Type: TypeNumber, Dirty: DirtyPaint, Default: 30.0},
+			Prop{Name: "zoom", Type: TypeNumber, Dirty: DirtyPaint, Default: 1.0},
+		)},
 		// Model3D renders a 3D model; src and camera/light settings are .goi
 		// properties while models can also be handed over from Go.
 		{Name: "Model3D", Children: false, Attrs: withCommon(

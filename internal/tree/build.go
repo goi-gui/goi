@@ -959,6 +959,18 @@ func newNode(name string) Node {
 			Exposure: newProp(nil, "exposure", DirtyPaint, 0.0),
 			ToneMap:  newProp(nil, "toneMap", DirtyPaint, "aces"),
 		}
+	case "CameraView":
+		return &CameraView{
+			NodeBase:    b(),
+			Facing:      newProp(nil, "facing", DirtyPaint, "any"),
+			Mirror:      newProp(nil, "mirror", DirtyPaint, false),
+			Fit:         newProp(nil, "fit", DirtyPaint, "cover"),
+			Active:      newProp(nil, "active", DirtyPaint, true),
+			Resolution:  newProp(nil, "resolution", DirtyPaint, "640x480"),
+			FPS:         newProp(nil, "fps", DirtyPaint, 30.0),
+			Zoom:        newProp(nil, "zoom", DirtyPaint, 1.0),
+			cameraIndex: -1,
+		}
 	case "Model3D":
 		return &Model3D{
 			NodeBase:       b(),

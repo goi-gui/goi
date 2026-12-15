@@ -4158,3 +4158,14 @@ second deadline covers an app that never draws.
   provide opt-in wide-gamut palettes and Capture16 returns NRGBA64; PDF stays SDR.
   Platform notes (Wayland color-management, Windows DXGI, macOS EDR, Android
   HDR) are documented in docs/guide/hdr.md.
+
+- **CameraView owns camera lifecycle on the UI goroutine and paints via the
+  bitmap op.** tree.CameraView has facing/mirror/fit/active/resolution/fps/zoom
+  props; ui.syncCameraViews opens by facing or forced index, streams frames,
+  closes on inactive/hidden/background, retries on disconnect and records
+  state/error once through App.OnError. Paint applies fit/zoom as UV crop and
+  mirror by swapping U, reusing rounded bitmap clipping. platform camera adds
+  options, formats, pending/busy/disconnected errors, FPS/Connected and a
+  getUserMedia browser backend. ui.Camera adds TakePhoto/PNG/JPEG/SavePhoto,
+  zoom and mirror transforms (video recording with audio is explicitly a
+  separate future feature).

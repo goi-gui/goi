@@ -127,6 +127,7 @@ func (a *App) closeSelf() {
 	}
 	a.closed = true
 	a.stopSetups()
+	a.CloseCameraViews()
 	a.closeMedia()
 	a.closeMermaid()
 	if a.watcher != nil {

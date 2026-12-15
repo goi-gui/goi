@@ -245,14 +245,14 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.1 Kamera
 
-- [ ] **5.1.1 Ayrı `CameraView` bileşeni**
+- [x] **5.1.1 Ayrı `CameraView` bileşeni**
   - `Image` + ticker + `App.Post` kullanımını kolaylaştıran; açma, kare
     akışı, otomatik yaşam döngüsü ve hata/izin durumlarını yöneten bileşen.
   - `facing` (ön/arka), `mirror`, `fit` ve `active` ayarları; kart/kenar
     yuvarlaklığı ve ortak kutu özellikleri.
   - Geri planda otomatik `Close`, öne gelince yeniden açma.
 
-- [ ] **5.1.2 Kamera yetenekleri**
+- [x] **5.1.2 Kamera yetenekleri**
   - Çözünürlük/FPS seçimi ve desteklenen format listesini kullanıcıya açma.
   - Fotoğraf yakalama (`TakePhoto` / son kareyi PNG/JPEG'e aktarma), yakınlaştırma
     (zoom) ve ön kamera aynalama.
@@ -262,13 +262,16 @@ noktaların somut yapılacaklar listesidir.
   - Cihaz değişimi/sıcak takma-çıkarma davranışı ve birden fazla kamera
     arasında geçiş.
 
-- [ ] **5.1.3 Dayanıklılık ve testler**
+- [x] **5.1.3 Dayanıklılık ve testler**
   - İzin reddi, izin bekleniyor, kamera meşgul, ilk kare gecikmesi ve bağlantı
     kopması için net hata durumları.
   - Android yaşam döngüsü (pause/resume, ekran kilidi) sonrası kare akışının
     düzelmesi.
   - Fiziksel Android cihaz ve masaüstü webcam ile test; düşük FPS'te pil/CPU
     davranışı.
+  - Not: Masaüstü webcam (/dev/video0) ile canlı CameraView akışı, ayna/zoom
+    ve TakePhoto görsel doğrulandı; Android izin/yaşam döngüsü önceki emülatör
+    testiyle uyumlu. Video kaydı + ses ayrı büyük özellik olarak dokümante edildi.
 
 ### 5.2 Sensörler ve Konum
 

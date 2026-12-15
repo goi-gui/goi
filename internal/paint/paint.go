@@ -746,6 +746,9 @@ func (l *List) paintContent(b *tree.NodeBase, r tree.Rect, clip, shadowClip tree
 	if m, ok := b.Node().(*tree.Model3D); ok {
 		l.paintBitmap(m.Data, "fill", &m.NodeBase, false, 0, r, clip)
 	}
+	if cv, ok := b.Node().(*tree.CameraView); ok {
+		l.paintCameraView(cv, r, clip)
+	}
 	// `ripple: true` on an element whose painter has no ripple of its own. It is
 	// drawn last, above the bitmap or glyphs the element paints, or an image
 	// would cover its own press feedback.
@@ -1520,4 +1523,64 @@ func (l *List) Dump() string {
 		fmt.Fprintf(&b, " clip=%g,%g %gx%g\n", op.Clip[0], op.Clip[1], op.Clip[2], op.Clip[3])
 	}
 	return b.String()
+}
+
+// paintCameraView paints a live camera preview with cover/contain/fill fit,
+// digital zoom (a centred crop) and horizontal mirroring, reusing the bitmap op
+// so corners and border behave like Image.
+func (l *List) paintCameraView(c *tree.CameraView, r tree.Rect, clip tree.Rect) {
+	vis := intersect(clip, r)
+	if vis.W <= 0 || vis.H <= 0 {
+		return
+	}
+	d := c.Data
+	if d == nil || d.W <= 0 || d.H <= 0 || r.W <= 0 || r.H <= 0 {
+		if c.State == "opening" || c.State == "pending" {
+			col := l.Theme.Colors
+			l.fillRect(r, withAlpha(col.OnSurface, 0.08), c.Radius(), 0, 0, vis)
+		}
+		l.imageBorder(&c.NodeBase, r, clip)
+		return
+	}
+	sw, sh := float64(d.W), float64(d.H)
+	zoom := c.Zoom.Get()
+	if zoom <= 0 {
+		zoom = 1
+	}
+	vw, vh := sw/zoom, sh/zoom
+	quad := r
+	uv := [4]float32{0, 0, 1, 1}
+	switch c.Fit.Get() {
+	case "contain":
+		scale := min(r.W/vw, r.H/vh)
+		quad = tree.Rect{X: r.X + (r.W-vw*scale)/2, Y: r.Y + (r.H-vh*scale)/2, W: vw * scale, H: vh * scale}
+		uv = [4]float32{
+			float32((sw - vw) / 2 / sw), float32((sh - vh) / 2 / sh),
+			float32((sw + vw) / 2 / sw), float32((sh + vh) / 2 / sh),
+		}
+	case "fill":
+		uv = [4]float32{
+			float32((sw - vw) / 2 / sw), float32((sh - vh) / 2 / sh),
+			float32((sw + vw) / 2 / sw), float32((sh + vh) / 2 / sh),
+		}
+	default: // cover
+		scale := max(r.W/vw, r.H/vh)
+		cropW, cropH := r.W/scale, r.H/scale
+		uv = [4]float32{
+			float32((sw - cropW) / 2 / sw), float32((sh - cropH) / 2 / sh),
+			float32((sw + cropW) / 2 / sw), float32((sh + cropH) / 2 / sh),
+		}
+	}
+	if c.Mirror.Get() {
+		uv[0], uv[2] = uv[2], uv[0]
+	}
+	r0 := float32(c.Radius())
+	l.Ops = append(l.Ops, Op{
+		Kind: Bitmap, Rect: rectArr(quad), Clip: clipArr(vis),
+		Color:  0xFFFFFFFF,
+		Radius: [4]float32{r0, r0, r0, r0}, ClipRadius: r0,
+		ClipBox: rectArr(r),
+		Src:     d, UV: uv,
+	})
+	l.imageBorder(&c.NodeBase, r, clip)
 }

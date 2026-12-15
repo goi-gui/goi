@@ -75,6 +75,7 @@ func (w *Window) captureDisplayList(opt CaptureOptions) (*paint.List, *gpuDriver
 			markAll(w.tree.Root.Base(), tree.DirtyPaint)
 		}
 	}
+	a.syncCameraViews(d)
 	a.syncShaders(d)
 	a.syncModels(d)
 	list := paint.List{

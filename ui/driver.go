@@ -574,6 +574,9 @@ func (a *App) frame() {
 		a.needsFrame = true
 	}
 	lw, lh := float64(d.pendingW)/float64(maxScale(d.pendingScale)), float64(d.pendingH)/float64(maxScale(d.pendingScale))
+	if a.syncCameraViews(d) {
+		a.needsFrame = true
+	}
 	if a.syncShaders(d) {
 		a.needsFrame = true
 	}

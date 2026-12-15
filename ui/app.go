@@ -152,6 +152,8 @@ type App struct {
 	models      map[string]*scene3d.Model
 	// colorSpace is the wide-gamut palette/export preference ("srgb" default).
 	colorSpace ColorSpace
+	// cameraViews tracks open CameraView cameras and retry state.
+	cameraViews map[*tree.CameraView]*cameraViewState
 	// mapQueue is the tile URLs waiting for one of mapTileParallel downloads;
 	// mapPending dedupes them, mapFailed remembers a URL that 404ed so the same
 	// blank tile is not requested every frame, and mapKeys is the insertion

@@ -5,6 +5,7 @@ package platform
 import (
 	"fmt"
 	"image"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -24,6 +25,7 @@ type Camera struct {
 	facing string
 	width  int
 	height int
+	fps    int
 	closed bool
 }
 
@@ -80,15 +82,72 @@ func ListCameras() ([]CameraInfo, error) {
 	}
 	out := make([]CameraInfo, 0, len(ids))
 	for i, id := range ids {
-		out = append(out, CameraInfo{Index: i, Facing: cameraFacing(id.CameraPosition())})
+		info := CameraInfo{Index: i, Facing: cameraFacing(id.CameraPosition())}
+		if specs, err := id.CameraSupportedFormats(); err == nil {
+			info.Formats = cameraFormatsFromSDL(specs)
+		}
+		out = append(out, info)
 	}
 	return out, nil
 }
 
-// OpenCamera opens camera index with an RGBA32 640x480 at 30 fps request. SDL
-// converts the device's native format when needed. Open it on the UI goroutine;
-// Read and Close are safe from other goroutines.
+// cameraFormatsFromSDL flattens SDL camera specs into unique resolution/rate
+// entries, dropping formats SDL reports as zero-sized.
+func cameraFormatsFromSDL(specs []*sdl.CameraSpec) []CameraFormat {
+	seen := map[CameraFormat]bool{}
+	out := make([]CameraFormat, 0, len(specs))
+	for _, sp := range specs {
+		if sp == nil || sp.Width <= 0 || sp.Height <= 0 {
+			continue
+		}
+		fps := 0
+		if sp.FramerateDenominator > 0 {
+			fps = int(sp.FramerateNumerator / sp.FramerateDenominator)
+		}
+		f := CameraFormat{Width: int(sp.Width), Height: int(sp.Height), FPS: fps}
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// CameraFormats lists the formats a camera advertises. An empty list with a
+// nil error means the backend could not enumerate formats; OpenCamera still
+// accepts a request and may let the driver pick the closest match.
+func CameraFormats(index int) ([]CameraFormat, error) {
+	cams, err := ListCameras()
+	if err != nil {
+		return nil, err
+	}
+	if index < 0 || index >= len(cams) {
+		return nil, fmt.Errorf("platform: camera %d not found (have %d)", index, len(cams))
+	}
+	return cams[index].Formats, nil
+}
+
+func classifyCameraOpenError(err error) error {
+	s := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(s, "permission"), strings.Contains(s, "denied"), strings.Contains(s, "not authorized"):
+		return fmt.Errorf("%w: %v", ErrCameraDenied, err)
+	case strings.Contains(s, "busy"), strings.Contains(s, "in use"), strings.Contains(s, "already"), strings.Contains(s, "exclusive"):
+		return fmt.Errorf("%w: %v", ErrCameraBusy, err)
+	}
+	return err
+}
+
+// OpenCamera opens camera index with a default RGBA32 640x480 at 30 fps request.
 func OpenCamera(index int) (*Camera, error) {
+	return OpenCameraWithOptions(index, CameraOptions{})
+}
+
+// OpenCameraWithOptions opens camera index requesting opt's resolution/rate
+// (zero fields mean 640x480@30). SDL converts the device's native format when
+// needed. Open it on the UI goroutine; Read and Close are safe from other
+// goroutines.
+func OpenCameraWithOptions(index int, opt CameraOptions) (*Camera, error) {
 	cameraMu.Lock()
 	defer cameraMu.Unlock()
 	if err := ensureCameraLocked(); err != nil {
@@ -101,28 +160,38 @@ func OpenCamera(index int) (*Camera, error) {
 	if index < 0 || index >= len(ids) {
 		return nil, fmt.Errorf("platform: camera %d not found (have %d)", index, len(ids))
 	}
+	w, h, fps := opt.Width, opt.Height, opt.FPS
+	if w <= 0 {
+		w = 640
+	}
+	if h <= 0 {
+		h = 480
+	}
+	if fps <= 0 {
+		fps = 30
+	}
 	id := ids[index]
 	spec := &sdl.CameraSpec{
 		Format:               sdl.PIXELFORMAT_RGBA32,
-		Width:                640,
-		Height:               480,
-		FramerateNumerator:   30,
+		Width:                int32(w),
+		Height:               int32(h),
+		FramerateNumerator:   int32(fps),
 		FramerateDenominator: 1,
 	}
 	cam, err := id.OpenCamera(spec)
 	if err != nil {
-		// Some backends reject a converted spec; let SDL pick its native format
-		// and convert frames in Read instead.
+		// A backend may reject the requested spec; let SDL pick its native
+		// format and retry once before reporting an error.
 		cam, err = id.OpenCamera(nil)
 		if err != nil {
-			return nil, fmt.Errorf("platform: open camera %d: %w", index, err)
+			return nil, fmt.Errorf("platform: open camera %d: %w", index, classifyCameraOpenError(err))
 		}
 	}
 	if cam.PermissionState() == sdl.CAMERA_PERMISSION_STATE_DENIED {
 		cam.Close()
 		return nil, ErrCameraDenied
 	}
-	width, height := 640, 480
+	width, height := w, h
 	if got, err := cam.Format(); err == nil && got != nil {
 		if got.Width > 0 {
 			width = int(got.Width)
@@ -137,6 +206,7 @@ func OpenCamera(index int) (*Camera, error) {
 		facing: cameraFacing(id.CameraPosition()),
 		width:  width,
 		height: height,
+		fps:    fps,
 	}
 	cameraOpened[c] = true
 	return c, nil
@@ -149,10 +219,13 @@ func (c *Camera) Read() (*image.RGBA, error) {
 	cameraMu.Lock()
 	defer cameraMu.Unlock()
 	if c == nil || c.cam == nil || c.closed {
-		return nil, fmt.Errorf("platform: camera is closed")
+		return nil, ErrCameraDisconnected
 	}
-	if c.cam.PermissionState() == sdl.CAMERA_PERMISSION_STATE_DENIED {
+	switch c.cam.PermissionState() {
+	case sdl.CAMERA_PERMISSION_STATE_DENIED:
 		return nil, ErrCameraDenied
+	case sdl.CAMERA_PERMISSION_STATE_PENDING:
+		return nil, ErrCameraPending
 	}
 	surf, _, err := c.cam.AcquireFrame()
 	if err != nil || surf == nil {
@@ -205,6 +278,27 @@ func (c *Camera) Height() int {
 		return 0
 	}
 	return c.height
+}
+
+func (c *Camera) FPS() int {
+	if c == nil {
+		return 0
+	}
+	return c.fps
+}
+
+// Connected reports whether the device is still present. Hot unplug can make a
+// handle stop delivering frames; CameraFormats/ListCameras is the portable way
+// to check device presence before reopening.
+func (c *Camera) Connected() bool {
+	if c == nil || c.closed || c.cam == nil {
+		return false
+	}
+	if c.cam.PermissionState() == sdl.CAMERA_PERMISSION_STATE_DENIED {
+		return false
+	}
+	_, err := c.cam.Format()
+	return err == nil
 }
 
 // Close closes the camera and releases its device. Calling Close twice is safe.

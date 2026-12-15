@@ -156,6 +156,7 @@ type (
 	Canvas     = tree.Canvas
 	Shader     = tree.Shader
 	Model3D    = tree.Model3D
+	CameraView = tree.CameraView
 	Painter    = tree.CanvasPainter
 	QRCode     = tree.QRCode
 	Barcode    = tree.Barcode
