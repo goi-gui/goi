@@ -5,6 +5,7 @@ package platform
 import (
 	"fmt"
 	"image"
+	"runtime"
 	"strings"
 	"sync"
 	"unsafe"
@@ -20,14 +21,26 @@ var (
 
 // Camera is one opened SDL camera that delivers RGBA frames.
 type Camera struct {
-	cam    *sdl.Camera
-	index  int
-	facing string
-	width  int
-	height int
-	fps    int
-	closed bool
+	cam      *sdl.Camera
+	android  any
+	index    int
+	facing   string
+	width    int
+	height   int
+	fps      int
+	rotation int
+	closed   bool
 }
+
+// Android supplies its own Camera2 backend through these hooks (camera_android.go);
+// other platforms leave them nil.
+var (
+	androidListCamerasHook     func() ([]CameraInfo, error)
+	androidOpenCameraHook      func(index, w, h, fps int) (*Camera, error)
+	androidReadCameraHook      func(*Camera) (*image.RGBA, error)
+	androidCloseCameraHook     func(*Camera)
+	androidCameraConnectedHook func(*Camera) bool
+)
 
 // surfaceLayout mirrors the leading fields of SDL_Surface so the pixel pointer
 // can be read without exporting SDL internals.
@@ -73,6 +86,13 @@ func ensureCameraLocked() error {
 func ListCameras() ([]CameraInfo, error) {
 	cameraMu.Lock()
 	defer cameraMu.Unlock()
+	return listCamerasLocked()
+}
+
+func listCamerasLocked() ([]CameraInfo, error) {
+	if runtime.GOOS == "android" && androidListCamerasHook != nil {
+		return androidListCamerasHook()
+	}
 	if err := ensureCameraLocked(); err != nil {
 		return nil, err
 	}
@@ -82,7 +102,11 @@ func ListCameras() ([]CameraInfo, error) {
 	}
 	out := make([]CameraInfo, 0, len(ids))
 	for i, id := range ids {
-		info := CameraInfo{Index: i, Facing: cameraFacing(id.CameraPosition())}
+		name := sdlCameraName(id)
+		if name == "" {
+			name = fmt.Sprintf("Camera %d", i)
+		}
+		info := CameraInfo{Index: i, Name: name, Facing: cameraFacing(id.CameraPosition())}
 		if specs, err := id.CameraSupportedFormats(); err == nil {
 			info.Formats = cameraFormatsFromSDL(specs)
 		}
@@ -127,6 +151,42 @@ func CameraFormats(index int) ([]CameraFormat, error) {
 	return cams[index].Formats, nil
 }
 
+// cameraRequestTarget chooses the format and size to ask SDL for. Android's
+// RGBA path works through SDL's NV12 conversion; desktop webcams often expose
+// YUYV uncompressed at 30 fps while their MJPG path is not decoded usefully by
+// SDL, so ask for the largest YUY2 mode meeting the frame rate and convert to
+// RGBA ourselves in Read.
+func cameraRequestTarget(id sdl.CameraID, w, h, fps int) (int, int, sdl.PixelFormat) {
+	if runtime.GOOS == "android" {
+		return w, h, sdl.PIXELFORMAT_RGBA32
+	}
+	specs, err := id.CameraSupportedFormats()
+	if err != nil {
+		return w, h, sdl.PIXELFORMAT_RGBA32
+	}
+	bestW, bestH, bestArea := 0, 0, 0
+	limit := w * h
+	for _, sp := range specs {
+		if sp == nil || sp.Format != sdl.PIXELFORMAT_YUY2 || sp.Width <= 0 || sp.Height <= 0 || sp.FramerateDenominator <= 0 {
+			continue
+		}
+		if fps > 0 && int(sp.FramerateNumerator/sp.FramerateDenominator) < fps {
+			continue
+		}
+		area := int(sp.Width) * int(sp.Height)
+		if limit > 0 && area > limit {
+			continue
+		}
+		if area > bestArea {
+			bestW, bestH, bestArea = int(sp.Width), int(sp.Height), area
+		}
+	}
+	if bestArea > 0 {
+		return bestW, bestH, sdl.PIXELFORMAT_YUY2
+	}
+	return w, h, sdl.PIXELFORMAT_RGBA32
+}
+
 func classifyCameraOpenError(err error) error {
 	s := strings.ToLower(err.Error())
 	switch {
@@ -153,13 +213,6 @@ func OpenCameraWithOptions(index int, opt CameraOptions) (*Camera, error) {
 	if err := ensureCameraLocked(); err != nil {
 		return nil, err
 	}
-	ids, err := sdl.GetCameras()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrCameraUnsupported, err)
-	}
-	if index < 0 || index >= len(ids) {
-		return nil, fmt.Errorf("platform: camera %d not found (have %d)", index, len(ids))
-	}
 	w, h, fps := opt.Width, opt.Height, opt.FPS
 	if w <= 0 {
 		w = 640
@@ -170,11 +223,22 @@ func OpenCameraWithOptions(index int, opt CameraOptions) (*Camera, error) {
 	if fps <= 0 {
 		fps = 30
 	}
+	if androidOpenCameraHook != nil && runtime.GOOS == "android" {
+		return androidOpenCameraHook(index, w, h, fps)
+	}
+	ids, err := sdl.GetCameras()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCameraUnsupported, err)
+	}
+	if index < 0 || index >= len(ids) {
+		return nil, fmt.Errorf("platform: camera %d not found (have %d)", index, len(ids))
+	}
 	id := ids[index]
+	reqW, reqH, reqFormat := cameraRequestTarget(id, w, h, fps)
 	spec := &sdl.CameraSpec{
-		Format:               sdl.PIXELFORMAT_RGBA32,
-		Width:                int32(w),
-		Height:               int32(h),
+		Format:               reqFormat,
+		Width:                int32(reqW),
+		Height:               int32(reqH),
 		FramerateNumerator:   int32(fps),
 		FramerateDenominator: 1,
 	}
@@ -200,13 +264,19 @@ func OpenCameraWithOptions(index int, opt CameraOptions) (*Camera, error) {
 			height = int(got.Height)
 		}
 	}
+	facing := cameraFacing(id.CameraPosition())
+	rotation := cameraRotation(facing)
+	if rotation == 90 || rotation == 270 {
+		width, height = height, width
+	}
 	c := &Camera{
-		cam:    cam,
-		index:  index,
-		facing: cameraFacing(id.CameraPosition()),
-		width:  width,
-		height: height,
-		fps:    fps,
+		cam:      cam,
+		index:    index,
+		facing:   facing,
+		width:    width,
+		height:   height,
+		fps:      fps,
+		rotation: rotation,
 	}
 	cameraOpened[c] = true
 	return c, nil
@@ -218,7 +288,13 @@ func OpenCameraWithOptions(index int, opt CameraOptions) (*Camera, error) {
 func (c *Camera) Read() (*image.RGBA, error) {
 	cameraMu.Lock()
 	defer cameraMu.Unlock()
-	if c == nil || c.cam == nil || c.closed {
+	if c == nil || c.closed {
+		return nil, ErrCameraDisconnected
+	}
+	if c.android != nil && androidReadCameraHook != nil {
+		return androidReadCameraHook(c)
+	}
+	if c.cam == nil {
 		return nil, ErrCameraDisconnected
 	}
 	switch c.cam.PermissionState() {
@@ -230,6 +306,16 @@ func (c *Camera) Read() (*image.RGBA, error) {
 	surf, _, err := c.cam.AcquireFrame()
 	if err != nil || surf == nil {
 		return nil, ErrCameraNoFrame
+	}
+	// SDL queues several output surfaces (up to 8) and hands back the oldest
+	// first. Drain stale frames so a slow paint cannot add a growing lag.
+	for {
+		next, _, nextErr := c.cam.AcquireFrame()
+		if nextErr != nil || next == nil {
+			break
+		}
+		c.cam.ReleaseFrame(surf)
+		surf = next
 	}
 	defer c.cam.ReleaseFrame(surf)
 	frame := surf
@@ -249,9 +335,9 @@ func (c *Camera) Read() (*image.RGBA, error) {
 	if m.pixels == nil || w <= 0 || h <= 0 || pitch < w*4 {
 		return nil, fmt.Errorf("platform: camera frame is malformed")
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	src := unsafe.Slice((*byte)(m.pixels), pitch*h)
-	if !copyRGBAFrame(dst, src, w, h, pitch) {
+	dst, ok := copyRGBAFrameOriented(src, pitch, w, h, c.rotation)
+	if !ok {
 		return nil, fmt.Errorf("platform: camera frame copy failed")
 	}
 	return dst, nil
@@ -291,7 +377,13 @@ func (c *Camera) FPS() int {
 // handle stop delivering frames; CameraFormats/ListCameras is the portable way
 // to check device presence before reopening.
 func (c *Camera) Connected() bool {
-	if c == nil || c.closed || c.cam == nil {
+	if c == nil || c.closed {
+		return false
+	}
+	if c.android != nil {
+		return androidCameraConnectedHook != nil && androidCameraConnectedHook(c)
+	}
+	if c.cam == nil {
 		return false
 	}
 	if c.cam.PermissionState() == sdl.CAMERA_PERMISSION_STATE_DENIED {
@@ -308,10 +400,21 @@ func (c *Camera) Close() {
 	}
 	cameraMu.Lock()
 	defer cameraMu.Unlock()
-	if c.closed || c.cam == nil {
+	if c.closed {
 		return
 	}
 	c.closed = true
+	if c.android != nil {
+		if androidCloseCameraHook != nil {
+			androidCloseCameraHook(c)
+		}
+		c.android = nil
+		delete(cameraOpened, c)
+		return
+	}
+	if c.cam == nil {
+		return
+	}
 	c.cam.Close()
 	c.cam = nil
 	delete(cameraOpened, c)
@@ -322,8 +425,18 @@ func closeAllCameras() {
 	cameraMu.Lock()
 	defer cameraMu.Unlock()
 	for c := range cameraOpened {
-		if !c.closed && c.cam != nil {
-			c.closed = true
+		if c.closed {
+			continue
+		}
+		c.closed = true
+		if c.android != nil {
+			if androidCloseCameraHook != nil {
+				androidCloseCameraHook(c)
+			}
+			c.android = nil
+			continue
+		}
+		if c.cam != nil {
 			c.cam.Close()
 			c.cam = nil
 		}

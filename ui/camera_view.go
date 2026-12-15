@@ -65,8 +65,12 @@ func (a *App) openCameraForView(m *tree.CameraView, st *cameraViewState) {
 			}
 		}
 		if index < 0 {
-			// No preferred facing present: fall back to the first device.
+			// Desktops often report every webcam as unknown: back takes the
+			// first and front the last, so the flip button still switches.
 			index = cams[0].Index
+			if want == "front" && len(cams) > 1 {
+				index = cams[len(cams)-1].Index
+			}
 		}
 	}
 	opt := parseCameraResolution(m.Resolution.Get(), m.FPS.Get())
@@ -148,6 +152,9 @@ func (a *App) syncCameraViews(d *gpuDriver) bool {
 			}
 			return
 		}
+		// An active view keeps the app ticking, including while the system
+		// permission dialog is up or a failed open is waiting to retry.
+		streaming = true
 		key := cameraViewOpenKey(cv)
 		if st.camera != nil && st.openedKey != key {
 			a.releaseCameraView(st)
@@ -173,9 +180,10 @@ func (a *App) syncCameraViews(d *gpuDriver) bool {
 			a.releaseCameraView(st)
 			a.setCameraViewError(cv, st, ErrCameraDisconnected)
 			st.retryAt = now.Add(2 * time.Second)
+			a.animWait = 50 * time.Millisecond
 			return
 		}
-		frame, err := st.camera.Read()
+		frame, err := st.camera.readFrame()
 		if err == nil {
 			st.frames++
 			st.lastErr = ""

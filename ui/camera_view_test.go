@@ -89,3 +89,17 @@ func TestCameraViewSyncIdle(t *testing.T) {
 		t.Errorf("inactive camera opened: state=%q", cv.State)
 	}
 }
+
+// TestCameraViewSyncKeepsTicking: an active view keeps the frame loop awake
+// through open failures, so a permission grant or retry can open it without
+// waiting for the user to touch the screen again.
+func TestCameraViewSyncKeepsTicking(t *testing.T) {
+	a, win := reloadApp(t, `Window { CameraView { id: cam width: 100 height: 100 active: true } }`)
+	_ = MustByID[*CameraView](win, "cam")
+	if !a.syncCameraViews(nil) {
+		t.Fatal("active camera view did not keep the app ticking")
+	}
+	if a.animWait <= 0 {
+		t.Fatal("camera open retry did not schedule an animation wait")
+	}
+}

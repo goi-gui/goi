@@ -25,7 +25,8 @@ var (
 )
 
 // CameraInfo identifies one device camera. Index is what OpenCamera takes;
-// Facing is "back", "front" or "unknown"; Formats lists advertised modes.
+// Name is the device name; Facing is "back", "front" or "unknown"; Formats
+// lists advertised modes.
 type CameraInfo = platform.CameraInfo
 
 // CameraFormat is one advertised resolution/frame-rate combination.
@@ -37,6 +38,24 @@ type CameraOptions = platform.CameraOptions
 
 // Cameras lists the cameras SDL can see, in device order, with formats.
 func Cameras() ([]CameraInfo, error) { return platform.ListCameras() }
+
+// SetCameraOrientation records a camera's sensor rotation. The generated
+// Android activity reports each camera's CameraCharacteristics values at
+// startup; other platforms leave the default zero rotation.
+func SetCameraOrientation(facing, rotation int) {
+	platform.SetCameraOrientation(facing, rotation)
+}
+
+// SetCameraDetails records one Android camera's sensor geometry by Camera2 id
+// so camera lists can expose field of view and macro focus for lens modes.
+func SetCameraDetails(id string, facing, rotation int, focal, physW, physH, minFocus float64) {
+	platform.SetCameraDetails(id, facing, rotation, focal, physW, physH, minFocus)
+}
+
+// SetCameraFormat records one Android camera's supported YUV preview size.
+func SetCameraFormat(id string, width, height, fps int) {
+	platform.SetCameraFormat(id, width, height, fps)
+}
 
 // CameraFormats lists the modes one camera advertises.
 func CameraFormats(index int) ([]CameraFormat, error) {
@@ -153,6 +172,20 @@ func clampInt(v, lo, hi int) int {
 // SetZoom/SetMirror applied when set. ErrCameraNoFrame means the camera is still
 // warming up or has no new frame yet; call again on the next tick.
 func (c *Camera) Read() (*image.RGBA, error) {
+	frame, err := c.readFrame()
+	if err != nil {
+		return nil, err
+	}
+	// Return a copy so callers mutating the result do not change LastFrame.
+	out := image.NewRGBA(frame.Rect)
+	copy(out.Pix, frame.Pix)
+	return out, nil
+}
+
+// readFrame is Read without the defensive copy. CameraView consumes the frame
+// immediately into its own bitmap, so the extra multi-megabyte copy per frame
+// would only add latency.
+func (c *Camera) readFrame() (*image.RGBA, error) {
 	if c == nil || c.p == nil {
 		return nil, ErrCameraNoFrame
 	}
@@ -170,10 +203,7 @@ func (c *Camera) Read() (*image.RGBA, error) {
 	frame = c.postProcessLocked(frame)
 	c.last = frame
 	c.mu.Unlock()
-	// Return a copy so callers mutating the result do not change LastFrame.
-	out := image.NewRGBA(frame.Rect)
-	copy(out.Pix, frame.Pix)
-	return out, nil
+	return frame, nil
 }
 
 func (c *Camera) postProcessLocked(frame *image.RGBA) *image.RGBA {
