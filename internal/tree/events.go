@@ -124,6 +124,10 @@ func (c *Component) OnChangeValue(fn func(float64)) (off func()) { return c.Chan
 // OnEdit subscribes to text edits (text field, search bar).
 func (c *Component) OnEdit(fn func(string)) (off func()) { return c.Edit.On(fn) }
 
+// OnCaretChange subscribes to caret movement in an editable Code block. The
+// value is the caret's byte offset in the block's text.
+func (c *Code) OnCaretChange(fn func(int)) (off func()) { return c.CaretChange.On(fn) }
+
 // OnSubmit subscribes to Enter presses in a text field.
 func (c *Component) OnSubmit(fn func(string)) (off func()) { return c.Submit.On(fn) }
 

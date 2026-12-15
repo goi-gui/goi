@@ -48,6 +48,9 @@ func (c *Component) MoveCaret(to int, extend bool) {
 	c.Caret = to
 	c.ScrollFree = false
 	c.ResetCaretBlink()
+	if code, ok := c.Node().(*Code); ok {
+		code.CaretChange.Emit(to)
+	}
 }
 
 // ResetCaretBlink shows the caret and restarts its blink. Typing, moving the

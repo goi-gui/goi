@@ -1775,6 +1775,9 @@ type Code struct {
 	InsertSpaces Prop[bool]
 	WordWrap     Prop[bool]
 	FontSize     Prop[float64]
+	// CaretChange fires with the new byte offset whenever the caret moves,
+	// including clicks, keyboard movement and edits.
+	CaretChange Event[int]
 	// ExtraCarets are additional byte offsets edited together with the primary
 	// caret, and BoxSelect marks a rectangular column selection between the
 	// anchor and caret cells.

@@ -149,6 +149,7 @@ func (i *interactor) extendCodeBox(f *tree.Component, code *tree.Code, k tree.Ke
 		f.Caret = off
 		f.SelAnchor = -1
 		f.ResetCaretBlink()
+		code.CaretChange.Emit(off)
 	}
 	f.ScrollFree = false
 	f.Base().MarkDirty(tree.DirtyPaint)

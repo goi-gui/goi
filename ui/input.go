@@ -6685,6 +6685,9 @@ func (i *interactor) applyEdit(f *tree.Component, s string, caret int) {
 	f.ScrollFree = false
 	f.ClearSelection()
 	f.ResetCaretBlink()
+	if code, ok := f.Base().Node().(*tree.Code); ok {
+		code.CaretChange.Emit(caret)
+	}
 	f.Base().MarkDirty(tree.DirtyPaint)
 	if cp := colorPickerOf(f); cp != nil {
 		if hex, ok := cp.ValidHex(); ok {

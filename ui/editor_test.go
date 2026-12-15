@@ -27,7 +27,9 @@ func TestCodeEditing(t *testing.T) {
 }`, 400, 300)
 	code := MustByID[*Code](win, "code")
 	var edits []string
+	var carets []int
 	code.OnEdit(func(s string) { edits = append(edits, s) })
+	code.OnCaretChange(func(pos int) { carets = append(carets, pos) })
 	box := paint.CodeBox(absoluteRect(code))
 	clickAt(in, box.X+200, box.Y+10)
 	if in.focus != code.M3() {
@@ -46,6 +48,9 @@ func TestCodeEditing(t *testing.T) {
 	}
 	if len(edits) < 3 {
 		t.Fatalf("edits = %v", edits)
+	}
+	if len(carets) == 0 {
+		t.Fatal("caret movement did not fire OnCaretChange")
 	}
 }
 
