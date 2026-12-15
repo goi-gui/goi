@@ -474,6 +474,12 @@ func androidPermissions(list []string) ([]string, error) {
 		}
 		seen[name] = true
 		out = append(out, name)
+		// Android 12+ requests fine and coarse together so the user can pick
+		// precise or approximate location in one dialog.
+		if name == "android.permission.ACCESS_FINE_LOCATION" && !seen["android.permission.ACCESS_COARSE_LOCATION"] {
+			seen["android.permission.ACCESS_COARSE_LOCATION"] = true
+			out = append(out, "android.permission.ACCESS_COARSE_LOCATION")
+		}
 	}
 	return out, nil
 }

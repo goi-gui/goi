@@ -4169,3 +4169,15 @@ second deadline covers an app that never draws.
   getUserMedia browser backend. ui.Camera adds TakePhoto/PNG/JPEG/SavePhoto,
   zoom and mirror transforms (video recording with audio is explicitly a
   separate future feature).
+
+- **Sensors and location extend the Android bridge without raising idle load.**
+  platform.Motion/Options add magnetometer, orientation quaternion, barometer,
+  light and proximity plus Has*, sample-rate throttling and batched Read; the
+  generated MainActivity registers SensorManager listeners only while an open
+  Sensors handle wants them and calls exported JNI goiSensorsWanted/
+  goiSensorValues. TransformMotion remaps vectors/quaternion for 0/90/180/270
+  screen rotation. Location adds coarse-only requests, combined FINE+COARSE
+  runtime permission handling and automatic COARSE manifest inclusion, GPS-off
+  ErrLocationDisabled + OpenLocationSettings/LocationEnabled, browser
+  navigator.geolocation, and ui.WatchLocation with distance filter and geofence
+  enter/exit callbacks. Desktop returns clear ErrLocationUnsupported.

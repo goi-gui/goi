@@ -275,7 +275,7 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.2 Sensörler ve Konum
 
-- [ ] **5.2.1 Sensör kapsamı**
+- [x] **5.2.1 Sensör kapsamı**
   - Manyetometre, barometre, yakınlık/ışık, yönelim (rotation vector) gibi ek
     SDL sensör tipleri; cihazda olmayan tipler için net `Has*` bilgisi.
   - Sensör örnekleme hızı/aralığı ayarı ve okuma batching'i; gereksiz yüksek
@@ -283,7 +283,7 @@ noktaların somut yapılacaklar listesidir.
   - Kalibrasyon/eksen farklılıkları ve ekran yönüne göre eksen dönüşümü için
     test ve dokümantasyon.
 
-- [ ] **5.2.2 Konum iyileştirmeleri**
+- [x] **5.2.2 Konum iyileştirmeleri**
   - Sürekli konum takibi / mesafe filtresi (`WatchLocation`) ve jeofencing
     callback'leri.
   - Yaklaşık konum (coarse-only) akışı, Android 12+ izin diyaloğunda kaba/ince
@@ -291,6 +291,11 @@ noktaların somut yapılacaklar listesidir.
   - GPS kapalıysa ayarları açma yönlendirmesi ve kullanıcıya durum mesajı.
   - Masaüstü/tarayıcı için alternatif sağlayıcı (IP tabanlı konum veya
     `navigator.geolocation`) ve desteklenmeyen platformlarda net hata.
+  - Not: Android ek sensör köprüsü (manyetometre/barometre/ışık/yakınlık/
+    yönelim), örnekleme hızı, batching ve ekran dönüşü eklendi; tarayıcıda
+    navigator.geolocation, masaüstünde net ErrLocationUnsupported var. Gerçek
+    Android manyetometre/barometre donanımı emülatörde sınırlı; birim testleri
+    ve üretilen Java köprüsü APK derlemesiyle doğrulanacak.
 
 ### 5.3 Arka Plan Görevleri
 

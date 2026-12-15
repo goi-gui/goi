@@ -1577,6 +1577,22 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // goiLocationResult carries a fix or an error code back to Go.
     private static native void goiLocationResult(int id, double lat, double lon, float accuracy, long timestamp, String error);
 
+    // goiLocationCoarse is 1 for a coarse-only pending request.
+    private static native int goiLocationCoarse();
+
+    // goiLocationSettings is 1 when the app asked for the system location
+    // settings screen.
+    private static native int goiLocationSettings();
+
+    // goiLocationEnabled reports whether a location provider is enabled.
+    private static native void goiLocationEnabled(boolean on);
+
+    // goiSensorsWanted is 1 while an open Sensors handle wants extra sensors.
+    private static native int goiSensorsWanted();
+
+    // goiSensorValues carries one SensorManager reading (kind, a, b, c, d).
+    private static native void goiSensorValues(int kind, float a, float b, float c, float d);
+
     // goiFileRequest is the picker request, "mime\n1" for several files and
     // "mime\n0" for one, or null.
     private static native String goiFileRequest();
@@ -1720,10 +1736,90 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     private android.location.LocationListener activeLocationListener;
     private android.location.LocationManager activeLocationManager;
     private Runnable activeLocationTimeout;
+    private int lastLocationEnabled = -1;
+
+    // Extra sensors (magnetometer, orientation, pressure, light, proximity)
+    // come from SensorManager; SDL only opens accelerometer and gyroscope.
+    private android.hardware.SensorManager goiSensorManager;
+    private android.hardware.SensorEventListener goiSensorListener;
+    private boolean goiSensorsRegistered;
+
+    private void goiSetExtraSensors(boolean on) {
+        if (on == goiSensorsRegistered) {
+            return;
+        }
+        if (goiSensorManager == null) {
+            goiSensorManager = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+        }
+        if (goiSensorManager == null) {
+            return;
+        }
+        if (goiSensorListener == null) {
+            goiSensorListener = new android.hardware.SensorEventListener() {
+                @Override
+                public void onSensorChanged(android.hardware.SensorEvent event) {
+                    float[] v = event.values;
+                    if (v == null) {
+                        return;
+                    }
+                    switch (event.sensor.getType()) {
+                        case android.hardware.Sensor.TYPE_MAGNETIC_FIELD:
+                            if (v.length >= 3) goiSensorValues(1, v[0], v[1], v[2], 0);
+                            break;
+                        case android.hardware.Sensor.TYPE_ROTATION_VECTOR:
+                            if (v.length >= 3) goiSensorValues(2, v[0], v[1], v[2], v.length >= 4 ? v[3] : 0);
+                            break;
+                        case android.hardware.Sensor.TYPE_PRESSURE:
+                            goiSensorValues(3, v[0], 0, 0, 0);
+                            break;
+                        case android.hardware.Sensor.TYPE_LIGHT:
+                            goiSensorValues(4, v[0], 0, 0, 0);
+                            break;
+                        case android.hardware.Sensor.TYPE_PROXIMITY:
+                            goiSensorValues(5, v[0], 0, 0, 0);
+                            break;
+                    }
+                }
+
+                @Override
+                public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {
+                }
+            };
+        }
+        if (on) {
+            boolean any = false;
+            int[] types = new int[]{
+                android.hardware.Sensor.TYPE_MAGNETIC_FIELD,
+                android.hardware.Sensor.TYPE_ROTATION_VECTOR,
+                android.hardware.Sensor.TYPE_PRESSURE,
+                android.hardware.Sensor.TYPE_LIGHT,
+                android.hardware.Sensor.TYPE_PROXIMITY
+            };
+            for (int type : types) {
+                android.hardware.Sensor sensor = goiSensorManager.getDefaultSensor(type);
+                if (sensor != null) {
+                    goiSensorManager.registerListener(goiSensorListener, sensor,
+                            android.hardware.SensorManager.SENSOR_DELAY_GAME);
+                    any = true;
+                }
+            }
+            goiSensorsRegistered = any;
+        } else {
+            goiSensorManager.unregisterListener(goiSensorListener);
+            goiSensorsRegistered = false;
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        goiSetExtraSensors(false);
+        super.onPause();
+    }
 
     @Override
     protected void onDestroy() {
         cancelActiveLocation();
+        goiSetExtraSensors(false);
         systemPollHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -1905,9 +2001,10 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         }
     }
 
-    // handleLocationRequest asks LocationManager for one fresh fix. The best
-    // last-known location is the fallback if no provider answers in 15 seconds.
-    private void handleLocationRequest(final int id) {
+    // handleLocationRequest asks LocationManager for one fresh fix. coarseOnly
+    // or a coarse-only permission skips GPS; the best last-known location is the
+    // fallback if no provider answers in 15 seconds.
+    private void handleLocationRequest(final int id, boolean coarseOnly) {
         if (activeLocationId != 0) {
             finishLocation(activeLocationId, null, "superseded");
         }
@@ -1925,9 +2022,26 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
             goiLocationResult(id, 0, 0, 0, 0, "unavailable");
             return;
         }
+        boolean gpsOn = false;
+        boolean netOn = false;
+        try {
+            gpsOn = lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER);
+            netOn = lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER);
+        } catch (Exception ignored) {
+        }
+        if (!gpsOn && !netOn) {
+            goiLocationResult(id, 0, 0, 0, 0, "disabled");
+            return;
+        }
         final List<String> providers;
         try {
-            providers = lm.getProviders(true);
+            providers = new ArrayList<>();
+            for (String p : lm.getProviders(true)) {
+                if ((coarseOnly || !fine) && android.location.LocationManager.GPS_PROVIDER.equals(p)) {
+                    continue;
+                }
+                providers.add(p);
+            }
         } catch (Exception e) {
             goiLocationResult(id, 0, 0, 0, 0, "unavailable");
             return;
@@ -2120,12 +2234,39 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 }
                 String permission = goiPermissionRequest();
                 if (permission != null) {
-                    requestPermissions(new String[]{permission}, GOI_PERMISSION_REQUEST);
+                    if ("android.permission.ACCESS_FINE_LOCATION".equals(permission)) {
+                        requestPermissions(new String[]{
+                                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                android.Manifest.permission.ACCESS_COARSE_LOCATION
+                        }, GOI_PERMISSION_REQUEST);
+                    } else {
+                        requestPermissions(new String[]{permission}, GOI_PERMISSION_REQUEST);
+                    }
                 }
                 int locationId = goiLocationRequest();
                 if (locationId != 0) {
-                    handleLocationRequest(locationId);
+                    handleLocationRequest(locationId, goiLocationCoarse() != 0);
                 }
+                if (goiLocationSettings() != 0) {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                    } catch (Exception ignored) {
+                    }
+                }
+                boolean locOn = false;
+                try {
+                    android.location.LocationManager locLm =
+                            (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+                    locOn = locLm != null && (locLm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
+                            || locLm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER));
+                } catch (Exception ignored) {
+                }
+                int locBit = locOn ? 1 : 0;
+                if (locBit != lastLocationEnabled) {
+                    lastLocationEnabled = locBit;
+                    goiLocationEnabled(locOn);
+                }
+                goiSetExtraSensors(goiSensorsWanted() != 0);
                 String pick = goiFileRequest();
                 if (pick != null) {
                     openFilePicker(pick);
@@ -2348,6 +2489,18 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         boolean granted = grantResults.length > 0
                 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
         if (requestCode == GOI_PERMISSION_REQUEST) {
+            boolean locGranted = false;
+            for (int i = 0; i < permissions.length && i < grantResults.length; i++) {
+                if (("android.permission.ACCESS_FINE_LOCATION".equals(permissions[i])
+                        || "android.permission.ACCESS_COARSE_LOCATION".equals(permissions[i]))
+                        && grantResults[i] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    locGranted = true;
+                }
+            }
+            if (permissions.length > 0 && ("android.permission.ACCESS_FINE_LOCATION".equals(permissions[0])
+                    || "android.permission.ACCESS_COARSE_LOCATION".equals(permissions[0]))) {
+                granted = locGranted;
+            }
             goiPermissionResult(granted ? 1 : 0);
             return;
         }
