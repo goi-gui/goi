@@ -23,6 +23,7 @@ package update
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -70,6 +71,14 @@ type Manifest struct {
 	Notes     string           `json:"notes,omitempty"`
 	Published string           `json:"published,omitempty"`
 	Assets    map[string]Asset `json:"assets"`
+	// Signature is an optional base64 Ed25519 signature over the canonical
+	// manifest JSON without this field. Required when Updater.PublicKey is set.
+	Signature string `json:"signature,omitempty"`
+	// Channels optionally override Version/Notes/Published/Assets per channel
+	// ("stable", "beta", ...). The top-level fields are the legacy stable entry.
+	Channels map[string]Channel `json:"channels,omitempty"`
+	// Deltas optionally lists binary patches keyed by FromVersion.
+	Deltas []Delta `json:"deltas,omitempty"`
 }
 
 // Release is the checked update for one platform, with its asset URL resolved
@@ -80,6 +89,8 @@ type Release struct {
 	Published string
 	Platform  string
 	Asset     Asset
+	// Delta is an optional patch from CurrentVersion to this release.
+	Delta *Delta
 }
 
 // Updater checks, downloads and installs updates for one app. Zero optional
@@ -96,6 +107,22 @@ type Updater struct {
 	Executable string
 	// Client overrides the HTTP client; default 30s timeout.
 	Client *http.Client
+	// PublicKey enables mandatory Ed25519 manifest signature verification.
+	// When nil, unsigned manifests are accepted for backward compatibility.
+	PublicKey ed25519.PublicKey
+	// Channel selects "stable" (default) or "beta" / another manifest channel.
+	Channel string
+	// HealthCheck runs before Install swaps the binary and again after
+	// DownloadAndInstall succeeds; a failure rolls back an installed update.
+	HealthCheck func() error
+	// DeltaApplier patches the current executable with a manifest delta. Nil
+	// skips delta downloads and uses the full asset.
+	DeltaApplier func(old, delta []byte) ([]byte, error)
+	// StateFile overrides the JSON state path (default exe+".goi-update.json").
+	StateFile string
+	// SkipSystemCheck allows writing over package-managed paths such as
+	// /usr/bin (not recommended; package managers may overwrite it).
+	SkipSystemCheck bool
 }
 
 func (u *Updater) platform() string {
@@ -241,18 +268,36 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	if err := json.Unmarshal(body, &manifest); err != nil {
 		return nil, fmt.Errorf("update: decode manifest: %w", err)
 	}
-	if manifest.Version == "" {
+	if len(u.PublicKey) > 0 {
+		if err := VerifyManifest(manifest, u.PublicKey); err != nil {
+			return nil, err
+		}
+	}
+	version, notes, published, assets, err := resolveManifestChannel(manifest, u.Channel)
+	if err != nil {
+		return nil, err
+	}
+	if version == "" {
 		return nil, errors.New("update: manifest has no version")
 	}
-	cmp, err := CompareVersions(u.CurrentVersion, manifest.Version)
+	cmp, err := CompareVersions(u.CurrentVersion, version)
 	if err != nil {
 		return nil, err
 	}
 	if cmp >= 0 {
 		return nil, ErrNoUpdate
 	}
+	// Rollback protection: refuse anything below the recorded high-water
+	// version even if CurrentVersion was manually downgraded.
+	if exe, err := u.executable(); err == nil {
+		if hw := readUpdateState(u.stateFile(exe)).HighWater; hw != "" {
+			if hcmp, herr := CompareVersions(hw, version); herr == nil && hcmp > 0 {
+				return nil, ErrRollback
+			}
+		}
+	}
 	platform := u.platform()
-	asset, ok := manifest.Assets[platform]
+	asset, ok := assets[platform]
 	if !ok {
 		return nil, fmt.Errorf("update: manifest has no asset for %s", platform)
 	}
@@ -278,12 +323,23 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	if asset.Size < 0 {
 		return nil, errors.New("update: asset size cannot be negative")
 	}
+	var delta *Delta
+	for i := range manifest.Deltas {
+		d := manifest.Deltas[i]
+		if d.FromVersion == u.CurrentVersion && d.URL != "" {
+			if err := resolveDeltaURL(base, &d); err == nil {
+				delta = &d
+			}
+			break
+		}
+	}
 	return &Release{
-		Version:   manifest.Version,
-		Notes:     manifest.Notes,
-		Published: manifest.Published,
+		Version:   version,
+		Notes:     notes,
+		Published: published,
 		Platform:  platform,
 		Asset:     asset,
+		Delta:     delta,
 	}, nil
 }
 
@@ -294,6 +350,13 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 func (u *Updater) Download(ctx context.Context, rel *Release) (string, error) {
 	if rel == nil {
 		return "", errors.New("update: no release")
+	}
+	if rel.Delta != nil && u != nil && u.DeltaApplier != nil {
+		if staged, err := u.DownloadDelta(ctx, rel); err == nil {
+			return staged, nil
+		}
+		// A failed delta falls back to the full asset, which is verified
+		// against the same final SHA-256.
 	}
 	if _, err := validateURL(rel.Asset.URL); err != nil {
 		return "", err
@@ -363,9 +426,16 @@ func (u *Updater) Download(ctx context.Context, rel *Release) (string, error) {
 	return path, nil
 }
 
-// DownloadAndInstall downloads and verifies rel, then installs it. On failure
-// the staged file is removed.
+// DownloadAndInstall downloads and verifies rel (delta when available and a
+// DeltaApplier is configured, otherwise the full asset), runs HealthCheck when
+// set, then installs it. On failure the staged file is removed; a post-install
+// health failure rolls back to the previous executable.
 func (u *Updater) DownloadAndInstall(ctx context.Context, rel *Release) error {
+	if u != nil && u.HealthCheck != nil {
+		if err := u.HealthCheck(); err != nil {
+			return fmt.Errorf("update: pre-update health check failed: %w", err)
+		}
+	}
 	staged, err := u.Download(ctx, rel)
 	if err != nil {
 		return err
@@ -373,6 +443,14 @@ func (u *Updater) DownloadAndInstall(ctx context.Context, rel *Release) error {
 	if err := u.Install(rel, staged); err != nil {
 		os.Remove(staged)
 		return err
+	}
+	if u != nil && u.HealthCheck != nil {
+		if err := u.HealthCheck(); err != nil {
+			if rbErr := u.Rollback(); rbErr != nil {
+				return fmt.Errorf("update: post-install health check failed (%v) and rollback failed: %w", err, rbErr)
+			}
+			return fmt.Errorf("update: post-install health check failed and rolled back: %w", err)
+		}
 	}
 	return nil
 }
@@ -424,13 +502,42 @@ func (u *Updater) Install(rel *Release, staged string) error {
 	if err != nil {
 		return fmt.Errorf("update: locate executable: %w", err)
 	}
-	if runtime.GOOS == "darwin" && strings.Contains(filepath.ToSlash(exe), ".app/Contents/MacOS/") {
-		return ErrUnsupported
+	if !u.SkipSystemCheck && isSystemManagedPath(exe) {
+		return ErrManagedInstall
 	}
 	if err := verifyStaged(staged, rel.Asset); err != nil {
 		return err
 	}
-	return installStaged(exe, staged)
+	path := u.stateFile(exe)
+	st := readUpdateState(path)
+	if st.HighWater != "" && rel.Version != "" {
+		if cmp, err := CompareVersions(st.HighWater, rel.Version); err == nil && cmp > 0 {
+			return ErrRollback
+		}
+	}
+	// Back up the running binary so Rollback can restore it before the new
+	// version is confirmed healthy.
+	oldBytes, err := os.ReadFile(exe)
+	if err == nil {
+		backup := exe + ".goi-backup"
+		if err := os.WriteFile(backup, oldBytes, 0o755); err != nil {
+			return fmt.Errorf("update: write backup: %w", err)
+		}
+		st.PreviousVersion = u.CurrentVersion
+		st.PendingVersion = rel.Version
+		st.Backup = backup
+		if st.HighWater == "" || compareNoErr(rel.Version, st.HighWater) > 0 {
+			st.HighWater = rel.Version
+		}
+		st.UpdatedAt = time.Now()
+		if err := writeUpdateState(path, st); err != nil {
+			return fmt.Errorf("update: write state: %w", err)
+		}
+	}
+	if err := installStaged(exe, staged); err != nil {
+		return err
+	}
+	return nil
 }
 
 // Restart starts a fresh process of the current executable with the same

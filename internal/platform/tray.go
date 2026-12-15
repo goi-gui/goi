@@ -23,11 +23,12 @@ type TrayIcon struct {
 // TrayItem is one row of a tray menu. A non-empty Submenu makes the row a
 // submenu trigger; Checked draws a check box on a button; Disabled dims it.
 type TrayItem struct {
-	ID       string
-	Label    string
-	Disabled bool
-	Checked  bool
-	Submenu  []TrayItem
+	ID        string
+	Label     string
+	Disabled  bool
+	Checked   bool
+	Separator bool // simulated separator row (SDL trays have no native separators)
+	Submenu   []TrayItem
 }
 
 // SDL_TrayEntryFlags values from SDL_tray.h. The go-sdl3 bindings expose the
@@ -45,6 +46,41 @@ type trayState struct {
 	surface   *sdl.Surface
 	pixels    []byte
 	callbacks []sdl.TrayCallback
+	mu        sync.Mutex
+	closed    bool
+}
+
+func (st *trayState) active() bool {
+	if st == nil {
+		return false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return !st.closed
+}
+
+func (st *trayState) close() {
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	if st.closed {
+		st.mu.Unlock()
+		return
+	}
+	st.closed = true
+	st.mu.Unlock()
+	if st.tray != nil {
+		st.tray.Destroy()
+		st.tray = nil
+	}
+	if st.surface != nil {
+		st.surface.Destroy()
+		st.surface = nil
+	}
+	// purego callbacks cannot be freed individually; drop references so the
+	// closed state can be collected once SDL no longer invokes them.
+	st.callbacks = nil
 }
 
 var (
@@ -107,6 +143,12 @@ func SetTray(win *Window, icon TrayIcon, tooltip string, items []TrayItem, onSel
 
 func addTrayItems(menu *sdl.TrayMenu, items []TrayItem, onSelect func(string), st *trayState) {
 	for _, item := range items {
+		if item.Separator {
+			// SDL3's tray API has no separator entry flag; a disabled rule line
+			// is the portable visual approximation.
+			menu.InsertEntryAt(-1, "────────", trayEntryButton|trayEntryDisabled)
+			continue
+		}
 		flags := trayEntryButton
 		if len(item.Submenu) > 0 {
 			flags = trayEntrySubmenu
@@ -130,7 +172,11 @@ func addTrayItems(menu *sdl.TrayMenu, items []TrayItem, onSelect func(string), s
 		}
 		if item.ID != "" && onSelect != nil {
 			id := item.ID
-			cb := sdl.NewTrayCallback(func(*sdl.TrayEntry) { onSelect(id) })
+			cb := sdl.NewTrayCallback(func(*sdl.TrayEntry) {
+				if st.active() {
+					onSelect(id)
+				}
+			})
 			st.callbacks = append(st.callbacks, cb)
 			entry.SetCallback(cb)
 		}
@@ -150,17 +196,29 @@ func ClearTray() {
 }
 
 func destroyTrayState(st *trayState) {
-	if st == nil {
-		return
+	if st != nil {
+		st.close()
 	}
-	if st.tray != nil {
-		st.tray.Destroy()
-		st.tray = nil
+}
+
+// ExpandTrayItems exposes the separator simulation for tests and callers that
+// want to preview the effective OS menu rows.
+func ExpandTrayItems(items []TrayItem) []TrayItem {
+	out := make([]TrayItem, 0, len(items))
+	for _, it := range items {
+		if it.Separator {
+			out = append(out, TrayItem{Label: "────────", Disabled: true})
+			continue
+		}
+		if len(it.Submenu) > 0 {
+			cp := it
+			cp.Submenu = ExpandTrayItems(it.Submenu)
+			out = append(out, cp)
+			continue
+		}
+		out = append(out, it)
 	}
-	if st.surface != nil {
-		st.surface.Destroy()
-		st.surface = nil
-	}
+	return out
 }
 
 func destroyAllTrays() { ClearTray() }

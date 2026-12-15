@@ -4216,3 +4216,27 @@ second deadline covers an app that never draws.
   paints Error on the node (paintShaderError) while reporting once. Image atlas
   stats expose bounded growth; direct window-pipeline integration remains out
   of scope because node content paints through bitmaps.
+
+- **Auto-update adds signed manifests, channels, health/rollback and deltas.**
+  Manifest gains Signature (Ed25519 over canonical JSON without Signature),
+  Channels, and Deltas; Updater gains PublicKey (mandatory check when set),
+  Channel, HealthCheck, DeltaApplier, StateFile and SkipSystemCheck. Check
+  resolves channels and rejects versions below recorded HighWater with
+  ErrRollback; Install backs up the binary and records pending state, rollback
+  restores it, ConfirmHealthy clears the backup/high-water. Download prefers a
+  verified delta when DeltaApplier is set and falls back to the full asset.
+  StartPeriodic ticks Check until stopped. Platform installs reject
+  package-managed Linux paths unless overridden; darwin installs either rename a
+  binary or safely extract a zip .app bundle, verify codesign when available,
+  and swap atomically. Windows helper, codesign/notarytool and Android/PWA
+  distribution paths are documented with their untested-on-this-host limits.
+
+- **Tray adds simulated separators, runtime update helpers and safe teardown.**
+  TrayItem gets Separator rendered as a disabled rule row (SDL has no separator
+  flag) and ExpandTrayItems exposes the expansion. trayState tracks closed under
+  a mutex so late SDL callbacks are ignored after replacement/cleanup; callbacks
+  are retained until closed state because purego callbacks cannot be freed
+  individually. Window stores the current tray and adds UpdateTrayMenu/
+  SetTrayIcon/SetTrayWithOptions with bilinear 2x HiDPI upscale and macOS-style
+  black-alpha template approximation. Interactive tray testing requires a real
+  tray host, which this environment lacks (documented in PLAN).

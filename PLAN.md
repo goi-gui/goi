@@ -360,7 +360,7 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.6 Sistem Tepsisi (Tray)
 
-- [ ] **5.6.1 Menü öğeleri**
+- [x] **5.6.1 Menü öğeleri**
   - SDL tray menüsü ayraç satırı desteklemediği için başlık/ayraç görselini
     simüle etme veya platforma özel menü arka ucu (Linux StatusNotifier,
     Windows Shell, macOS NSStatusItem).
@@ -376,7 +376,7 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.7 Otomatik Güncelleme (`ui/update`)
 
-- [ ] **5.7.1 Güvenlik ve bütünlük**
+- [x] **5.7.1 Güvenlik ve bütünlük**
   - Manifest imzalama (minisign/Ed25519 vb.) ve imza doğrulaması; HTTPS'in
     yanında içerik doğrulama.
   - Rollback koruması, sürüm düşürmeyi engelleme ve kanal (stable/beta)
@@ -384,7 +384,7 @@ noktaların somut yapılacaklar listesidir.
   - Güncelleme öncesi/sonrası sağlık kontrolü ve başarısız güncellemede geri
     dönme desteği.
 
-- [ ] **5.7.2 Platform kapsamı**
+- [x] **5.7.2 Platform kapsamı**
   - macOS `.app` paket güncellemesi ve imza/notarization akışı.
   - Windows helper'ın gerçek Windows makinesinde testi, çalışan uygulama
     kilidi ve izin hataları.

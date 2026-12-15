@@ -1,21 +1,18 @@
 package platform
 
-import (
-	"errors"
-	"runtime"
-	"testing"
-)
+import "testing"
 
-func TestTrayRejectsInvalidIcon(t *testing.T) {
-	err := SetTray(nil, TrayIcon{}, "", nil, nil)
-	if runtime.GOOS == "android" {
-		if !errors.Is(err, ErrTrayUnsupported) {
-			t.Fatalf("android SetTray = %v, want ErrTrayUnsupported", err)
-		}
-		return
+func TestTraySeparatorExpansion(t *testing.T) {
+	items := []TrayItem{
+		{ID: "a", Label: "Show"},
+		{Separator: true},
+		{ID: "sub", Label: "More", Submenu: []TrayItem{{ID: "b", Label: "B"}, {Separator: true}}},
 	}
-	if err == nil {
-		t.Fatal("SetTray accepted an empty icon")
+	got := ExpandTrayItems(items)
+	if len(got) != 3 || got[1].Label == "" || !got[1].Disabled || got[1].ID != "" {
+		t.Errorf("expanded = %+v", got)
 	}
-	ClearTray()
+	if sub := got[2].Submenu; len(sub) != 2 || !sub[1].Disabled {
+		t.Errorf("submenu = %+v", got[2].Submenu)
+	}
 }

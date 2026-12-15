@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image"
 	"sync"
 
 	"github.com/goi-gui/goi/internal/platform"
@@ -25,6 +26,11 @@ type Window struct {
 	// trayMu guards trayHandlers, which system tray item clicks read.
 	trayMu       sync.Mutex
 	trayHandlers map[string]func()
+	// trayIcon/tooltip/items hold the current tray so UpdateTrayMenu and
+	// SetTrayIcon can re-apply it without the caller repeating everything.
+	trayIcon    *image.RGBA
+	trayTooltip string
+	trayItems   []TrayItem
 	// lifecycle is the app's callback for foreground changes, registered in
 	// Bind. The driver calls it from the UI goroutine.
 	lifecycle func(paused bool)
