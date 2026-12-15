@@ -42,7 +42,7 @@ sınırlamalarına yönelik iyileştirmeleri içerir.
 Mevcut durum: `Window.Screenshot`, `WritePDF` ve `Window.SavePDF` var; PDF tek
 sayfa ve görüntü tabanlı. Sistem yazdırma diyaloğu yok.
 
-- [ ] **1.1 Platform yazdırma yolu**
+- [x] **1.1 Platform yazdırma yolu**
   - Linux (CUPS/GTK print dialog veya mevcut portal), Windows (print shell),
     macOS (NSPrintOperation/Preview) için kullanılabilirlik tespiti ve yazdırma
     çağrısı.
@@ -53,7 +53,7 @@ sayfa ve görüntü tabanlı. Sistem yazdırma diyaloğu yok.
   - Android/browser için yazdırma davranışı ayrı ayrı belgelensin (Android
     print framework veya paylaşım; browser `window.print()` / PDF indirme).
 
-- [ ] **1.2 Çok sayfalı PDF**
+- [x] **1.2 Çok sayfalı PDF**
   - `WritePDFPages` / `PDFOptions` içinde sayfa listesi veya sayfa sonu
     işaretleyicisi.
   - Her sayfa için ayrı görüntü/kaynak, ortak sayfa boyutu ve kenar boşluğu.
@@ -62,7 +62,7 @@ sayfa ve görüntü tabanlı. Sistem yazdırma diyaloğu yok.
   - `SavePDFPages` ile tek çağrıda dosya yazımı; hata halinde yarım dosya
     bırakmama.
 
-- [ ] **1.3 Seçilebilir / vektörel PDF metni**
+- [x] **1.3 Seçilebilir / vektörel PDF metni**
   - En azından `Text` ve basit şekiller için PDF içerik akışına gerçek metin ve
     vektör çizim ekleme; gömülü font alt kümesi veya standart font fallback'i.
   - Metin seçimi, arama ve bağlantı (`RichText`/`Text` linkleri) desteği.
@@ -71,7 +71,7 @@ sayfa ve görüntü tabanlı. Sistem yazdırma diyaloğu yok.
   - Testler: `pdftotext`/PDF parse ile metin çıkarımı, sayfa boyutu ve link
     hedefleri.
 
-- [ ] **1.4 PDF yazdırma kalitesi ve ayarları**
+- [x] **1.4 PDF yazdırma kalitesi ve ayarları**
   - `JPEG` kalitesi / kayıpsız sıkıştırma seçimi, PNG alpha arka plan rengi.
   - Sayfa ön ayarları listesi (A4, Letter, A3, özel), yön, kenar boşluğu için
     hazır UI/yardımcı seçenekler.
@@ -418,7 +418,7 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.10 Ekran Görüntüsü ve PDF İyileştirmeleri
 
-- [ ] **5.10.1 Esnek yakalama**
+- [x] **5.10.1 Esnek yakalama**
   - Belirli bir bileşeni veya `Rect` alanını yakalama; görünür pencere dışındaki
     içeriği (scroll) tam boy yakalama.
   - Açık `scale` parametresi, saydam arka plan seçeneği ve FPS/inspektör gibi

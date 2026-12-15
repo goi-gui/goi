@@ -1595,6 +1595,9 @@ func (g *GPU) Release() {
 // it here means switching the theme also switches the page, and saves a
 // full-window fill every frame.
 func clearColor(list *paint.List) gputypes.Color {
+	if list != nil && list.Transparent {
+		return gputypes.Color{R: 0, G: 0, B: 0, A: 0}
+	}
 	if list == nil || list.Theme == nil {
 		return gputypes.Color{R: 0, G: 0, B: 0, A: 1}
 	}

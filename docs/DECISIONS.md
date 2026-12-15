@@ -4099,3 +4099,18 @@ second deadline covers an app that never draws.
   decode, SetImage path) without a new property. There is no exposure control,
   HDR swapchain or wide-gamut color space yet; display HDR/wide color remains
   open.
+
+- **PDF export now has multi-page, metadata, image compression, vector content,
+  printing and flexible window captures.** The PDF builder allocates objects
+  dynamically, embeds Flate or JPEG RGB images with alpha composited over
+  Background, supports named paper presets, landscape, margins, slicing tall
+  images, header/footer/page numbers, and atomic SavePDFPages. The vector path
+  renders PaintOps into PDF paths (solid fills, rounded rects, circles, arcs,
+  borders, transforms) and Helvetica WinAnsi text with link annotations from
+  Text/RichText runs; gradients fall back to their first stop and shadows,
+  backdrops, wipes, icons and non-WinAnsi glyphs are omitted. Printing uses
+  platform.PrintPDF: lp/lpr on Unix, PowerShell Print verb on Windows, PDF
+  download in browsers, unsupported on Android/wasm-only build without a native
+  bridge. CaptureOptions adds scale, region crop, transparent clear, debug
+  overlay hiding and FullContent expansion for full-window vertical scroll
+  pages.

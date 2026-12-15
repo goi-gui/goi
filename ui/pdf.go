@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
+	"image/jpeg"
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf16"
 )
 
@@ -19,88 +22,175 @@ const (
 	pdfDefaultMargin = 24.0
 )
 
-// PDFOptions controls how an image is placed on a PDF page. The zero value is
-// A4 portrait with a 24-point margin. PageWidth and PageHeight are in PDF
-// points (1/72 inch); zero uses A4. Margin zero uses 24 points and a negative
-// margin means no margin. Landscape swaps the page's width and height.
-type PDFOptions struct {
-	Landscape  bool
-	PageWidth  float64
-	PageHeight float64
-	Margin     float64
-	Title      string
+// PDFPaperSize is one named page size in PDF points.
+type PDFPaperSize struct {
+	Name   string
+	Width  float64
+	Height float64
 }
 
-// WritePDF writes img to out as a one-page PDF. The image is embedded losslessly
-// as zlib-compressed RGB and fitted inside the page's margins with its aspect
-// ratio preserved, centered on the page. Text is part of the image, not
-// selectable PDF text.
-func WritePDF(out io.Writer, img image.Image, opt PDFOptions) error {
-	if out == nil {
-		return fmt.Errorf("ui: WritePDF needs a writer")
+var pdfPaperSizes = []PDFPaperSize{
+	{Name: "A4", Width: 595.28, Height: 841.89},
+	{Name: "Letter", Width: 612, Height: 792},
+	{Name: "A3", Width: 841.89, Height: 1190.55},
+	{Name: "Legal", Width: 612, Height: 1008},
+}
+
+// PDFPaperSizes returns the paper presets PDFOptions.Paper accepts. The slice
+// is a copy the caller may modify.
+func PDFPaperSizes() []PDFPaperSize {
+	out := make([]PDFPaperSize, len(pdfPaperSizes))
+	copy(out, pdfPaperSizes)
+	return out
+}
+
+func pdfPaperByName(name string) (PDFPaperSize, bool) {
+	for _, p := range pdfPaperSizes {
+		if strings.EqualFold(strings.TrimSpace(name), p.Name) {
+			return p, true
+		}
 	}
-	if img == nil {
-		return fmt.Errorf("ui: WritePDF needs an image")
+	return PDFPaperSize{}, false
+}
+
+// PDFPage is one page of a multi-page PDF. Image is scaled to fit the page's
+// margins with its aspect ratio kept; nil images are rejected.
+type PDFPage struct {
+	Image image.Image
+}
+
+// PDFOptions controls PDF page layout and rendering. The zero value is A4
+// portrait with a 24-point margin and lossless RGB image compression.
+//
+// Paper selects a preset (A4, Letter, A3, Legal); when empty, PageWidth and
+// PageHeight are used, with zero falling back to A4. Margin zero uses 24 points
+// and a negative margin means no margin. Landscape swaps the page dimensions.
+// JPEGQuality 1..100 switches page images from lossless Flate to JPEG;
+// Background is the color (0xRRGGBB) composited under image alpha and defaults
+// to white. SlicePages splits an image taller than one page into vertically
+// continuing pages. Header, Footer and PageNumbers draw decorations in the
+// margins with the standard Helvetica font. Vector asks Window.SavePDF and
+// Window.Print to emit the display list as vector shapes and selectable text
+// instead of a raster page.
+type PDFOptions struct {
+	Paper       string
+	Landscape   bool
+	PageWidth   float64
+	PageHeight  float64
+	Margin      float64
+	Title       string
+	Author      string
+	Subject     string
+	Keywords    string
+	Creator     string
+	JPEGQuality int
+	Background  uint32
+	SlicePages  bool
+	PageNumbers bool
+	Header      string
+	Footer      string
+	Vector      bool
+}
+
+type resolvedPDFOptions struct {
+	pageW, pageH float64
+	margin       float64
+	background   [3]uint8
+	header, foot string
+	pageNumbers  bool
+	slice        bool
+	jpegQuality  int
+	title        string
+	author       string
+	subject      string
+	keywords     string
+	creator      string
+}
+
+func resolvePDFOptions(opt PDFOptions) (resolvedPDFOptions, error) {
+	r := resolvedPDFOptions{
+		pageW:       pdfDefaultWidth,
+		pageH:       pdfDefaultHeight,
+		background:  [3]uint8{255, 255, 255},
+		header:      opt.Header,
+		foot:        opt.Footer,
+		pageNumbers: opt.PageNumbers,
+		slice:       opt.SlicePages,
+		title:       opt.Title,
+		author:      opt.Author,
+		subject:     opt.Subject,
+		keywords:    opt.Keywords,
+		creator:     opt.Creator,
 	}
-	bounds := img.Bounds()
-	w, h := bounds.Dx(), bounds.Dy()
-	if w <= 0 || h <= 0 {
-		return fmt.Errorf("ui: WritePDF needs a non-empty image")
+	if strings.TrimSpace(opt.Paper) != "" {
+		p, ok := pdfPaperByName(opt.Paper)
+		if !ok {
+			return r, fmt.Errorf("ui: PDF paper %q is not one of A4, Letter, A3, Legal", opt.Paper)
+		}
+		r.pageW, r.pageH = p.Width, p.Height
+	} else {
+		if opt.PageWidth != 0 {
+			r.pageW = opt.PageWidth
+		}
+		if opt.PageHeight != 0 {
+			r.pageH = opt.PageHeight
+		}
 	}
-	pw, ph := opt.PageWidth, opt.PageHeight
-	if pw == 0 {
-		pw = pdfDefaultWidth
-	}
-	if ph == 0 {
-		ph = pdfDefaultHeight
-	}
-	if pw < 0 || ph < 0 {
-		return fmt.Errorf("ui: WritePDF page size must be positive")
+	if r.pageW <= 0 || r.pageH <= 0 {
+		return r, fmt.Errorf("ui: PDF page size must be positive")
 	}
 	if opt.Landscape {
-		pw, ph = ph, pw
+		r.pageW, r.pageH = r.pageH, r.pageW
 	}
-	margin := opt.Margin
-	if margin == 0 {
-		margin = pdfDefaultMargin
-	} else if margin < 0 {
-		margin = 0
+	if opt.Margin == 0 {
+		r.margin = pdfDefaultMargin
+	} else if opt.Margin < 0 {
+		r.margin = 0
+	} else {
+		r.margin = opt.Margin
 	}
-	if margin*2 >= pw || margin*2 >= ph {
-		return fmt.Errorf("ui: WritePDF margin %g is too large for a %gx%g page", margin, pw, ph)
+	if r.margin*2 >= r.pageW || r.margin*2 >= r.pageH {
+		return r, fmt.Errorf("ui: PDF margin %g is too large for a %gx%g page", r.margin, r.pageW, r.pageH)
 	}
-
-	// Convert to RGB rows and compress them once so the stream length is known.
-	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(rgba, rgba.Bounds(), img, bounds.Min, draw.Src)
-	var compressed bytes.Buffer
-	zw, err := zlib.NewWriterLevel(&compressed, zlib.BestSpeed)
-	if err != nil {
-		return err
+	if opt.Background != 0 {
+		r.background = [3]uint8{uint8(opt.Background >> 24), uint8(opt.Background >> 16), uint8(opt.Background >> 8)}
 	}
-	row := make([]byte, w*3)
-	for y := 0; y < h; y++ {
-		src := rgba.Pix[y*rgba.Stride : y*rgba.Stride+w*4]
-		for x := 0; x < w; x++ {
-			row[x*3] = src[x*4]
-			row[x*3+1] = src[x*4+1]
-			row[x*3+2] = src[x*4+2]
+	if opt.JPEGQuality != 0 {
+		q := opt.JPEGQuality
+		if q < 1 {
+			q = 1
 		}
-		if _, err := zw.Write(row); err != nil {
-			return err
+		if q > 100 {
+			q = 100
 		}
+		r.jpegQuality = q
 	}
-	if err := zw.Close(); err != nil {
-		return err
-	}
+	return r, nil
+}
 
-	contentW, contentH := pw-2*margin, ph-2*margin
-	scale := math.Min(contentW/float64(w), contentH/float64(h))
-	drawW, drawH := float64(w)*scale, float64(h)*scale
-	x0, y0 := (pw-drawW)/2, (ph-drawH)/2
-	content := fmt.Sprintf("q\n%.3f 0 0 %.3f %.3f %.3f cm\n/Im0 Do\nQ\n", drawW, drawH, x0, y0)
-	title := pdfLiteral(opt.Title)
+// pdfObject is one indirect PDF object. A nil stream means body holds the
+// whole object dictionary; otherwise body is the dictionary before /Length
+// and stream, and the builder appends the binary stream and endstream.
+type pdfObject struct {
+	body     string
+	stream   []byte
+	isStream bool
+}
 
+type pdfBuilder struct {
+	objs []pdfObject
+}
+
+func (b *pdfBuilder) alloc() int {
+	b.objs = append(b.objs, pdfObject{})
+	return len(b.objs)
+}
+
+func (b *pdfBuilder) set(id int, obj pdfObject) {
+	b.objs[id-1] = obj
+}
+
+func (b *pdfBuilder) finish(out io.Writer, root, info int) error {
 	cw := &countWriter{w: out}
 	write := func(s string) error {
 		_, err := io.WriteString(cw, s)
@@ -109,58 +199,331 @@ func WritePDF(out io.Writer, img image.Image, opt PDFOptions) error {
 	if err := write("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"); err != nil {
 		return err
 	}
-	offsets := make([]int, 7)
-	object := func(num int, body string) error {
-		offsets[num] = cw.n
-		if err := write(fmt.Sprintf("%d 0 obj\n", num)); err != nil {
+	offsets := make([]int, len(b.objs)+1)
+	for i, obj := range b.objs {
+		offsets[i+1] = cw.n
+		if err := write(fmt.Sprintf("%d 0 obj\n", i+1)); err != nil {
 			return err
 		}
-		if err := write(body); err != nil {
+		if obj.isStream {
+			dict := strings.TrimSuffix(strings.TrimSpace(obj.body), ">>")
+			if err := write(strings.TrimSpace(dict) + fmt.Sprintf(" /Length %d >>\nstream\n", len(obj.stream))); err != nil {
+				return err
+			}
+			if _, err := cw.Write(obj.stream); err != nil {
+				return err
+			}
+			if err := write("\nendstream\nendobj\n"); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := write(obj.body); err != nil {
 			return err
 		}
-		return write("\nendobj\n")
-	}
-	if err := object(1, "<< /Type /Catalog /Pages 2 0 R >>"); err != nil {
-		return err
-	}
-	if err := object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"); err != nil {
-		return err
-	}
-	page := fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.3f %.3f] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>", pw, ph)
-	if err := object(3, page); err != nil {
-		return err
-	}
-	offsets[4] = cw.n
-	if err := write(fmt.Sprintf("4 0 obj\n<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n", w, h, compressed.Len())); err != nil {
-		return err
-	}
-	if _, err := cw.Write(compressed.Bytes()); err != nil {
-		return err
-	}
-	if err := write("\nendstream\nendobj\n"); err != nil {
-		return err
-	}
-	if err := object(5, fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(content), content)); err != nil {
-		return err
-	}
-	info := "<< /Producer (goi)"
-	if title != "" {
-		info += " /Title " + title
-	}
-	info += " >>"
-	if err := object(6, info); err != nil {
-		return err
+		if err := write("\nendobj\n"); err != nil {
+			return err
+		}
 	}
 	xref := cw.n
-	if err := write("xref\n0 7\n0000000000 65535 f \n"); err != nil {
+	if err := write(fmt.Sprintf("xref\n0 %d\n0000000000 65535 f \n", len(b.objs)+1)); err != nil {
 		return err
 	}
-	for i := 1; i <= 6; i++ {
+	for i := 1; i <= len(b.objs); i++ {
 		if err := write(fmt.Sprintf("%010d 00000 n \n", offsets[i])); err != nil {
 			return err
 		}
 	}
-	return write(fmt.Sprintf("trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n%d\n%%%%EOF\n", xref))
+	return write(fmt.Sprintf("trailer\n<< /Size %d /Root %d 0 R /Info %d 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(b.objs)+1, root, info, xref))
+}
+
+type pdfFonts struct {
+	regular, bold, italic, boldItalic int
+}
+
+func (b *pdfBuilder) addFonts() pdfFonts {
+	f := pdfFonts{}
+	set := func(base string) int {
+		id := b.alloc()
+		b.set(id, pdfObject{body: fmt.Sprintf("<< /Type /Font /Subtype /Type1 /BaseFont /%s /Encoding /WinAnsiEncoding >>", base)})
+		return id
+	}
+	f.regular = set("Helvetica")
+	f.bold = set("Helvetica-Bold")
+	f.italic = set("Helvetica-Oblique")
+	f.boldItalic = set("Helvetica-BoldOblique")
+	return f
+}
+
+func pdfDate(t time.Time) string {
+	return t.UTC().Format("D:20060102150405") + "+00'00'"
+}
+
+func buildInfo(b *pdfBuilder, id int, opt resolvedPDFOptions) {
+	var parts []string
+	parts = append(parts, "/Producer (goi)")
+	creator := opt.creator
+	if creator == "" {
+		creator = "goi"
+	}
+	parts = append(parts, "/Creator "+pdfLiteral(creator))
+	if opt.title != "" {
+		parts = append(parts, "/Title "+pdfLiteral(opt.title))
+	}
+	if opt.author != "" {
+		parts = append(parts, "/Author "+pdfLiteral(opt.author))
+	}
+	if opt.subject != "" {
+		parts = append(parts, "/Subject "+pdfLiteral(opt.subject))
+	}
+	if opt.keywords != "" {
+		parts = append(parts, "/Keywords "+pdfLiteral(opt.keywords))
+	}
+	parts = append(parts, "/CreationDate "+pdfLiteral(pdfDate(time.Now())))
+	b.set(id, pdfObject{body: "<< " + strings.Join(parts, " ") + " >>"})
+}
+
+// WritePDF writes img as a one-page PDF. It is a shorthand for
+// WritePDFPages(out, []PDFPage{{Image: img}}, opt).
+func WritePDF(out io.Writer, img image.Image, opt PDFOptions) error {
+	return WritePDFPages(out, []PDFPage{{Image: img}}, opt)
+}
+
+// WritePDFPages writes one page per PDFPage. Each image is fitted inside the
+// page margins with its aspect ratio preserved and centered. Text added to the
+// page is raster; use PDFOptions.Vector with Window.SavePDF for selectable text.
+func WritePDFPages(out io.Writer, pages []PDFPage, opt PDFOptions) error {
+	if out == nil {
+		return fmt.Errorf("ui: WritePDF needs a writer")
+	}
+	if len(pages) == 0 {
+		return fmt.Errorf("ui: WritePDF needs at least one page")
+	}
+	ro, err := resolvePDFOptions(opt)
+	if err != nil {
+		return err
+	}
+	if ro.slice {
+		pages, err = slicePDFPages(pages, ro)
+		if err != nil {
+			return err
+		}
+	}
+	b := &pdfBuilder{}
+	catalog := b.alloc()
+	pagesID := b.alloc()
+	info := b.alloc()
+	fonts := b.addFonts()
+	kids := make([]string, 0, len(pages))
+	for i, page := range pages {
+		if page.Image == nil {
+			return fmt.Errorf("ui: PDF page %d needs an image", i+1)
+		}
+		bounds := page.Image.Bounds()
+		w, h := bounds.Dx(), bounds.Dy()
+		if w <= 0 || h <= 0 {
+			return fmt.Errorf("ui: PDF page %d has an empty image", i+1)
+		}
+		pageID := b.alloc()
+		contentID := b.alloc()
+		imageID := b.alloc()
+		imageData, filter, err := encodePDFImage(page.Image, ro)
+		if err != nil {
+			return err
+		}
+		b.set(imageID, pdfObject{
+			body:   fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /%s >>", w, h, filter),
+			stream: imageData, isStream: true,
+		})
+		contentW, contentH := ro.pageW-2*ro.margin, ro.pageH-2*ro.margin
+		scale := math.Min(contentW/float64(w), contentH/float64(h))
+		drawW, drawH := float64(w)*scale, float64(h)*scale
+		x0, y0 := (ro.pageW-drawW)/2, (ro.pageH-drawH)/2
+		var content strings.Builder
+		fmt.Fprintf(&content, "q\n%.3f 0 0 %.3f %.3f %.3f cm\n/Im0 Do\nQ\n", drawW, drawH, x0, y0)
+		appendPDFDecorations(&content, fonts, "/F1", ro, i+1, len(pages))
+		b.set(contentID, pdfObject{body: "<< >>", stream: []byte(content.String()), isStream: true})
+		b.set(pageID, pdfObject{body: fmt.Sprintf(
+			"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %.3f %.3f] /Resources << /XObject << /Im0 %d 0 R >> /Font << /F1 %d 0 R /F2 %d 0 R /F3 %d 0 R /F4 %d 0 R >> >> /Contents %d 0 R >>",
+			pagesID, ro.pageW, ro.pageH, imageID, fonts.regular, fonts.bold, fonts.italic, fonts.boldItalic, contentID)})
+		kids = append(kids, fmt.Sprintf("%d 0 R", pageID))
+	}
+	b.set(catalog, pdfObject{body: fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R >>", pagesID)})
+	b.set(pagesID, pdfObject{body: fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), len(pages))})
+	buildInfo(b, info, ro)
+	return b.finish(out, catalog, info)
+}
+
+func encodePDFImage(img image.Image, ro resolvedPDFOptions) ([]byte, string, error) {
+	bounds := img.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(rgba, rgba.Bounds(), img, bounds.Min, draw.Src)
+	// Composite RGB over the page background; PDF images here are opaque RGB.
+	rgb := make([]byte, w*h*3)
+	bg := ro.background
+	for y := 0; y < h; y++ {
+		src := rgba.Pix[y*rgba.Stride : y*rgba.Stride+w*4]
+		dst := rgb[y*w*3 : (y+1)*w*3]
+		for x := 0; x < w; x++ {
+			sr, sg, sb, sa := uint32(src[x*4]), uint32(src[x*4+1]), uint32(src[x*4+2]), uint32(src[x*4+3])
+			inv := 255 - sa
+			dst[x*3] = uint8((sr*sa + uint32(bg[0])*inv + 127) / 255)
+			dst[x*3+1] = uint8((sg*sa + uint32(bg[1])*inv + 127) / 255)
+			dst[x*3+2] = uint8((sb*sa + uint32(bg[2])*inv + 127) / 255)
+		}
+	}
+	if ro.jpegQuality > 0 {
+		var buf bytes.Buffer
+		opaque := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				i := (y*w + x) * 3
+				j := y*opaque.Stride + x*4
+				opaque.Pix[j], opaque.Pix[j+1], opaque.Pix[j+2], opaque.Pix[j+3] = rgb[i], rgb[i+1], rgb[i+2], 255
+			}
+		}
+		if err := jpeg.Encode(&buf, opaque, &jpeg.Options{Quality: ro.jpegQuality}); err != nil {
+			return nil, "", err
+		}
+		return buf.Bytes(), "DCTDecode", nil
+	}
+	var compressed bytes.Buffer
+	zw, err := zlib.NewWriterLevel(&compressed, zlib.BestSpeed)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := zw.Write(rgb); err != nil {
+		return nil, "", err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, "", err
+	}
+	return compressed.Bytes(), "FlateDecode", nil
+}
+
+func slicePDFPages(pages []PDFPage, ro resolvedPDFOptions) ([]PDFPage, error) {
+	contentW, contentH := ro.pageW-2*ro.margin, ro.pageH-2*ro.margin
+	var out []PDFPage
+	for _, page := range pages {
+		if page.Image == nil {
+			out = append(out, page)
+			continue
+		}
+		b := page.Image.Bounds()
+		w, h := b.Dx(), b.Dy()
+		if w <= 0 || h <= 0 {
+			out = append(out, page)
+			continue
+		}
+		scale := contentW / float64(w)
+		maxRows := int(math.Floor(contentH / scale))
+		if maxRows < 1 {
+			maxRows = 1
+		}
+		if h <= maxRows {
+			out = append(out, page)
+			continue
+		}
+		for y := 0; y < h; y += maxRows {
+			end := min(y+maxRows, h)
+			sub := image.NewRGBA(image.Rect(0, 0, w, end-y))
+			draw.Draw(sub, sub.Bounds(), page.Image, image.Pt(b.Min.X, b.Min.Y+y), draw.Src)
+			out = append(out, PDFPage{Image: sub})
+		}
+	}
+	return out, nil
+}
+
+// writePureText adds a Helvetica text run to a PDF content stream. x and y are
+// in PDF points from the bottom-left.
+func writePureText(content *strings.Builder, font string, size, x, y float64, color [3]uint8, text string) {
+	if text == "" {
+		return
+	}
+	enc := pdfWinAnsi(text)
+	fmt.Fprintf(content, "BT %s %.2f Tf %.4f %.4f %.4f rg 1 0 0 1 %.3f %.3f Tm (%s) Tj ET\n",
+		font, size, float64(color[0])/255, float64(color[1])/255, float64(color[2])/255, x, y, pdfEscapeString(enc))
+}
+
+// appendPDFDecorations draws the optional header, footer and page number in the
+// page margins. The content image is already fitted inside the margins, so
+// these never overlap it unless the margin is too small for the 9pt line.
+func appendPDFDecorations(content *strings.Builder, fonts pdfFonts, _ string, ro resolvedPDFOptions, page, total int) {
+	const size = 9.0
+	color := [3]uint8{90, 90, 90}
+	topY := ro.pageH - max(2.0, ro.margin*0.35)
+	bottomY := max(2.0, ro.margin*0.25)
+	if ro.header != "" {
+		writePureText(content, "/F1", size, ro.margin, topY, color, ro.header)
+	}
+	if ro.foot != "" {
+		writePureText(content, "/F1", size, ro.margin, bottomY, color, ro.foot)
+	}
+	if ro.pageNumbers {
+		text := fmt.Sprintf("Page %d of %d", page, total)
+		w := approxHelveticaWidth(text, size, false)
+		x := ro.pageW - ro.margin - w
+		if ro.foot != "" {
+			x = max(ro.margin, x)
+		}
+		writePureText(content, "/F1", size, x, bottomY, color, text)
+	}
+}
+
+// approxHelveticaWidth approximates the advance of a Helvetica string for
+// right-aligning page numbers without a font metrics table.
+func approxHelveticaWidth(s string, size float64, bold bool) float64 {
+	w := 0.0
+	for _, r := range s {
+		switch {
+		case r == ' ':
+			w += 0.278
+		case r >= '0' && r <= '9':
+			w += 0.556
+		case r >= 'A' && r <= 'Z':
+			if bold {
+				w += 0.722
+			} else {
+				w += 0.667
+			}
+		default:
+			w += 0.556
+		}
+	}
+	return w * size
+}
+
+func pdfEscapeString(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `(`, `\(`, `)`, `\)`).Replace(s)
+}
+
+// pdfWinAnsi converts text to the WinAnsiEncoding PDF standard fonts use.
+// Bytes supported by Windows-1252 are kept; characters outside it become '?'.
+func pdfWinAnsi(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r < 0x80:
+			b.WriteByte(byte(r))
+		case r >= 0xA0 && r <= 0xFF:
+			b.WriteByte(byte(r))
+		default:
+			if c, ok := winAnsiExtra[r]; ok {
+				b.WriteByte(c)
+			} else {
+				b.WriteByte('?')
+			}
+		}
+	}
+	return b.String()
+}
+
+var winAnsiExtra = map[rune]byte{
+	'€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87,
+	'ˆ': 0x88, '‰': 0x89, 'Š': 0x8A, '‹': 0x8B, 'Œ': 0x8C, 'Ž': 0x8E,
+	'‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97,
+	'˜': 0x98, '™': 0x99, 'š': 0x9A, '›': 0x9B, 'œ': 0x9C, 'ž': 0x9E, 'Ÿ': 0x9F,
 }
 
 // countWriter counts bytes written while forwarding them to w.
@@ -189,8 +552,7 @@ func pdfLiteral(s string) string {
 		}
 	}
 	if ascii {
-		s = strings.NewReplacer(`\`, `\\`, `(`, `\(`, `)`, `\)`).Replace(s)
-		return "(" + s + ")"
+		return "(" + pdfEscapeString(s) + ")"
 	}
 	var b strings.Builder
 	b.WriteString("<FEFF")
@@ -201,21 +563,55 @@ func pdfLiteral(s string) string {
 	return b.String()
 }
 
-// SavePDF captures the window and writes it as a one-page PDF. It uses the
-// same page options as WritePDF. Call it on the UI goroutine, like Screenshot.
+// SavePDF captures the window and writes it as a PDF. With PDFOptions.Vector
+// it exports the display list as vector shapes and selectable text instead of
+// rasterizing the window. Call it on the UI goroutine, like Screenshot.
 func (w *Window) SavePDF(path string, opt PDFOptions) error {
+	if opt.Vector {
+		return w.SaveVectorPDF(path, opt)
+	}
 	img, err := w.Screenshot()
 	if err != nil {
 		return err
 	}
-	f, err := os.Create(path)
+	return SavePDFPages(path, []PDFPage{{Image: img}}, opt)
+}
+
+// savePDFFile writes a PDF atomically: a temporary file in the destination
+// directory is renamed only after the writer succeeds.
+func savePDFFile(path string, write func(io.Writer) error) error {
+	dir := filepath.Dir(path)
+	if dir == "" {
+		dir = "."
+	}
+	tmp, err := os.CreateTemp(dir, ".goi-pdf-*")
 	if err != nil {
 		return err
 	}
-	if err := WritePDF(f, img, opt); err != nil {
-		f.Close()
-		os.Remove(path)
+	tmpName := tmp.Name()
+	clean := func() {
+		tmp.Close()
+		os.Remove(tmpName)
+	}
+	if err := write(tmp); err != nil {
+		clean()
 		return err
 	}
-	return f.Close()
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	return nil
+}
+
+// SavePDFPages writes pages as a PDF without leaving a partial file behind on
+// failure. Call it from the UI goroutine when pages come from screenshots.
+func SavePDFPages(path string, pages []PDFPage, opt PDFOptions) error {
+	return savePDFFile(path, func(out io.Writer) error {
+		return WritePDFPages(out, pages, opt)
+	})
 }

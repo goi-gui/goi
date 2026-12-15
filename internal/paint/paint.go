@@ -195,6 +195,9 @@ type List struct {
 	Inspector    bool
 	InspectRect  tree.Rect
 	InspectLabel string
+	// Transparent asks an offscreen renderer to clear with transparent black
+	// instead of the theme surface, so a capture can have an alpha background.
+	Transparent bool
 	// suppressElev drops a component's own M3 elevation shadow for the node
 	// being painted, so an explicit `shadow` replaces it instead of stacking.
 	suppressElev bool
