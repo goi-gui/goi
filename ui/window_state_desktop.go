@@ -81,23 +81,3 @@ func windowStatePath(name string) (string, bool) {
 	}
 	return filepath.Join(dir, "goi", "window-"+safeWindowStateName(name)+".json"), true
 }
-
-func safeWindowStateName(name string) string {
-	var b strings.Builder
-	for _, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-		if b.Len() >= 80 {
-			break
-		}
-	}
-	s := strings.Trim(b.String(), ".")
-	if s == "" {
-		return "window"
-	}
-	return s
-}

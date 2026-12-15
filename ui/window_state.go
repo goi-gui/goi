@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/goi-gui/goi/internal/platform"
+import (
+	"strings"
+
+	"github.com/goi-gui/goi/internal/platform"
+)
 
 // savedWindowState is the desktop window geometry remembered between runs.
 // Maximized is stored separately from the normal bounds, so unmaximizing after
@@ -76,4 +80,24 @@ func platformScreenRects(areas []platform.ScreenRect) []screenRect {
 		out = append(out, screenRect{X: a.X, Y: a.Y, W: a.W, H: a.H})
 	}
 	return out
+}
+
+func safeWindowStateName(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+		if b.Len() >= 80 {
+			break
+		}
+	}
+	s := strings.Trim(b.String(), ".")
+	if s == "" {
+		return "window"
+	}
+	return s
 }

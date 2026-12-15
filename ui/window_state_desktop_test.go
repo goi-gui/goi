@@ -45,3 +45,22 @@ func TestLoadWindowStateIgnoresBadFile(t *testing.T) {
 		t.Fatal("zero-size state loaded")
 	}
 }
+
+func BenchmarkFeature_WindowState(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "window-state.json")
+	st := savedWindowState{X: 120, Y: 80, W: 1280, H: 720, Maximized: true}
+	if err := saveDesktopWindowStateTo(path, st); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := saveDesktopWindowStateTo(path, st); err != nil {
+			b.Fatal(err)
+		}
+		got, ok := loadDesktopWindowStateFrom(path)
+		if !ok || got != st {
+			b.Fatalf("state = %+v ok=%v", got, ok)
+		}
+	}
+}
