@@ -106,6 +106,9 @@ func TestCodeWheelScrollsView(t *testing.T) {
 	box := paint.CodeBox(absoluteRect(code))
 	clickAt(in, box.X+20, box.Y+20)
 	in.MouseMove(box.X+20, box.Y+20)
+	if !code.Base().ScrollbarHover() {
+		t.Fatal("hovering the Code block did not mark its scrollbar area")
+	}
 	in.Scroll(0, -1, false)
 	if code.TextScroll <= 0 {
 		t.Fatalf("wheel down over the editor left TextScroll = %v", code.TextScroll)
@@ -116,11 +119,22 @@ func TestCodeWheelScrollsView(t *testing.T) {
 	if code.TextScroll != scrolled {
 		t.Fatalf("paint pulled the view back from %v to %v", scrolled, code.TextScroll)
 	}
+	// Clicking a visible line must not snap a wheel-scrolled view to a line.
+	clickAt(in, box.X+20, box.Y+box.H/2)
+	l = &paint.List{}
+	l.Build(win.tree, 360, 200)
+	if code.TextScroll != scrolled {
+		t.Fatalf("click shifted the scrolled view from %v to %v", scrolled, code.TextScroll)
+	}
 	code.MoveCaret(len(code.Text.Get()), false)
 	l = &paint.List{}
 	l.Build(win.tree, 360, 200)
 	if code.TextScroll <= scrolled {
 		t.Fatalf("moving the caret did not bring it into view: scroll %v, was %v", code.TextScroll, scrolled)
+	}
+	in.MouseMove(350, 190)
+	if code.Base().ScrollbarHover() {
+		t.Fatal("moving off the Code block kept its scrollbar hovered")
 	}
 }
 

@@ -137,17 +137,23 @@ func TestCodeScrollbarThumbIsProportional(t *testing.T) {
 	if math.Abs(bottom.Y-(box.Y+view-bottom.H)) > 0.01 {
 		t.Fatalf("thumb at bottom = %v, want %v", bottom.Y, box.Y+view-bottom.H)
 	}
-	l := &List{}
-	l.Build(tr, 400, 300)
 	wantColor := withAlpha(m3.Light().Colors.OnSurfaceVariant, 0.4)
-	drawn := false
-	for _, op := range l.Ops {
-		if op.Kind == Fill && op.Color == wantColor &&
-			math.Abs(float64(op.Rect[1])-bottom.Y) < 0.6 && math.Abs(float64(op.Rect[3])-bottom.H) < 0.6 {
-			drawn = true
+	hasBar := func() bool {
+		l := &List{}
+		l.Build(tr, 400, 300)
+		for _, op := range l.Ops {
+			if op.Kind == Fill && op.Color == wantColor &&
+				math.Abs(float64(op.Rect[1])-bottom.Y) < 0.6 && math.Abs(float64(op.Rect[3])-bottom.H) < 0.6 {
+				return true
+			}
 		}
+		return false
 	}
-	if !drawn {
-		t.Fatal("the Code scrollbar thumb was not painted")
+	if hasBar() {
+		t.Fatal("the auto-hiding Code scrollbar painted without hover or scroll")
+	}
+	code.Base().SetScrollbarHover(true)
+	if !hasBar() {
+		t.Fatal("the Code scrollbar thumb was not painted while hovered")
 	}
 }

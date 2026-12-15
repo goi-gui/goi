@@ -190,14 +190,19 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				break
 			}
 		}
-		first := int(c.TextScroll/st.LineHeight + 0.5)
+		// Keep a wheel-scrolled view where it is: only pull the view to the
+		// caret when the caret is actually outside the visible lines, so a
+		// click on a partially visible line does not shift the page.
+		first := int(c.TextScroll / st.LineHeight)
 		if caretLine < first {
-			first = caretLine
+			c.TextScroll = float64(caretLine) * st.LineHeight
+		} else if float64(caretLine)*st.LineHeight >= c.TextScroll+box.H {
+			top := caretLine - visible + 1
+			if top < 0 {
+				top = 0
+			}
+			c.TextScroll = float64(top) * st.LineHeight
 		}
-		if caretLine >= first+visible {
-			first = caretLine - visible + 1
-		}
-		c.TextScroll = float64(first) * st.LineHeight
 	}
 	shift := c.TextScroll
 	for i, ln := range lines {
@@ -255,12 +260,14 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.ripple(c, btn, m3.ShapeSmall, col.OnSecondaryContainer, intersect(clip, btn))
 		l.iconIn("content_copy", 18, col.OnSecondaryContainer, btn.X+btn.W/2, btn.Y+btn.H/2, clip)
 	}
-	if thumb, ok := codeScrollbarThumb(c, r, maxScroll); ok {
-		color := c.Base().ScrollbarColor()
-		if color == 0 {
-			color = withAlpha(col.OnSurfaceVariant, 0.4)
+	if c.Base().ScrollbarVisible() {
+		if thumb, ok := codeScrollbarThumb(c, r, maxScroll); ok {
+			color := c.Base().ScrollbarColor()
+			if color == 0 {
+				color = withAlpha(col.OnSurfaceVariant, 0.4)
+			}
+			l.fillRect(thumb, color, c.Base().ScrollbarWidth()/2, 0, 0, clip)
 		}
-		l.fillRect(thumb, color, c.Base().ScrollbarWidth()/2, 0, 0, clip)
 	}
 }
 
@@ -289,7 +296,7 @@ func codeScrollbarThumb(c *tree.Component, r tree.Rect, maxScroll float64) (tree
 	}
 	w := c.Base().ScrollbarWidth()
 	return tree.Rect{
-		X: box.Right() - w - tree.ScrollbarInset,
+		X: r.Right() - w - tree.ScrollbarInset,
 		Y: box.Y + (view-thumb)*frac,
 		W: w,
 		H: thumb,

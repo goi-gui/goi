@@ -3459,7 +3459,7 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 			code.TextScroll = next
 			code.ScrollFree = true
 			code.Base().MarkDirty(tree.DirtyPaint)
-			i.markDirty()
+			i.showScrollbar(code)
 			return
 		}
 	}
@@ -3954,10 +3954,19 @@ func (i *interactor) Pinch(scale float64) {
 	i.markDirty()
 }
 
+// scrollbarAreaAt returns the node whose scrollbar the pointer is over: a Code
+// block draws its own bar, otherwise the nearest scrolling container.
+func scrollbarAreaAt(hit tree.Node) tree.Node {
+	if code := codeAt(hit); code != nil {
+		return code
+	}
+	return scrollableAt(hit)
+}
+
 // updateScrollHover keeps the area under the pointer marked, so its bar is up
 // while the pointer is inside and fades on the grace period after it leaves.
 func (i *interactor) updateScrollHover(hit tree.Node) {
-	hover := scrollableAt(hit)
+	hover := scrollbarAreaAt(hit)
 	if hover == i.hoverScroll {
 		return
 	}
