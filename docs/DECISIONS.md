@@ -4089,3 +4089,13 @@ second deadline covers an app that never draws.
   callbacks because wasm is single-threaded. Desktop/Android return
   ErrPushUnsupported, goi serve has no service worker, and click-to-route,
   FCM/APNs and a server sender library are out of scope.
+
+- **Radiance HDR images decode to the existing RGBA pipeline with ACES tone
+  mapping.** internal/img detects `#?RADIANCE`/`#?RGBE`, parses resolution with
+  all axis signs, decodes flat, old-style RLE and new-style RLE scanlines, caps
+  images at 16384 per side / 32M pixels, converts RGBE to linear values, applies
+  an ACES filmic curve at exposure 0.6 and sRGB encoding, and stores opaque
+  RGBA. HDR files work anywhere other images do (Image src, remote/disk/asset
+  decode, SetImage path) without a new property. There is no exposure control,
+  HDR swapchain or wide-gamut color space yet; display HDR/wide color remains
+  open.

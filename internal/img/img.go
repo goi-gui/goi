@@ -26,9 +26,13 @@ type Data struct {
 	Gen int
 }
 
-// Decode reads a PNG, JPEG, GIF, WebP or JPEG XL. Anything else is an error
-// naming the format, so a typo in a path does not look like a decode failure.
+// Decode reads a PNG, JPEG, GIF, WebP, JPEG XL or Radiance HDR file. HDR
+// values are tone-mapped to sRGB for the RGBA renderer. Anything else is an
+// error naming the format, so a typo in a path does not look like a decode failure.
 func Decode(b []byte) (*Data, error) {
+	if isHDR(b) {
+		return decodeHDR(b)
+	}
 	if isWebP(b) {
 		im, err := webp.Decode(b)
 		if err != nil {
