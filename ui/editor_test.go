@@ -602,3 +602,32 @@ func TestCaptureKeyRunsBeforeField(t *testing.T) {
 		t.Fatalf("captured Enter still edited Code: %q", code.Text.Get())
 	}
 }
+
+func TestCodeCaretPoint(t *testing.T) {
+	_, win, _ := inputFixture(t, `Window {
+	Code {
+		id:       code
+		language: go
+		editable: true
+		text:     "ab\ncd\n"
+		width:    320
+		height:   140
+	}
+}`, 400, 300)
+	code := MustByID[*Code](win, "code")
+	code.MoveCaret(0, false)
+	x0, y0, lh, ok := win.CodeCaretPoint(code)
+	if !ok || lh <= 0 {
+		t.Fatalf("CodeCaretPoint ok=%v lh=%v", ok, lh)
+	}
+	code.MoveCaret(2, false)
+	x1, y1, _, _ := win.CodeCaretPoint(code)
+	if x1 <= x0 || y1 != y0 {
+		t.Fatalf("same-line caret moved from (%v,%v) to (%v,%v)", x0, y0, x1, y1)
+	}
+	code.MoveCaret(3, false)
+	_, y2, _, _ := win.CodeCaretPoint(code)
+	if y2 <= y0 {
+		t.Fatalf("next-line caret y=%v, first line y=%v", y2, y0)
+	}
+}
