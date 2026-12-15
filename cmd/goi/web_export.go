@@ -78,7 +78,11 @@ func generateWebExport(projectDir string, cfg config, wasmPath string) error {
 		"./icon-512.png",
 	}
 	version := webCacheVersion(wasm, manifestBytes, icons)
-	if err := os.WriteFile(filepath.Join(outDir, "service-worker.js"), []byte(buildServiceWorker(version, assets)), 0o644); err != nil {
+	appName := cfg.Name
+	if appName == "" {
+		appName = "goi app"
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "service-worker.js"), []byte(buildServiceWorker(version, appName, assets)), 0o644); err != nil {
 		return err
 	}
 	return nil
@@ -176,10 +180,12 @@ func buildWebIndex(name, wasmName string) string {
 `, title, title, wasmURL)
 }
 
-func buildServiceWorker(version string, assets []string) string {
+func buildServiceWorker(version, appName string, assets []string) string {
 	list, _ := json.Marshal(assets)
+	title, _ := json.Marshal(appName)
 	return fmt.Sprintf(`const CACHE = %q;
 const ASSETS = %s;
+const DEFAULT_TITLE = %s;
 
 self.addEventListener("install", (event) => {
 	event.waitUntil(
@@ -229,7 +235,39 @@ self.addEventListener("fetch", (event) => {
 		})
 	);
 });
-`, version, list)
+
+self.addEventListener("push", (event) => {
+	let payload = {};
+	if (event.data) {
+		try {
+			payload = event.data.json();
+		} catch (_) {
+			payload = { body: event.data.text() };
+		}
+	}
+	if (!payload || typeof payload !== "object") payload = {};
+	const title = typeof payload.title === "string" && payload.title ? payload.title : DEFAULT_TITLE;
+	const options = {
+		body: typeof payload.body === "string" ? payload.body : "",
+		icon: "./icon-192.png",
+		badge: "./icon-192.png",
+	};
+	if (typeof payload.tag === "string" && payload.tag) options.tag = payload.tag;
+	event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+	event.notification.close();
+	event.waitUntil(
+		self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+			for (const client of clients) {
+				if ("focus" in client) return client.focus();
+			}
+			if (self.clients.openWindow) return self.clients.openWindow("./");
+		})
+	);
+});
+`, version, list, title)
 }
 
 // writeWebIcons decodes the project's configured icon and writes 192px and

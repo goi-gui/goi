@@ -115,6 +115,8 @@ func TestBuildWebExportWritesPWA(t *testing.T) {
 		`"./index.html"`, `"./myapp.wasm"`, `"./wasm_exec.js"`, `"./manifest.webmanifest"`,
 		`"./icon-192.png"`, `"./icon-512.png"`,
 		`addEventListener("install"`, `addEventListener("activate"`, `addEventListener("fetch"`,
+		`addEventListener("push"`, `addEventListener("notificationclick"`,
+		`showNotification(title, options)`, `const DEFAULT_TITLE = "myapp";`,
 		`self.skipWaiting()`, `caches.match("./index.html")`,
 	} {
 		if !strings.Contains(swText, want) {

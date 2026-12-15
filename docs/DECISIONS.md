@@ -4077,3 +4077,15 @@ second deadline covers an app that never draws.
   revision through App.OnError, and reads pixels back synchronously. This covers
   2D custom WGSL fragment effects; there is still no 3D scene graph, model
   loader or compute pipeline.
+
+- **Web Push is implemented on the built PWA only, with a standard service
+  worker handler and a callback-based Go API.** The generated service worker
+  gained push and notificationclick listeners showing JSON payloads
+  (title/body/tag) with the app icon; notificationclick focuses an existing
+  window or opens the start URL. ui.PushSubscribe decodes the VAPID public key
+  (65-byte uncompressed P-256 base64url) in Go, asks Notification permission,
+  waits for the registered service worker, subscribes through PushManager and
+  returns the subscription JSON; ui.PushUnsubscribe cancels it. The APIs use
+  callbacks because wasm is single-threaded. Desktop/Android return
+  ErrPushUnsupported, goi serve has no service worker, and click-to-route,
+  FCM/APNs and a server sender library are out of scope.
