@@ -334,13 +334,32 @@ func lineMeasure(l *List, st m3.TextStyle) func(string) float64 {
 	return func(s string) float64 { return textWidth(l, s, st) }
 }
 
+// shapedMapFor returns the cluster-exact caret map when the UI supplied a font
+// library; nil means tests/headless builds fall back to measured bidi runs.
+func shapedMapFor(l *List, s string, st m3.TextStyle) *text.ShapedCaretMap {
+	if l.CaretFace == nil || s == "" {
+		return nil
+	}
+	face := l.CaretFace(st.Size, st.Weight, l.family)
+	if face == nil {
+		return nil
+	}
+	return face.CaretMap(s)
+}
+
 // textCaretX returns the visual caret x for a byte index and the line width.
 func textCaretX(l *List, s string, index int, st m3.TextStyle) (x, lineW float64) {
+	if m := shapedMapFor(l, s, st); m != nil {
+		return m.CaretX(clampInt(index, 0, len(s))), m.LineWidth()
+	}
 	return text.CaretX(s, clampInt(index, 0, len(s)), lineMeasure(l, st))
 }
 
 // textSelectionSpans returns the visual highlight spans for a byte range.
 func textSelectionSpans(l *List, s string, a, b int, st m3.TextStyle) [][2]float64 {
+	if m := shapedMapFor(l, s, st); m != nil {
+		return m.SelectionRanges(a, b)
+	}
 	return text.SelectionRanges(s, a, b, lineMeasure(l, st))
 }
 
@@ -362,7 +381,13 @@ func fieldCaretX(l *List, c *tree.Component, st m3.TextStyle) float64 {
 	obscure := c.Obscured()
 	if p := c.Preedit; p != "" {
 		m := tree.FieldIndex(p, minInt(c.PreeditCaret, len(p)), obscure)
-		x += textWidth(l, tree.FieldText(p, obscure)[:m], st)
+		shown := tree.FieldText(p, obscure)
+		if cm := shapedMapFor(l, shown, st); cm != nil {
+			x += cm.CaretX(m)
+		} else {
+			px, _ := text.CaretX(shown, clampInt(m, 0, len(shown)), lineMeasure(l, st))
+			x += px
+		}
 	}
 	return x
 }

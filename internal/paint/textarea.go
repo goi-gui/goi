@@ -178,8 +178,9 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		// Composition is drawn at the caret, measured from whichever visual
 		// edge the line starts on.
 		px := lineLeft + x
+		pw := textWidth(l, c.Preedit, body)
 		if l.RTL {
-			px = lineLeft + x - textWidth(l, c.Preedit, body)
+			px -= pw
 		}
 		l.textIn(c.Preedit, body, fg, tree.Rect{X: px, Y: y, W: box.Right() - px, H: lh}, AlignStart, textClip)
 	}
@@ -190,10 +191,19 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			lineLeft = box.X + box.W - lineW
 		}
 		y := box.Y + float64(idx)*lh - shift
+		caretX := lineLeft + x
+		if c.Preedit != "" {
+			pw := textWidth(l, c.Preedit, body)
+			px := lineLeft + x
+			if l.RTL {
+				px -= pw
+			}
+			caretX = px + preeditCaretOffset(l, c.Preedit, c.PreeditCaret, body)
+		}
 		if y+lh > box.Y && y < box.Bottom() {
 			l.Ops = append(l.Ops, Op{
 				Kind: Fill, Shape: RoundedRect,
-				Rect:  [4]float32{float32(lineLeft + x), float32(y + 3), 2, float32(lh - 6)},
+				Rect:  [4]float32{float32(caretX), float32(y + 3), 2, float32(lh - 6)},
 				Color: col.Primary, Clip: clipArr(textClip),
 			})
 		}
@@ -287,4 +297,18 @@ func areaScroll(c *tree.Component, lines []text.Line, box tree.Rect, lh float64)
 		shift = float64(line-visible+1) * lh
 	}
 	return maxf(shift, 0)
+}
+
+// preeditCaretOffset returns the caret x inside IME composition text measured
+// from the composition's visual left edge using real shaping (bidi aware).
+func preeditCaretOffset(l *List, preedit string, caret int, st m3.TextStyle) float64 {
+	if preedit == "" {
+		return 0
+	}
+	caret = clampInt(caret, 0, len(preedit))
+	if cm := shapedMapFor(l, preedit, st); cm != nil {
+		return cm.CaretX(caret)
+	}
+	x, _ := text.CaretX(preedit, caret, lineMeasure(l, st))
+	return x
 }

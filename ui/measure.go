@@ -46,6 +46,17 @@ func (m textMeasurer) MeasureFamily(s string, fontSize float64, weight int, fami
 	return f.Measure(s, -1)
 }
 
+// Face returns the shaped face for a style, or nil without a font library.
+func (m textMeasurer) Face(fontSize float64, weight int, family string) *text.Face {
+	if m.lib == nil {
+		return nil
+	}
+	if family != "" {
+		return m.lib.FamilyFace(fontSize, text.Weight(weight), family)
+	}
+	return m.lib.Face(fontSize, text.Weight(weight))
+}
+
 func fakeMeasure(s string, fontSize, maxWidth float64) (float64, float64) {
 	w := float64(len(s)) * fontSize * 0.5
 	if maxWidth > 0 && w > maxWidth {

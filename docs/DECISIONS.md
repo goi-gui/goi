@@ -4240,3 +4240,18 @@ second deadline covers an app that never draws.
   SetTrayIcon/SetTrayWithOptions with bilinear 2x HiDPI upscale and macOS-style
   black-alpha template approximation. Interactive tray testing requires a real
   tray host, which this environment lacks (documented in PLAN).
+
+- **Bidi caret geometry comes from shaped glyph clusters.** ShapeRuns now
+  splits the whole line with bidi first, then splits each visual bidi run by
+  font fallback, assigns byte Start offsets, and orders runs for the paragraph
+  base direction (fixing emoji/Arabic segment reordering). Face.CaretMap builds
+  cached ShapedCaretMap clusters (Start/End bytes, visual span, RTL edges) from
+  glyph advances/TextIndex; CaretX/IndexAt/Stops/SelectionRanges use canonical
+  CaretX tie handling. StyledCaretMap composes per-weight style runs for
+  RichTextEditor; paint.List.CaretFace and interactor.caretFace thread the real
+  face through paint/input, falling back to measured bidi helpers in headless
+  tests. preeditCaretOffset follows shaped preedit visual order in fields,
+  TextAreas and RichTextEditor. Logical copy/paste, word/paragraph selection and
+  drag selection share the cluster hit map; remaining RTL exceptions are
+  documented in guide/i18n.md.
+\n

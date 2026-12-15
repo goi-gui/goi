@@ -43,6 +43,8 @@ type Face struct {
 	// Without it every frame re-shapes every visible line: Shape's cache never
 	// sees the call, because the renderer needs the per-face split.
 	runs map[string][]ShapedRun
+	// carets caches shaped cluster maps per line string.
+	carets map[string]*ShapedCaretMap
 	// emoji marks a colour-emoji face, whose glyphs are bitmaps rather than
 	// outlines; lib is the library that owns the fallback chain.
 	emoji bool
@@ -714,6 +716,10 @@ func (f *Face) Shape(s string) shaping.Output {
 type ShapedRun struct {
 	Face   *Face
 	Output shaping.Output
+	// Text is the substring this run shaped and Start is its byte offset in
+	// the line, so shaped glyph clusters can map back to carets.
+	Text  string
+	Start int
 }
 
 // ShapeRuns shapes s and reports which face drew each run: emoji that Roboto
@@ -723,22 +729,50 @@ func (f *Face) ShapeRuns(s string) []ShapedRun {
 	if out, ok := f.runs[s]; ok {
 		return out
 	}
-	var out []ShapedRun
-	for _, seg := range f.splitFont(s) {
-		face := f
-		if seg.emoji {
-			face = f.lib.EmojiFace(f.size)
-			if face == nil {
-				face = f
-			}
+	runs := splitBidi(s)
+	if len(runs) == 0 {
+		return nil
+	}
+	order := make([]int, len(runs))
+	for i := range order {
+		order[i] = i
+	}
+	if baseDirection(s) {
+		for i, j := 0, len(order)-1; i < j; i, j = i+1, j-1 {
+			order[i], order[j] = order[j], order[i]
 		}
-		out = append(out, ShapedRun{Face: face, Output: face.shapeBidi(seg.text)})
+	}
+	var out []ShapedRun
+	for _, ri := range order {
+		r := runs[ri]
+		face := f
+		segs := f.splitFont(r.text)
+		if len(segs) == 1 && segs[0].text == r.text && r.rtl && f.emoji {
+			// Emoji faces shape their runs without further fallback.
+		}
+		offset := 0
+		dir := di.DirectionLTR
+		if r.rtl {
+			dir = di.DirectionRTL
+		}
+		for _, seg := range segs {
+			runFace := face
+			if seg.emoji {
+				runFace = f.lib.EmojiFace(f.size)
+				if runFace == nil {
+					runFace = f
+				}
+			}
+			sub := runFace.shapeRun(seg.text, dir, r.script)
+			out = append(out, ShapedRun{
+				Face: runFace, Output: sub, Text: seg.text, Start: r.start + offset,
+			})
+			offset += len(seg.text)
+		}
 	}
 	if f.runs == nil || len(f.runs) >= maxShapedRuns {
 		f.runs = make(map[string][]ShapedRun)
 	}
-	// The slice and its glyphs are read-only to every caller, the same contract
-	// f.shaped has.
 	f.runs[s] = out
 	return out
 }

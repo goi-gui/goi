@@ -88,6 +88,7 @@ func (w *Window) captureDisplayList(opt CaptureOptions) (*paint.List, *gpuDriver
 		Inspector:     a.showInspector && !opt.HideDebug,
 		Measure:       d.list.Measure,
 		MeasureFamily: d.list.MeasureFamily,
+		CaretFace:     d.list.CaretFace,
 		Transparent:   opt.Transparent,
 	}
 	list.Build(w.tree, lw, lh)

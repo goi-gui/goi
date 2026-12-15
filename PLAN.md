@@ -395,7 +395,7 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.8 Karışık Bidi Caret ve Metin
 
-- [ ] **5.8.1 Emoji/font fallback caret doğruluğu**
+- [x] **5.8.1 Emoji/font fallback caret doğruluğu**
   - Çok fontlu/emoji segmentlerinde glyph advance'lerini gerçek şekillendirme
     sonucundan alan ortak cluster→x haritası; caret ve seçim bantlarının
     yaklaşık değil kesin olması.
@@ -403,7 +403,7 @@ noktaların somut yapılacaklar listesidir.
   - Testler: emoji + Arapça/İbranice karışık metin, ligatürler, birleşik
     karakterler, RTL pencere ve çok satırlı TextArea.
 
-- [ ] **5.8.2 Metin düzenleme ayrıntıları**
+- [x] **5.8.2 Metin düzenleme ayrıntıları**
   - Bidi metinde kelime bazlı seçim/çift tıklama, sürükleme seçimi ve IME
     preedit davranışının görsel sırayla doğrulanması.
   - Kopyala/yapıştır sırasında mantıksal sıranın korunması; seçim kopyalama

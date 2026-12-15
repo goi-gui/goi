@@ -74,7 +74,7 @@ func (l *List) paintRichTextEditor(c *tree.Component, r tree.Rect, clip tree.Rec
 	styles := rte.StyleBytes()
 	if c.Focused {
 		if a, b, ok := c.Selection(); ok {
-			l.areaSelection(lines, raw, a, b, box, st, lh, shift, textClip)
+			richAreaSelection(l, lines, raw, a, b, box, st, lh, shift, textClip, styles)
 		}
 	}
 	for i, ln := range lines {
@@ -109,12 +109,17 @@ func (l *List) paintRichTextEditor(c *tree.Component, r tree.Rect, clip tree.Rec
 				end += n
 			}
 			run := ln.Text[start:end]
+			rsh := st
+			if flag&1 != 0 {
+				rsh.Weight = text.StepWeight(st.Weight, true)
+			}
 			runW := advance(run)
-			if runW > 0 {
-				rsh := st
-				if flag&1 != 0 {
-					rsh.Weight = text.StepWeight(st.Weight, true)
+			if l.CaretFace != nil {
+				if face := l.CaretFace(st.Size, rsh.Weight, l.family); face != nil {
+					runW = face.CaretMap(run).LineWidth()
 				}
+			}
+			if runW > 0 {
 				color := body
 				if flag&16 != 0 {
 					color = col.Primary
@@ -151,7 +156,7 @@ func (l *List) paintRichTextEditor(c *tree.Component, r tree.Rect, clip tree.Rec
 			tree.Rect{X: box.X, Y: box.Y, W: box.W, H: lh}, align, textClip)
 	}
 	if c.Focused && c.Preedit != "" {
-		idx, x, lineW := areaCaret(l, lines, c.Caret, st)
+		idx, x, lineW := richAreaCaret(l, lines, c.Caret, styles, st)
 		lineLeft := box.X
 		if l.RTL {
 			lineLeft = box.X + box.W - lineW
@@ -159,22 +164,147 @@ func (l *List) paintRichTextEditor(c *tree.Component, r tree.Rect, clip tree.Rec
 		y := box.Y + float64(idx)*lh - shift
 		px := lineLeft + x
 		if l.RTL {
-			px = lineLeft + x - textWidth(l, c.Preedit, st)
+			px -= textWidth(l, c.Preedit, st)
 		}
 		l.textIn(c.Preedit, st, body, tree.Rect{X: px, Y: y, W: box.Right() - px, H: lh}, AlignStart, textClip)
 	}
 	if c.Focused && c.CaretBlink {
-		idx, x, lineW := areaCaret(l, lines, c.Caret, st)
+		idx, x, lineW := richAreaCaret(l, lines, c.Caret, styles, st)
 		lineLeft := box.X
 		if l.RTL {
 			lineLeft = box.X + box.W - lineW
 		}
 		y := box.Y + float64(idx)*lh - shift
+		caretX := lineLeft + x
+		if c.Preedit != "" {
+			px := lineLeft + x
+			if l.RTL {
+				px -= textWidth(l, c.Preedit, st)
+			}
+			caretX = px + preeditCaretOffset(l, c.Preedit, c.PreeditCaret, st)
+		}
 		if y+lh > box.Y && y < box.Bottom() {
 			l.Ops = append(l.Ops, Op{
 				Kind: Fill, Shape: RoundedRect,
-				Rect:  [4]float32{float32(lineLeft + x), float32(y + 3), 2, float32(lh - 6)},
+				Rect:  [4]float32{float32(caretX), float32(y + 3), 2, float32(lh - 6)},
 				Color: col.Primary, Clip: clipArr(textClip),
+			})
+		}
+	}
+}
+
+// richStyleRuns splits a line into style runs using the per-byte flags so each
+// run gets the face matching its weight.
+func richStyleRuns(l *List, lineText string, lineStart int, styles []byte, st m3.TextStyle) []text.StyledRun {
+	if l.CaretFace == nil || lineText == "" {
+		return nil
+	}
+	var runs []text.StyledRun
+	start := 0
+	for start < len(lineText) {
+		_, size := utf8.DecodeRuneInString(lineText[start:])
+		if size < 1 {
+			size = 1
+		}
+		flag := byte(0)
+		if at := lineStart + start; at < len(styles) {
+			flag = styles[at]
+		}
+		end := start + size
+		for end < len(lineText) {
+			_, n := utf8.DecodeRuneInString(lineText[end:])
+			if n < 1 {
+				n = 1
+			}
+			next := byte(0)
+			if at := lineStart + end; at < len(styles) {
+				next = styles[at]
+			}
+			if next != flag {
+				break
+			}
+			end += n
+		}
+		weight := st.Weight
+		if flag&1 != 0 {
+			weight = text.StepWeight(st.Weight, true)
+		}
+		face := l.CaretFace(st.Size, weight, l.family)
+		if face == nil {
+			return nil
+		}
+		runs = append(runs, text.StyledRun{Text: lineText[start:end], Face: face})
+		start = end
+	}
+	return runs
+}
+
+func richCaretMap(l *List, lineText string, lineStart int, styles []byte, st m3.TextStyle) *text.ShapedCaretMap {
+	runs := richStyleRuns(l, lineText, lineStart, styles, st)
+	if len(runs) == 0 {
+		return nil
+	}
+	return text.StyledCaretMap(runs)
+}
+
+func richAreaCaret(l *List, lines []text.Line, caret int, styles []byte, st m3.TextStyle) (idx int, x, lineW float64) {
+	if len(lines) == 0 {
+		return 0, 0, 0
+	}
+	for i, ln := range lines {
+		if caret >= ln.Start && caret <= ln.End {
+			local := clampInt(caret-ln.Start, 0, len(ln.Text))
+			if cm := richCaretMap(l, ln.Text, ln.Start, styles, st); cm != nil {
+				return i, cm.CaretX(local), cm.LineWidth()
+			}
+			cx, lw := textCaretX(l, ln.Text, local, st)
+			return i, cx, lw
+		}
+	}
+	last := lines[len(lines)-1]
+	if cm := richCaretMap(l, last.Text, last.Start, styles, st); cm != nil {
+		return len(lines) - 1, 0, cm.LineWidth()
+	}
+	return len(lines) - 1, 0, textWidth(l, last.Text, st)
+}
+
+func richAreaSelection(l *List, lines []text.Line, src string, a, b int, box tree.Rect, st m3.TextStyle, lh, shift float64, clip tree.Rect, styles []byte) {
+	if a > b {
+		a, b = b, a
+	}
+	for i, ln := range lines {
+		if ln.End < a || ln.Start > b {
+			continue
+		}
+		from := clampInt(a-ln.Start, 0, len(ln.Text))
+		to := clampInt(b-ln.Start, 0, len(ln.Text))
+		if from == to {
+			continue
+		}
+		var spans [][2]float64
+		lineW := textWidth(l, ln.Text, st)
+		if cm := richCaretMap(l, ln.Text, ln.Start, styles, st); cm != nil {
+			lineW = cm.LineWidth()
+			spans = cm.SelectionRanges(from, to)
+		} else {
+			spans = textSelectionSpans(l, ln.Text, from, to, st)
+		}
+		lineLeft := box.X
+		if l.RTL {
+			lineLeft = box.X + box.W - lineW
+		}
+		y := box.Y + float64(i)*lh - shift
+		for _, span := range spans {
+			x0, x1 := lineLeft+span[0], lineLeft+span[1]
+			if x1-x0 == 0 {
+				x1 = x0 + 1
+			}
+			l.Ops = append(l.Ops, Op{
+				Kind: Fill, Shape: RoundedRect,
+				Rect:   [4]float32{float32(x0), float32(y + lh*0.1), float32(x1 - x0), float32(lh * 0.8)},
+				Radius: [4]float32{2, 2, 2, 2},
+				Color:  withAlpha(l.Theme.Colors.Primary, m3.SelectionOpacity),
+				Clip:   clipArr(clip),
 			})
 		}
 	}

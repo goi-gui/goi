@@ -98,6 +98,9 @@ type interactor struct {
 	getClipboard func() string
 	setClipboard func(string)
 
+	// caretFace resolves the shaped face for cluster-exact caret maps; nil falls
+	// back to the estimated/measured bidi helper in headless tests.
+	caretFace func(size float64, weight int, family string) *text.Face
 	// measure shapes a string for caret and selection geometry. The driver sets
 	// it to the same measurer the painter uses; nil falls back to an estimate.
 	measure func(s string, size float64, weight int) float64
@@ -6696,12 +6699,25 @@ func (i *interactor) indexAtXY(f *tree.Component, x, y float64) int {
 	obscure := f.Obscured()
 	shown := tree.FieldText(s, obscure)
 	box := fieldTextBox(node)
+	size, _ := lineFieldSize(node)
+	var cmap *text.ShapedCaretMap
+	if !obscure {
+		cmap = i.fieldLineMap(f, shown, 0, size)
+	}
 	lineW := i.textWidth(shown)
+	if cmap != nil {
+		lineW = cmap.LineWidth()
+	}
 	lineLeft := fieldTextStart(node)
 	if i.windowRTL() {
 		lineLeft = box.Right() - lineW
 	}
-	best := text.CaretIndexAt(shown, x-lineLeft, i.textWidth)
+	var best int
+	if cmap != nil {
+		best = cmap.IndexAt(x - lineLeft)
+	} else {
+		best = text.CaretIndexAt(shown, x-lineLeft, i.textWidth)
+	}
 	return tree.FieldValueIndex(s, best, obscure)
 }
 
@@ -6817,6 +6833,87 @@ func (i *interactor) lineEdge(f *tree.Component, end bool) int {
 // horizontal position rather than the same byte column, which is what the eye
 // expects when a line wraps.
 // fieldWidth measures one field's text at the size its painter uses.
+// fieldLineMap builds the cluster-exact caret map for one visual line of an
+// editing field. RichTextEditor style runs use their own weight face so bold
+// runs measure wider and caret positions land on real glyph clusters.
+func (i *interactor) fieldLineMap(f *tree.Component, line string, lineStart int, size float64) *text.ShapedCaretMap {
+	if i.caretFace == nil || line == "" {
+		return nil
+	}
+	weight := 400
+	base := m3.RoleStyle("bodyLarge")
+	if base.Size > 0 {
+		size = base.Size
+	}
+	var rte *tree.RichTextEditor
+	if f != nil {
+		if n, ok := f.Base().Node().(*tree.RichTextEditor); ok {
+			rte = n
+		}
+	}
+	if rte == nil {
+		face := i.caretFace(size, weight, "")
+		if face == nil {
+			return nil
+		}
+		return face.CaretMap(line)
+	}
+	styles := rte.StyleBytes()
+	var runs []text.StyledRun
+	start := 0
+	for start < len(line) {
+		_, sz := utf8.DecodeRuneInString(line[start:])
+		if sz < 1 {
+			sz = 1
+		}
+		flag := byte(0)
+		if at := lineStart + start; at < len(styles) {
+			flag = styles[at]
+		}
+		end := start + sz
+		for end < len(line) {
+			_, n := utf8.DecodeRuneInString(line[end:])
+			if n < 1 {
+				n = 1
+			}
+			next := byte(0)
+			if at := lineStart + end; at < len(styles) {
+				next = styles[at]
+			}
+			if next != flag {
+				break
+			}
+			end += n
+		}
+		w := weight
+		if flag&1 != 0 {
+			w = text.StepWeight(w, true)
+		}
+		face := i.caretFace(size, w, "")
+		if face == nil {
+			return nil
+		}
+		runs = append(runs, text.StyledRun{Text: line[start:end], Face: face})
+		start = end
+	}
+	return text.StyledCaretMap(runs)
+}
+
+// lineFieldSize returns the point size and line height an editing node paints
+// with, matching paint's text-role choices.
+func lineFieldSize(n tree.Node) (size, lh float64) {
+	if n != nil && n.Kind() == "Code" {
+		st := paint.CodeStyle()
+		return st.Size, st.LineHeight
+	}
+	st := m3.RoleStyle("bodyLarge")
+	lh = st.LineHeight
+	if lh <= 0 {
+		lh = st.Size * 1.2
+	}
+	return st.Size, lh
+}
+
 func (i *interactor) fieldWidth(f *tree.Component, s string) float64 {
 	if s == "" {
 		return 0
@@ -6846,12 +6943,17 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 		return
 	}
 	measure := func(t string) float64 { return i.fieldWidth(f, t) }
+	size, _ := lineFieldSize(i.focusNode(f))
 	cur, x, curW := 0, 0.0, 0.0
 	for idx, ln := range lines {
 		if f.Caret >= ln.Start && f.Caret <= ln.End {
 			cur = idx
 			local := clampRune(ln.Text, f.Caret-ln.Start)
-			x, curW = text.CaretX(ln.Text, local, measure)
+			if cm := i.fieldLineMap(f, ln.Text, ln.Start, size); cm != nil {
+				x, curW = cm.CaretX(local), cm.LineWidth()
+			} else {
+				x, curW = text.CaretX(ln.Text, local, measure)
+			}
 			break
 		}
 	}
@@ -6860,13 +6962,21 @@ func (i *interactor) moveCaretVertical(f *tree.Component, dir int, extend bool) 
 		return
 	}
 	target := lines[next]
-	targetW := measure(target.Text)
+	var targetW float64
+	var stops []text.CaretStop
+	if cm := i.fieldLineMap(f, target.Text, target.Start, size); cm != nil {
+		targetW = cm.LineWidth()
+		stops = cm.Stops()
+	} else {
+		targetW = measure(target.Text)
+		stops = text.CaretStops(target.Text, measure)
+	}
 	want := x
 	if i.windowRTL() {
 		want = x + targetW - curW
 	}
 	best, bestD := target.Start, math.Inf(1)
-	for _, stop := range text.CaretStops(target.Text, measure) {
+	for _, stop := range stops {
 		if d := math.Abs(stop.X - want); d < bestD {
 			best, bestD = target.Start+stop.Index, d
 		}
@@ -6925,12 +7035,22 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 	}
 	line := lines[li]
 	measure := func(t string) float64 { return i.fieldWidth(f, t) }
+	size, _ := lineFieldSize(n)
+	cmap := i.fieldLineMap(f, line.Text, line.Start, size)
 	lineW := measure(line.Text)
+	if cmap != nil {
+		lineW = cmap.LineWidth()
+	}
 	lineLeft := box.X
 	if i.windowRTL() {
 		lineLeft = box.Right() - lineW
 	}
-	best := text.CaretIndexAt(line.Text, x-lineLeft, measure)
+	var best int
+	if cmap != nil {
+		best = cmap.IndexAt(x - lineLeft)
+	} else {
+		best = text.CaretIndexAt(line.Text, x-lineLeft, measure)
+	}
 	return line.Start + best
 }
 
@@ -7284,11 +7404,18 @@ func (i *interactor) visualCaretNeighbor(f *tree.Component, dir int) (int, bool)
 	line := s[start:end]
 	caret := clampRune(line, f.Caret-start)
 	measure := func(t string) float64 { return i.fieldWidth(f, t) }
-	curX, lineW := text.CaretX(line, caret, measure)
+	size, _ := lineFieldSize(i.focusNode(f))
+	var curX, lineW float64
+	var stops []text.CaretStop
+	if cm := i.fieldLineMap(f, line, start, size); cm != nil {
+		curX, lineW, stops = cm.CaretX(caret), cm.LineWidth(), cm.Stops()
+	} else {
+		curX, lineW = text.CaretX(line, caret, measure)
+		stops = text.CaretStops(line, measure)
+	}
 	if lineW <= 0 {
 		return f.Caret, true
 	}
-	stops := text.CaretStops(line, measure)
 	if dir > 0 {
 		best, bestX := -1, math.Inf(1)
 		for _, stop := range stops {

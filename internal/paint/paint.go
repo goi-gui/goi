@@ -185,6 +185,10 @@ type List struct {
 	// MeasureFamily is Measure with a font family, for the wrapping of text a
 	// design set `fontFamily` on. Nil measures every run with Measure.
 	MeasureFamily func(s string, size float64, weight int, family string) float64
+	// CaretFace resolves the shaped face for a text style so caret and
+	// selection geometry use exact font clusters (emoji fallback, ligatures,
+	// combining marks). Nil falls back to the measure-based bidi helper.
+	CaretFace func(size float64, weight int, family string) *text.Face
 	// ShowFPS draws the frame rate in the top-right corner, above the tree. It is
 	// a debug overlay; the app turns it on with App.ShowFPS.
 	ShowFPS bool
