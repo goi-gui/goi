@@ -165,9 +165,9 @@ func (b *Bundle) TranslateGender(lang, fallback, key, gender string, args ...any
 
 // baseLang returns the lower-case primary language of a code such as tr-TR.
 func baseLang(code string) string {
-	code = strings.ToLower(strings.TrimSpace(code))
+	code = strings.TrimSpace(code)
 	if i := strings.IndexAny(code, "-_"); i > 0 {
 		code = code[:i]
 	}
-	return code
+	return strings.ToLower(code)
 }

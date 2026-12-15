@@ -734,10 +734,14 @@ func (f *Face) ShapeRuns(s string) []ShapedRun {
 		return nil
 	}
 	order := make([]int, len(runs))
-	for i := range order {
-		order[i] = i
+	if len(runs) == 1 {
+		order[0] = 0
+	} else {
+		for i := range order {
+			order[i] = i
+		}
 	}
-	if baseDirection(s) {
+	if len(runs) > 1 && baseDirection(s) {
 		for i, j := 0, len(order)-1; i < j; i, j = i+1, j-1 {
 			order[i], order[j] = order[j], order[i]
 		}

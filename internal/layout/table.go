@@ -205,7 +205,7 @@ func tableWidthSum(widths []float64) float64 {
 // than columns puts the extras past the last column's width, which is a design
 // mistake the validator can still catch by looking at the file.
 func (e *Engine) tableCells(row *tree.TableRow, x, y, h float64, widths []float64, rowW float64) {
-	for i, cell := range tree.CellNodes(row) {
+	tree.EachCell(row, func(i int, cell *tree.TableCell) {
 		w := 0.0
 		if i < len(widths) {
 			w = widths[i]
@@ -218,7 +218,7 @@ func (e *Engine) tableCells(row *tree.TableRow, x, y, h float64, widths []float6
 		// A cell is a container now: its children are the visible content.
 		e.children(cell.Base(), w, h)
 		x += w
-	}
+	})
 }
 
 // cellChildren lays a cell's children out as one run inside its content box,
@@ -309,7 +309,7 @@ func treeTableRowMin(t *tree.TreeTable, row *tree.TableRow) float64 {
 // its indentation and arrow lead so wrapped labels reserve the right height.
 func (e *Engine) treeTableRowHeight(t *tree.TreeTable, row *tree.TableRow, widths []float64) float64 {
 	h := treeTableRowMin(t, row)
-	for i, cell := range tree.CellNodes(row) {
+	tree.EachCell(row, func(i int, cell *tree.TableCell) {
 		w := 0.0
 		if i < len(widths) {
 			w = widths[i]
@@ -321,7 +321,7 @@ func (e *Engine) treeTableRowHeight(t *tree.TreeTable, row *tree.TableRow, width
 		if ch > h {
 			h = ch
 		}
-	}
+	})
 	if h < 1 {
 		h = 1
 	}
@@ -379,8 +379,10 @@ func (e *Engine) treeTableChildren(b *tree.NodeBase, w, h float64) {
 	if total := tableWidthSum(widths); total > rowW {
 		rowW = total
 	}
-	for _, root := range t.TreeRoots() {
-		zeroBounds(root.Base())
+	for _, k := range t.Kids() {
+		if root, ok := k.Node().(*tree.TableRow); ok {
+			zeroBounds(root.Base())
+		}
 	}
 	x := left
 	for i, c := range cols {
@@ -396,26 +398,30 @@ func (e *Engine) treeTableChildren(b *tree.NodeBase, w, h float64) {
 		x += widths[i]
 	}
 	y := top + hh
-	var place func(row *tree.TableRow, rx, ry float64) float64
-	place = func(row *tree.TableRow, rx, ry float64) float64 {
-		rh := e.treeTableRowHeight(t, row, widths)
-		row.SetBounds(tree.Rect{X: rx, Y: ry, W: rowW, H: rh})
-		e.tableCells(row, 0, 0, rh, widths, rowW)
-		total := rh
-		if row.Expanded.Get() {
-			for _, child := range row.TreeChildRows() {
-				if !child.Visible() {
-					continue
-				}
-				total += place(child, 0, total)
-			}
-		}
-		return total
-	}
-	for _, root := range t.TreeRoots() {
-		if !root.Visible() {
+	for _, k := range t.Kids() {
+		root, ok := k.Node().(*tree.TableRow)
+		if !ok || !root.Visible() {
 			continue
 		}
-		y += place(root, left, y)
+		y += e.placeTreeTableRow(t, root, 0, y, rowW, widths)
 	}
+}
+
+// placeTreeTableRow lays out one tree row and its visible expanded children,
+// returning the total height used.
+func (e *Engine) placeTreeTableRow(t *tree.TreeTable, row *tree.TableRow, rx, ry, rowW float64, widths []float64) float64 {
+	rh := e.treeTableRowHeight(t, row, widths)
+	row.SetBounds(tree.Rect{X: rx, Y: ry, W: rowW, H: rh})
+	e.tableCells(row, 0, 0, rh, widths, rowW)
+	total := rh
+	if row.Expanded.Get() {
+		for _, k := range row.Kids() {
+			child, ok := k.Node().(*tree.TableRow)
+			if !ok || !child.Visible() {
+				continue
+			}
+			total += e.placeTreeTableRow(t, child, 0, total, rowW, widths)
+		}
+	}
+	return total
 }

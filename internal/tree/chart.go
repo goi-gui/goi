@@ -65,6 +65,9 @@ type Chart struct {
 	Component
 
 	Data ChartData
+	// dataVersion increments whenever Data is replaced, so caches built from
+	// the chart geometry know when to recompute.
+	dataVersion uint64
 
 	// Categories is the design's category labels. The builder copies it into
 	// Data, so a chart written in the file needs no Go.
@@ -149,9 +152,18 @@ func (c *Chart) ChartCore() *Chart { return c }
 // SetData replaces the chart's data. It is safe to call from Bind.
 func (c *Chart) SetData(d ChartData) {
 	c.Data = d
+	c.dataVersion++
 	c.HoverSeries, c.HoverIndex = -1, -1
 	c.Hidden = nil
 	c.Base().MarkDirty(DirtyLayout)
+}
+
+// DataRevision changes whenever SetData replaces the chart data.
+func (c *Chart) DataRevision() uint64 {
+	if c == nil {
+		return 0
+	}
+	return c.dataVersion
 }
 
 // ChartSeries is one series of a chart, written in the design. It is a way to

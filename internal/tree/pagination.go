@@ -71,12 +71,11 @@ func (p *Pagination) Buttons(r Rect) []PaginationButton {
 	return p.ButtonsDir(r, false)
 }
 
-// ButtonsDir is Buttons in a window direction: a right-to-left row starts with
-// the previous arrow on the right.
-func (p *Pagination) ButtonsDir(r Rect, rtl bool) []PaginationButton {
+// EachButtonDir calls fn for every control of the row in visual order without
+// allocating the button slice. rtl starts with the previous arrow on the right.
+func (p *Pagination) EachButtonDir(r Rect, rtl bool, fn func(PaginationButton)) {
 	pages, page := p.PageCount(), p.CurrentPage()
-	items := pager.Items(pages, page)
-	n := len(items) + 2
+	n := pager.Count(pages, page)
 	// A narrow box shrinks the controls instead of running the last one off
 	// the window: a phone gives the row 320dp, and eight 40dp controls need 348.
 	size := PaginationControl
@@ -94,27 +93,33 @@ func (p *Pagination) ButtonsDir(r Rect, rtl bool) []PaginationButton {
 		x = r.X
 	}
 	y := r.Y + (r.H-size)/2
-	out := make([]PaginationButton, 0, n)
-	add := func(index int) {
+	emit := func(index int) {
 		bx := x
 		if rtl {
 			bx = r.X + (r.Right() - x - size)
 		}
-		out = append(out, PaginationButton{
+		fn(PaginationButton{
 			Rect:  Rect{X: bx, Y: y, W: size, H: size},
 			Index: index,
 		})
 		x += size + PaginationGap
 	}
-	add(PrevButton)
-	for _, item := range items {
+	emit(PrevButton)
+	pager.Each(pages, page, func(item int) {
 		if item == pager.Gap {
-			add(GapButton)
-			continue
+			emit(GapButton)
+			return
 		}
-		add(item)
-	}
-	add(NextButton)
+		emit(item)
+	})
+	emit(NextButton)
+}
+
+// ButtonsDir is Buttons in a window direction: a right-to-left row starts with
+// the previous arrow on the right.
+func (p *Pagination) ButtonsDir(r Rect, rtl bool) []PaginationButton {
+	out := make([]PaginationButton, 0, pager.Count(p.PageCount(), p.CurrentPage()))
+	p.EachButtonDir(r, rtl, func(b PaginationButton) { out = append(out, b) })
 	return out
 }
 
@@ -125,13 +130,14 @@ func (p *Pagination) ButtonAt(r Rect, x, y float64) *PaginationButton {
 
 // ButtonAtDir is ButtonAt in a window direction.
 func (p *Pagination) ButtonAtDir(r Rect, x, y float64, rtl bool) *PaginationButton {
-	buttons := p.ButtonsDir(r, rtl)
-	for i := range buttons {
-		if buttons[i].Rect.Contains(x, y) {
-			return &buttons[i]
+	var hit *PaginationButton
+	p.EachButtonDir(r, rtl, func(b PaginationButton) {
+		if hit == nil && b.Rect.Contains(x, y) {
+			cp := b
+			hit = &cp
 		}
-	}
-	return nil
+	})
+	return hit
 }
 
 // SetPage writes the page and reports it, which is what a press on a number

@@ -1,6 +1,9 @@
 package tree
 
-import "github.com/goi-gui/goi/internal/qr"
+import (
+	"github.com/goi-gui/goi/internal/barcode"
+	"github.com/goi-gui/goi/internal/qr"
+)
 
 var qrErrorCorrectionValues = []string{"low", "medium", "quartile", "high"}
 
@@ -56,6 +59,11 @@ type Barcode struct {
 	Component
 	Data       Prop[string]
 	Foreground Prop[uint32]
+
+	cacheData string
+	cache     []bool
+	cacheErr  error
+	cached    bool
 }
 
 // Kind implements Node.
@@ -66,6 +74,21 @@ func (b *Barcode) namedProps() []NamedProp {
 		StringProp(&b.NodeBase, "data", &b.Data),
 		ColorProp(&b.NodeBase, "foreground", DirtyPaint, &b.Foreground),
 	)
+}
+
+// Matrix returns the Code 128 module row, caching the encoding until data
+// changes so repeated paints do not re-encode the barcode.
+func (b *Barcode) Matrix() ([]bool, error) {
+	if b == nil {
+		return nil, barcode.ErrUnsupported
+	}
+	data := b.Data.Get()
+	if b.cached && b.cacheData == data {
+		return b.cache, b.cacheErr
+	}
+	m, err := barcode.Modules(data)
+	b.cacheData, b.cache, b.cacheErr, b.cached = data, m, err, true
+	return m, err
 }
 
 func newQRCode() *QRCode {

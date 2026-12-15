@@ -103,15 +103,21 @@ func (t *Table) TableRows() []*TableRow {
 		}
 		rows = append(rows, c)
 	}
+	if t.Filter.Get() == "" && t.SortIndex() < 0 && t.GroupKey.Get() == "" {
+		return rows
+	}
 	// Filtering is a display concern: rows keep their nodes and cells, only
 	// the list paint, layout and hit-testing read is narrowed.
 	if tokens := strings.Fields(strings.ToLower(t.Filter.Get())); len(tokens) > 0 {
 		kept := rows[:0]
+		var text strings.Builder
 		for _, row := range rows {
-			var text strings.Builder
-			for _, cell := range CellNodes(row) {
-				text.WriteString(strings.ToLower(cell.Value.Get()))
-				text.WriteByte(' ')
+			text.Reset()
+			for _, k := range row.Kids() {
+				if cell, ok := k.Node().(*TableCell); ok {
+					text.WriteString(strings.ToLower(cell.Value.Get()))
+					text.WriteByte(' ')
+				}
 			}
 			hay := text.String()
 			match := true
@@ -135,8 +141,15 @@ func (t *Table) TableRows() []*TableRow {
 	}
 	if col >= 0 && len(rows) >= 2 {
 		numeric := false
-		if cols := t.TableColumns(); col < len(cols) {
-			numeric = cols[col].Numeric.Get()
+		ci := 0
+		for _, k := range t.Kids() {
+			if c, ok := k.Node().(*TableColumn); ok {
+				if ci == col {
+					numeric = c.Numeric.Get()
+					break
+				}
+				ci++
+			}
 		}
 		asc := t.SortAscending.Get()
 		sort.SliceStable(rows, func(i, j int) bool {
@@ -178,7 +191,16 @@ func (t *Table) TableRows() []*TableRow {
 // SortIndex returns the column being sorted, or -1.
 func (t *Table) SortIndex() int {
 	i := int(t.SortColumn.Get())
-	if i < 0 || i >= len(t.TableColumns()) {
+	if i < 0 {
+		return -1
+	}
+	n := 0
+	for _, k := range t.Kids() {
+		if _, ok := k.Node().(*TableColumn); ok {
+			n++
+		}
+	}
+	if i >= n {
 		return -1
 	}
 	return i
@@ -294,9 +316,14 @@ func (t *Table) GroupIndex() int {
 	if t == nil || t.GroupKey.Get() == "" {
 		return -1
 	}
-	for i, c := range t.TableColumns() {
-		if c.Key.Get() == t.GroupKey.Get() {
-			return i
+	key := t.GroupKey.Get()
+	i := 0
+	for _, k := range t.Kids() {
+		if c, ok := k.Node().(*TableColumn); ok {
+			if c.Key.Get() == key {
+				return i
+			}
+			i++
 		}
 	}
 	return -1
@@ -723,12 +750,30 @@ func (t *Table) rowAt(i int) *TableRow {
 // CellNodes returns one row's cells in column order.
 func CellNodes(row *TableRow) []*TableCell {
 	var out []*TableCell
+	if row == nil {
+		return nil
+	}
 	for _, k := range row.Kids() {
 		if c, ok := k.Node().(*TableCell); ok {
 			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// EachCell calls fn for each TableCell child of row in order without building
+// the slice CellNodes returns.
+func EachCell(row *TableRow, fn func(i int, cell *TableCell)) {
+	if row == nil {
+		return
+	}
+	i := 0
+	for _, k := range row.Kids() {
+		if c, ok := k.Node().(*TableCell); ok {
+			fn(i, c)
+			i++
+		}
+	}
 }
 
 // firstText returns the first Text child a cell displays, if any.
@@ -797,11 +842,19 @@ func (c *TableCell) CancelEdit() {
 // row has no such cell. It is what sorting reads; the cell's children are what
 // a reader sees.
 func CellValue(row *TableRow, column int) string {
-	cells := CellNodes(row)
-	if column < 0 || column >= len(cells) {
+	if row == nil || column < 0 {
 		return ""
 	}
-	return cells[column].Value.Get()
+	i := 0
+	for _, k := range row.Kids() {
+		if c, ok := k.Node().(*TableCell); ok {
+			if i == column {
+				return c.Value.Get()
+			}
+			i++
+		}
+	}
+	return ""
 }
 
 // AlignMode resolves the alignment a cell uses: its own, else its column's,
@@ -838,24 +891,45 @@ func ColumnOf(cell *TableCell) *TableColumn {
 	if gp == nil {
 		return nil
 	}
-	var cols []*TableColumn
-	switch t := gp.(type) {
-	case *Table:
-		cols = t.TableColumns()
-	case *TreeTable:
-		cols = t.TreeColumns()
-	default:
-		return nil
-	}
-	for i, c := range CellNodes(row) {
-		if c == cell {
-			if i < len(cols) {
-				return cols[i]
+	idx := -1
+	i := 0
+	for _, k := range row.Kids() {
+		if c, ok := k.Node().(*TableCell); ok {
+			if c == cell {
+				idx = i
+				break
 			}
-			return nil
+			i++
 		}
 	}
-	return nil
+	if idx < 0 {
+		return nil
+	}
+	colIdx := 0
+	var found *TableColumn
+	switch t := gp.(type) {
+	case *Table:
+		for _, k := range t.Kids() {
+			if c, ok := k.Node().(*TableColumn); ok {
+				if colIdx == idx {
+					found = c
+					break
+				}
+				colIdx++
+			}
+		}
+	case *TreeTable:
+		for _, k := range t.Kids() {
+			if c, ok := k.Node().(*TableColumn); ok {
+				if colIdx == idx {
+					found = c
+					break
+				}
+				colIdx++
+			}
+		}
+	}
+	return found
 }
 
 // RowDisabled reports whether the row holding the cell is disabled, which dims

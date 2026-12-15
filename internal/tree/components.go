@@ -1329,18 +1329,32 @@ func (c *TreeItem) IsSlot(n Node) bool {
 // ItemChildren are the nested rows: every visible child that is not a slot.
 func (c *TreeItem) ItemChildren() []Node {
 	out := make([]Node, 0, len(c.Kids()))
+	c.EachItemChild(func(n Node) { out = append(out, n) })
+	return out
+}
+
+// EachItemChild calls fn for every visible nested row without allocating the
+// slice ItemChildren returns.
+func (c *TreeItem) EachItemChild(fn func(Node)) {
 	for _, k := range c.Kids() {
 		n := k.Node()
 		if !k.Visible() || c.IsSlot(n) {
 			continue
 		}
-		out = append(out, n)
+		fn(n)
 	}
-	return out
 }
 
 // HasChildren reports whether the item draws an expanding arrow.
-func (c *TreeItem) HasChildren() bool { return len(c.ItemChildren()) > 0 }
+func (c *TreeItem) HasChildren() bool {
+	for _, k := range c.Kids() {
+		n := k.Node()
+		if k.Visible() && !c.IsSlot(n) {
+			return true
+		}
+	}
+	return false
+}
 
 // Snackbar is a short message at the bottom of the screen.
 type Snackbar struct {

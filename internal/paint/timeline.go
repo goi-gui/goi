@@ -24,21 +24,23 @@ func (l *List) paintTimeline(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if color == 0 {
 		color = l.Theme.Colors.OutlineVariant
 	}
-	var boxes []tree.Rect
+	havePrev := false
+	var prevRect tree.Rect
 	for _, k := range tl.Base().Kids() {
 		if _, ok := k.Node().(*tree.TimelineItem); !ok || !k.Visible() {
 			continue
 		}
 		b := k.Bounds()
-		boxes = append(boxes, tree.Rect{X: r.X + b.X, Y: r.Y + b.Y, W: b.W, H: b.H})
-	}
-	for i := 0; i+1 < len(boxes); i++ {
-		ax, ay := timelineDotCenter(boxes[i], l.RTL)
-		_, by := timelineDotCenter(boxes[i+1], l.RTL)
-		if by <= ay {
-			continue
+		curRect := tree.Rect{X: r.X + b.X, Y: r.Y + b.Y, W: b.W, H: b.H}
+		if havePrev {
+			ax, ay := timelineDotCenter(prevRect, l.RTL)
+			_, by := timelineDotCenter(curRect, l.RTL)
+			if by > ay {
+				l.fillRect(tree.Rect{X: ax - 1, Y: ay, W: 2, H: by - ay}, color, 0, 0, 0, clip)
+			}
 		}
-		l.fillRect(tree.Rect{X: ax - 1, Y: ay, W: 2, H: by - ay}, color, 0, 0, 0, clip)
+		prevRect = curRect
+		havePrev = true
 	}
 }
 

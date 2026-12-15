@@ -85,7 +85,7 @@ func (t *Tree) DrainWatch() error {
 		}
 		batch := t.watchSet.pending
 		t.watchSet.pending = nil
-		t.watchSet.seen = map[string]bool{}
+		clear(t.watchSet.seen)
 		for _, name := range batch {
 			var current any
 			if t.vars != nil {
@@ -99,10 +99,14 @@ func (t *Tree) DrainWatch() error {
 				w.fn()
 			}
 		}
+		if len(t.watchSet.pending) == 0 {
+			t.watchSet.pending = batch[:0]
+			return nil
+		}
 	}
 	if len(t.watchSet.pending) > 0 {
 		t.watchSet.pending = nil
-		t.watchSet.seen = map[string]bool{}
+		clear(t.watchSet.seen)
 		return fmt.Errorf("goi: store watchers keep changing the fields they watch (stopped after %d rounds)", watchRounds)
 	}
 	return nil

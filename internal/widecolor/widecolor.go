@@ -95,6 +95,31 @@ func SRGBToLinear(v float64) float64 {
 	return math.Pow((v+0.055)/1.055, 2.4)
 }
 
+// fastLog2 returns log2(x) for positive normal x with ~1e-14 accuracy using
+// range reduction and an odd series, avoiding the generic pow path.
+func fastLog2(x float64) float64 {
+	bits := math.Float64bits(x)
+	e := int((bits>>52)&0x7ff) - 1023
+	m := math.Float64frombits((bits & (1<<52 - 1)) | (1023 << 52))
+	if m > 1.4142135623730951 {
+		m *= 0.5
+		e++
+	}
+	f := (m - 1) / (m + 1)
+	f2 := f * f
+	p := f * (1 + f2*(1.0/3+f2*(1.0/5+f2*(1.0/7+f2*(1.0/9+f2*(1.0/11+f2*(1.0/13+f2*(1.0/15))))))))
+	return float64(e) + (2/math.Ln2)*p
+}
+
+// fastExp2Neg returns 2^y for y in about [-4, 0] with ~1e-14 accuracy.
+func fastExp2Neg(y float64) float64 {
+	n := int(y - 0.5)
+	f := y - float64(n)
+	t := f * math.Ln2
+	p := 1 + t*(1+t*(0.5+t*(1.0/6+t*(1.0/24+t*(1.0/120+t*(1.0/720+t*(1.0/5040+t*(1.0/40320+t*(1.0/362880+t*(1.0/3628800+t*(1.0/39916800+t*(1.0/479001600))))))))))))
+	return math.Float64frombits(uint64(1023+n)<<52) * p
+}
+
 // LinearToSRGB applies the sRGB OETF.
 func LinearToSRGB(v float64) float64 {
 	if v <= 0 {
@@ -106,7 +131,7 @@ func LinearToSRGB(v float64) float64 {
 	if v <= 0.0031308 {
 		return 12.92 * v
 	}
-	return 1.055*math.Pow(v, 1/2.4) - 0.055
+	return 1.055*fastExp2Neg(fastLog2(v)*(5.0/12.0)) - 0.055
 }
 
 // LinearToSRGB8 encodes a linear channel to an 8-bit sRGB byte.

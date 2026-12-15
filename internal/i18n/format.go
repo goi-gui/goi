@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/text/currency"
@@ -15,20 +16,20 @@ import (
 // FormatNumber writes v with the separators and digits of lang. maxFrac is the
 // maximum fraction digits, or -1 to keep the value's own precision.
 func FormatNumber(lang string, v float64, maxFrac int) string {
-	var opts []number.Option
+	p := printer(lang)
 	if maxFrac >= 0 {
-		opts = append(opts, number.MaxFractionDigits(maxFrac))
+		return p.Sprintf("%v", number.Decimal(v, number.MaxFractionDigits(maxFrac)))
 	}
-	return printer(lang).Sprintf("%v", number.Decimal(v, opts...))
+	return p.Sprintf("%v", number.Decimal(v))
 }
 
 // FormatPercent writes the fraction v (0.12 is 12%) in lang.
 func FormatPercent(lang string, v float64, maxFrac int) string {
-	var opts []number.Option
+	p := printer(lang)
 	if maxFrac >= 0 {
-		opts = append(opts, number.MaxFractionDigits(maxFrac))
+		return p.Sprintf("%v", number.Percent(v, number.MaxFractionDigits(maxFrac)))
 	}
-	return printer(lang).Sprintf("%v", number.Percent(v, opts...))
+	return p.Sprintf("%v", number.Percent(v))
 }
 
 // FormatCurrency writes v in the ISO currency code with lang's number
@@ -92,16 +93,23 @@ func DateFromUnix(v float64) time.Time {
 	return time.Unix(int64(v), 0)
 }
 
+var printerCache sync.Map // normalized language code -> *message.Printer
+
 func printer(lang string) *message.Printer {
 	code := strings.ToLower(strings.TrimSpace(lang))
 	if code == "" {
-		return message.NewPrinter(language.English)
+		code = "en"
+	}
+	if p, ok := printerCache.Load(code); ok {
+		return p.(*message.Printer)
 	}
 	tag := language.Make(code)
 	if tag == language.Und {
 		tag = language.English
 	}
-	return message.NewPrinter(tag)
+	p := message.NewPrinter(tag)
+	actual, _ := printerCache.LoadOrStore(code, p)
+	return actual.(*message.Printer)
 }
 
 type dateLocale struct {
@@ -110,7 +118,7 @@ type dateLocale struct {
 	time12                  bool
 }
 
-var dateLocales = map[string]dateLocale{
+var dateLocales = map[string]*dateLocale{
 	"en": {short: "{m}/{d}/{yyyy}", medium: "{mon} {d}, {yyyy}", long: "{month} {d}, {yyyy}", time12: true,
 		monthsShort: [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
 		monthsLong:  [12]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}},
@@ -146,7 +154,7 @@ var dateLocales = map[string]dateLocale{
 		monthsLong:  [12]string{"1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월"}},
 }
 
-func localeFor(lang string) dateLocale {
+func localeFor(lang string) *dateLocale {
 	base := baseLang(lang)
 	if l, ok := dateLocales[base]; ok {
 		return l
@@ -167,16 +175,46 @@ func formatDatePattern(lang string, t time.Time, style string) string {
 	if month < 0 || month > 11 {
 		month = 0
 	}
-	r := strings.NewReplacer(
-		"{dd}", fmt.Sprintf("%02d", t.Day()),
-		"{d}", strconv.Itoa(t.Day()),
-		"{mm}", fmt.Sprintf("%02d", int(t.Month())),
-		"{m}", strconv.Itoa(int(t.Month())),
-		"{yyyy}", strconv.Itoa(t.Year()),
-		"{mon}", l.monthsShort[month],
-		"{month}", l.monthsLong[month],
-	)
-	return r.Replace(pattern)
+	day, mon, year := t.Day(), int(t.Month()), t.Year()
+	var b strings.Builder
+	b.Grow(len(pattern) + 8)
+	for i := 0; i < len(pattern); {
+		if pattern[i] != '{' {
+			b.WriteByte(pattern[i])
+			i++
+			continue
+		}
+		rest := pattern[i:]
+		switch {
+		case strings.HasPrefix(rest, "{dd}"):
+			b.WriteByte(byte('0' + day/10))
+			b.WriteByte(byte('0' + day%10))
+			i += 4
+		case strings.HasPrefix(rest, "{d}"):
+			b.WriteString(strconv.Itoa(day))
+			i += 3
+		case strings.HasPrefix(rest, "{mm}"):
+			b.WriteByte(byte('0' + mon/10))
+			b.WriteByte(byte('0' + mon%10))
+			i += 4
+		case strings.HasPrefix(rest, "{m}"):
+			b.WriteString(strconv.Itoa(mon))
+			i += 3
+		case strings.HasPrefix(rest, "{yyyy}"):
+			b.WriteString(strconv.Itoa(year))
+			i += 6
+		case strings.HasPrefix(rest, "{mon}"):
+			b.WriteString(l.monthsShort[month])
+			i += 5
+		case strings.HasPrefix(rest, "{month}"):
+			b.WriteString(l.monthsLong[month])
+			i += 7
+		default:
+			b.WriteByte('{')
+			i++
+		}
+	}
+	return b.String()
 }
 
 func formatClock(lang string, t time.Time) string {

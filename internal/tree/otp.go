@@ -68,6 +68,18 @@ func (c *OTPField) Cells(r Rect) []Rect {
 // cell on the right, so typing fills it from there.
 func (c *OTPField) CellsDir(r Rect, rtl bool) []Rect {
 	n := c.CellCount()
+	out := make([]Rect, 0, n)
+	c.EachCellDir(r, rtl, func(cell Rect) { out = append(out, cell) })
+	return out
+}
+
+// EachCellDir calls fn for each cell in visual order without allocating the
+// slice CellsDir returns.
+func (c *OTPField) EachCellDir(r Rect, rtl bool, fn func(Rect)) {
+	n := c.CellCount()
+	if n <= 0 {
+		return
+	}
 	gap := OTPGap
 	size := OTPCellSize
 	if need := float64(n)*size + float64(n-1)*gap; need > r.W {
@@ -78,14 +90,13 @@ func (c *OTPField) CellsDir(r Rect, rtl bool) []Rect {
 	h := math.Min(size, math.Min(r.H, OTPCellMaxH))
 	x := r.X + maxf((r.W-runW)/2, 0)
 	y := r.Y + (r.H-h)/2
-	out := make([]Rect, n)
-	for i := range out {
-		out[i] = Rect{X: x + float64(i)*(size+gap), Y: y, W: size, H: h}
+	for i := 0; i < n; i++ {
+		cell := Rect{X: x + float64(i)*(size+gap), Y: y, W: size, H: h}
 		if rtl {
-			out[i].X = r.X + r.W - (out[i].X - r.X) - out[i].W
+			cell.X = r.X + r.W - (cell.X - r.X) - cell.W
 		}
+		fn(cell)
 	}
-	return out
 }
 
 // CellAt returns the cell under a window point, or -1.
@@ -95,12 +106,15 @@ func (c *OTPField) CellAt(r Rect, x float64) int {
 
 // CellAtDir is CellAt in a window direction.
 func (c *OTPField) CellAtDir(r Rect, x float64, rtl bool) int {
-	for i, cell := range c.CellsDir(r, rtl) {
-		if x >= cell.X && x < cell.Right() {
-			return i
+	found := -1
+	i := 0
+	c.EachCellDir(r, rtl, func(cell Rect) {
+		if found < 0 && x >= cell.X && x < cell.Right() {
+			found = i
 		}
-	}
-	return -1
+		i++
+	})
+	return found
 }
 
 // ActiveCell is the cell the caret is in. Focus puts the caret after the code,

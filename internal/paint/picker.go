@@ -2,6 +2,7 @@ package paint
 
 import (
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/goi-gui/goi/internal/m3"
@@ -33,14 +34,65 @@ type DateLayout struct {
 	Next   tree.Rect
 }
 
+var (
+	pickerMonthNames = [12]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+	pickerDayLabels  [32]string
+)
+
+func init() {
+	for i := 1; i < len(pickerDayLabels); i++ {
+		pickerDayLabels[i] = strconv.Itoa(i)
+	}
+}
+
+// iconvDateKey packs a civil date into a comparable int without formatting or
+// parsing allocations: y*10000 + m*100 + d.
+func dateKey(y, m, day int) int { return y*10000 + m*100 + day }
+
+// parseDateKey reads a strict "YYYY-MM-DD" value without time.Parse's
+// allocations, returning the packed date key.
+func parseDateKey(s string) (int, bool) {
+	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
+		return 0, false
+	}
+	y, m, d := 0, 0, 0
+	for i := 0; i < 4; i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		y = y*10 + int(c-'0')
+	}
+	for _, span := range [2][3]int{{5, 7, 0}, {8, 10, 1}} {
+		v := 0
+		for i := span[0]; i < span[1]; i++ {
+			c := s[i]
+			if c < '0' || c > '9' {
+				return 0, false
+			}
+			v = v*10 + int(c-'0')
+		}
+		if span[2] == 0 {
+			m = v
+		} else {
+			d = v
+		}
+	}
+	if m < 1 || m > 12 || d < 1 || d > 31 {
+		return 0, false
+	}
+	return dateKey(y, m, d), true
+}
+
 // DateLayoutOf lays out the month of value, or shown when it is set. It is a
 // pure function of the box so paint and hit testing cannot drift.
 func DateLayoutOf(r tree.Rect, value string, shown int) DateLayout {
 	if shown == 0 {
 		shown = monthOf(value)
 	}
+	now := time.Now()
 	if shown == 0 {
-		shown = monthIndex(time.Now())
+		shown = monthIndex(now)
 	}
 	y, m := shown/12, time.Month(shown%12+1)
 	first := time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
@@ -61,10 +113,11 @@ func DateLayoutOf(r tree.Rect, value string, shown int) DateLayout {
 	}
 	d.Next = tree.Rect{X: r.X + r.W - pickerPad - 32, Y: r.Y + 68, W: 32, H: 32}
 	d.Prev = tree.Rect{X: d.Next.X - 40, Y: d.Next.Y, W: 32, H: 32}
-	if t, err := time.Parse("2006-01-02", value); err == nil && monthOf(value) == shown {
-		d.Picked = t.Day()
+	if key, ok := parseDateKey(value); ok {
+		if key/10000*12+key/100%100-1 == shown {
+			d.Picked = key % 100
+		}
 	}
-	now := time.Now()
 	if monthIndex(now) == shown {
 		d.Today = now.Day()
 	}
@@ -88,17 +141,20 @@ func (d DateLayout) DateAt(x, y float64) (string, bool) {
 
 // Title names the shown month.
 func (d DateLayout) Title() string {
-	y, m := d.Month/12, time.Month(d.Month%12+1)
-	return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC).Format("January 2006")
+	y, m := d.Month/12, d.Month%12+1
+	if m < 1 || m > 12 {
+		return ""
+	}
+	return pickerMonthNames[m-1] + " " + strconv.Itoa(y)
 }
 
 // monthOf returns the month index of a "2006-01-02" value, or 0.
 func monthOf(v string) int {
-	t, err := time.Parse("2006-01-02", v)
-	if err != nil {
+	key, ok := parseDateKey(v)
+	if !ok {
 		return 0
 	}
-	return monthIndex(t)
+	return (key/10000)*12 + (key / 100 % 100) - 1
 }
 
 // monthIndex maps a time to year*12 + month-1.
@@ -379,7 +435,7 @@ func (l *List) paintDatePicker(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		case d.Today:
 			l.fillRect(box, 0, 16, col.Primary, 1, clip)
 		}
-		l.textIn(itoa(n), day, fg, tree.Rect{X: cx - 16, Y: cy - 10, W: 32, H: 20}, AlignCenter, clip)
+		l.textIn(pickerDayLabels[n], day, fg, tree.Rect{X: cx - 16, Y: cy - 10, W: 32, H: 20}, AlignCenter, clip)
 	}
 }
 
@@ -399,6 +455,8 @@ func (l *List) paintDateRangePicker(c *tree.Component, r tree.Rect, clip tree.Re
 	if start != "" && end != "" && end < start {
 		start, end = end, start
 	}
+	startKey, hasStart := parseDateKey(start)
+	endKey, hasEnd := parseDateKey(end)
 	d := DateLayoutOf(r, start, c.PickerMonth)
 	inner := tree.Rect{X: r.X + pickerPad, W: r.W - 2*pickerPad}
 	l.textIn(c.Label.Get(), l.style("labelMedium"), col.OnSurfaceVariant,
@@ -422,9 +480,10 @@ func (l *List) paintDateRangePicker(c *tree.Component, r tree.Rect, clip tree.Re
 		cx := d.Grid.X + float64(col0)*d.Cell + d.Cell/2
 		cy := d.Grid.Y + float64(row)*d.CellH + d.CellH/2
 		box := tree.Rect{X: cx - 16, Y: cy - 16, W: 32, H: 32}
-		iso := dateISO(d.Month, n)
-		isStart, isEnd := iso == start && start != "", iso == end && end != ""
-		inRange := start != "" && end != "" && iso >= start && iso <= end
+		key := dateKey(d.Month/12, d.Month%12+1, n)
+		isStart := hasStart && key == startKey
+		isEnd := hasEnd && key == endKey
+		inRange := hasStart && hasEnd && key >= startKey && key <= endKey
 		fg := col.OnSurface
 		switch {
 		case isStart || isEnd:
@@ -449,12 +508,6 @@ func rangeSummary(start, end string) string {
 		return start + " – …"
 	}
 	return start + " – " + end
-}
-
-// dateISO is the ISO date of a day in a month index (year*12 + month-1).
-func dateISO(month, day int) string {
-	y, m := month/12, time.Month(month%12+1)
-	return time.Date(y, m, day, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
 }
 
 func (l *List) paintTimePicker(c *tree.Component, r tree.Rect, clip tree.Rect) {

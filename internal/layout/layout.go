@@ -116,6 +116,10 @@ func New(m Measurer) *Engine {
 func (e *Engine) Layout(root *tree.Window, w, h float64) tree.Rect {
 	e.rtl = root.Direction.Get() == "rtl"
 	tr := root.Base().TreeRef()
+	if tr != nil {
+		tr.BeginLayout()
+		defer tr.EndLayout()
+	}
 	// The keyboard takes the bottom of the client area without moving the
 	// window itself, so the design's own background still reaches the screen
 	// edge: the children end above the keyboard, the window box stays whole.
@@ -395,7 +399,13 @@ func (e *Engine) carouselChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 	type slot struct {
 		x, w, h, top float64
 	}
-	slots := make([]slot, len(kids))
+	var slotBuf [16]slot
+	var slots []slot
+	if len(kids) <= len(slotBuf) {
+		slots = slotBuf[:len(kids)]
+	} else {
+		slots = make([]slot, len(kids))
+	}
 	x = 0
 	for i, k := range kids {
 		width := large(k)
@@ -694,21 +704,7 @@ func (e *Engine) buttonChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h, i
 }
 
 func visibleChildren(b *tree.NodeBase) []*tree.NodeBase {
-	all := b.Kids()
-	for _, k := range all {
-		if !k.TakesSpace() {
-			out := make([]*tree.NodeBase, 0, len(all))
-			for _, k := range all {
-				if k.TakesSpace() {
-					out = append(out, k)
-				}
-			}
-			return out
-		}
-	}
-	// Nothing hidden is the common case, and the children slice is read-only
-	// here, so returning it skips an allocation on every container.
-	return all
+	return b.VisibleKids()
 }
 
 // linear is the Column (vertical) and Row (horizontal) algorithm.
@@ -951,11 +947,11 @@ func (e *Engine) linear(b *tree.NodeBase, kids []*tree.NodeBase, availW, availH,
 func (e *Engine) treeItemNatural(k *tree.NodeBase, ti *tree.TreeItem, availW float64) (float64, float64) {
 	h := tree.TreeItemHeader
 	if ti.Expanded.Get() {
-		for _, c := range ti.ItemChildren() {
+		ti.EachItemChild(func(c tree.Node) {
 			_, ch := e.natural(c.Base(), maxf(availW-tree.TreeIndent, 0), 0)
 			me := c.Base().MarginEdges()
 			h += ch + me.Top + me.Bottom
-		}
+		})
 	}
 	w := 0.0
 	if v := k.Width(); v >= 0 {
@@ -1001,11 +997,8 @@ func (e *Engine) treeItemChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 			placeSlot(ti.TrailingNode, w-padRight-40)
 		}
 	}
-	body := ti.ItemChildren()
 	if !ti.Expanded.Get() {
-		for _, c := range body {
-			zeroBounds(c.Base())
-		}
+		ti.EachItemChild(func(c tree.Node) { zeroBounds(c.Base()) })
 		return
 	}
 	innerW := maxf(w-insetL-padRight-tree.TreeIndent, 0)
@@ -1014,7 +1007,7 @@ func (e *Engine) treeItemChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 		x = insetL
 	}
 	y := insetT + header
-	for _, c := range body {
+	ti.EachItemChild(func(c tree.Node) {
 		cb := c.Base()
 		me := cb.MarginEdges()
 		_, ch := e.natural(cb, maxf(innerW-me.Left-me.Right, 0), 0)
@@ -1024,7 +1017,7 @@ func (e *Engine) treeItemChildren(b *tree.NodeBase, kids []*tree.NodeBase, w, h,
 		cb.SetBounds(tree.Rect{X: x + me.Left, Y: y + me.Top, W: maxf(innerW-me.Left-me.Right, 0), H: ch})
 		e.children(cb, maxf(innerW-me.Left-me.Right, 0), ch)
 		y += me.Top + ch + me.Bottom
-	}
+	})
 }
 
 // zeroBounds clears a subtree's boxes, so a closed accordion paints none of its
@@ -1263,11 +1256,32 @@ func (e *Engine) gridSlots(kids []*tree.NodeBase, availW, availH float64, cols i
 	if cellW < 0 {
 		cellW = 0
 	}
-	occupied := map[[2]int]bool{}
+	// A bitset avoids the per-cell map entries and growth allocations of a
+	// map[[2]int]bool for the common small grids; large grids grow a slice.
+	var occSmall [16]uint64
+	occ := occSmall[:]
+	ensureOcc := func(cell int) {
+		need := cell/64 + 1
+		for len(occ) < need {
+			occ = append(occ, 0)
+		}
+	}
+	isOcc := func(r, c int) bool {
+		cell := r*cols + c
+		if cell/64 >= len(occ) {
+			return false
+		}
+		return occ[cell/64]&(uint64(1)<<uint(cell%64)) != 0
+	}
+	setOcc := func(r, c int) {
+		cell := r*cols + c
+		ensureOcc(cell)
+		occ[cell/64] |= uint64(1) << uint(cell%64)
+	}
 	free := func(r, c, rs, cs int) bool {
 		for rr := r; rr < r+rs; rr++ {
 			for cc := c; cc < c+cs; cc++ {
-				if occupied[[2]int{rr, cc}] {
+				if isOcc(rr, cc) {
 					return false
 				}
 			}
@@ -1296,7 +1310,7 @@ func (e *Engine) gridSlots(kids []*tree.NodeBase, availW, availH float64, cols i
 		}
 		for rr := row; rr < row+rs; rr++ {
 			for cc := col; cc < col+cs; cc++ {
-				occupied[[2]int{rr, cc}] = true
+				setOcc(rr, cc)
 			}
 		}
 		if end := row + rs; end > maxRow {

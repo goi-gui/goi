@@ -1,18 +1,15 @@
 // Package pager decides which page numbers a pagination shows.
 package pager
 
-import "sort"
-
 // Gap is the item meaning "pages are missing here".
 const Gap = -1
 
-// Items returns the page indices a pagination shows for a page count and the
-// current page. Up to seven pages are all shown; beyond that the first, the
-// last and the current page with one neighbour on each side are, with a Gap
-// where the numbers jump. The result is at most seven items.
-func Items(pages, page int) []int {
+// Each calls fn for every item a pagination shows, in order, without
+// allocating. Up to seven pages are all shown; beyond that the first, last and
+// current page with one neighbour each side are, with a Gap where numbers jump.
+func Each(pages, page int, fn func(int)) {
 	if pages <= 0 {
-		return nil
+		return
 	}
 	if page < 0 {
 		page = 0
@@ -21,33 +18,56 @@ func Items(pages, page int) []int {
 		page = pages - 1
 	}
 	if pages <= 7 {
-		out := make([]int, pages)
-		for i := range out {
-			out[i] = i
+		for i := 0; i < pages; i++ {
+			fn(i)
 		}
-		return out
+		return
 	}
-	set := map[int]bool{0: true, pages - 1: true}
-	for _, i := range []int{page - 1, page, page + 1} {
-		if i > 0 && i < pages-1 {
-			set[i] = true
+	var vals [5]int
+	n := 0
+	add := func(v int) {
+		if v < 0 || v >= pages {
+			return
+		}
+		for i := 0; i < n; i++ {
+			if vals[i] == v {
+				return
+			}
+		}
+		vals[n] = v
+		n++
+	}
+	add(0)
+	add(pages - 1)
+	add(page - 1)
+	add(page)
+	add(page + 1)
+	// Sort the at most five values.
+	for i := 1; i < n; i++ {
+		for j := i; j > 0 && vals[j] < vals[j-1]; j-- {
+			vals[j], vals[j-1] = vals[j-1], vals[j]
 		}
 	}
-	index := make([]int, 0, len(set))
-	for i := range set {
-		index = append(index, i)
-	}
-	sort.Ints(index)
-	out := make([]int, 0, len(index)+2)
-	for i, v := range index {
-		if i > 0 && v-index[i-1] > 1 {
-			out = append(out, Gap)
+	for i := 0; i < n; i++ {
+		if i > 0 && vals[i]-vals[i-1] > 1 {
+			fn(Gap)
 		}
-		out = append(out, v)
+		fn(vals[i])
 	}
+}
+
+// Items returns the page indices a pagination shows for a page count and the
+// current page. The result is at most seven items.
+func Items(pages, page int) []int {
+	var out []int
+	Each(pages, page, func(v int) { out = append(out, v) })
 	return out
 }
 
 // Count is how many controls a pagination shows: the items plus the previous
 // and next arrows.
-func Count(pages, page int) int { return len(Items(pages, page)) + 2 }
+func Count(pages, page int) int {
+	n := 0
+	Each(pages, page, func(int) { n++ })
+	return n + 2
+}

@@ -49,7 +49,12 @@ func (l *List) paintTreeTable(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 
 	rows := tt.Rows()
-	cols := tt.TreeColumns()
+	var cols []*tree.TableColumn
+	for _, k := range tt.Base().Kids() {
+		if c, ok := k.Node().(*tree.TableColumn); ok {
+			cols = append(cols, c)
+		}
+	}
 	hh := tt.HeaderBand()
 	sticky := hh > 0 && tt.StickyHeader.Get()
 	ox, oy := tt.Base().ScrollShift()
@@ -69,9 +74,31 @@ func (l *List) paintTreeTable(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.hLine(r.X, headerY+hh, r.W, col.OutlineVariant, tableClip)
 	}
 
-	selected := make(map[int]bool, len(rows))
-	for _, i := range tt.SelectedRows() {
-		selected[i] = true
+	mode := tt.SelectableMode()
+	anyFlag := false
+	if mode == tree.SelectSingle {
+		for _, info := range rows {
+			if info.Row.Selected.Get() {
+				anyFlag = true
+				break
+			}
+		}
+	}
+	selIdx := -1
+	if mode == tree.SelectSingle && !anyFlag {
+		selIdx = int(tt.SelectedRow.Get())
+	}
+	isSelected := func(i int, info tree.TreeTableRow) bool {
+		switch mode {
+		case tree.SelectMultiple:
+			return info.Row.Selected.Get()
+		case tree.SelectSingle:
+			if anyFlag {
+				return info.Row.Selected.Get()
+			}
+			return i == selIdx
+		}
+		return false
 	}
 	for i, info := range rows {
 		row := info.Row.Base()
@@ -80,7 +107,8 @@ func (l *List) paintTreeTable(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		rowY := r.Y + ry + oy
 		rw := row.Bounds().W
 		rh := row.Bounds().H
-		if selected[i] {
+		selRow := isSelected(i, info)
+		if selRow {
 			band(tree.Rect{X: rowX, Y: rowY, W: rw, H: rh}, col.SecondaryContainer, rowsClip)
 		} else if tt.Striped.Get() && i%2 == 1 {
 			band(tree.Rect{X: rowX, Y: rowY, W: rw, H: rh}, withAlpha(col.OnSurface, 0.03), rowsClip)
@@ -88,16 +116,25 @@ func (l *List) paintTreeTable(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if i > 0 {
 			l.hLine(rowX, rowY, rw, withAlpha(col.OutlineVariant, 0.6), rowsClip)
 		}
-		cells := tree.CellNodes(info.Row)
-		if len(cells) == 0 || !info.Row.HasTreeChildren() {
+		if !info.Row.HasTreeChildren() {
 			continue
 		}
-		cx, cy := treeRelOrigin(tt.Base(), cells[0].Base())
+		var first *tree.TableCell
+		for _, k := range info.Row.Kids() {
+			if c, ok := k.Node().(*tree.TableCell); ok {
+				first = c
+				break
+			}
+		}
+		if first == nil {
+			continue
+		}
+		cx, cy := treeRelOrigin(tt.Base(), first.Base())
 		cellRect := tree.Rect{
 			X: r.X + cx + ox,
 			Y: r.Y + cy + oy,
-			W: cells[0].Base().Bounds().W,
-			H: cells[0].Base().Bounds().H,
+			W: first.Base().Bounds().W,
+			H: first.Base().Bounds().H,
 		}
 		arrowBox := tt.ArrowRect(info.Row, cellRect, l.RTL)
 		arrow := "chevron_right"
@@ -107,7 +144,7 @@ func (l *List) paintTreeTable(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			arrow = "chevron_left"
 		}
 		fg := col.OnSurfaceVariant
-		if selected[i] {
+		if selRow {
 			fg = col.OnSecondaryContainer
 		}
 		if info.Row.Disabled.Get() {
@@ -117,33 +154,31 @@ func (l *List) paintTreeTable(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 
 	if v != "plain" {
-		l.treeTableDividers(tt, r, headerY, ox, oy, tableClip)
+		l.treeTableDividers(tt, rows, r, headerY, ox, oy, tableClip)
 		l.fillRect(r, 0, rad, col.OutlineVariant, 1, clip)
 	}
 }
 
 // treeTableDividers draws the rules between columns from the header top to
 // the last visible row's bottom.
-func (l *List) treeTableDividers(tt *tree.TreeTable, r tree.Rect, headerY, ox, oy float64, clip tree.Rect) {
-	rows := tt.Rows()
+func (l *List) treeTableDividers(tt *tree.TreeTable, rows []tree.TreeTableRow, r tree.Rect, headerY, ox, oy float64, clip tree.Rect) {
 	if len(rows) == 0 {
-		return
-	}
-	cells := tree.CellNodes(rows[0].Row)
-	if len(cells) < 2 {
 		return
 	}
 	last := rows[len(rows)-1].Row
 	_, lastY := treeRelOrigin(tt.Base(), last.Base())
 	rowBottom := r.Y + lastY + last.Base().Bounds().H + oy
 	color := withAlpha(l.Theme.Colors.OutlineVariant, 0.6)
-	for i := 1; i < len(cells); i++ {
-		cell := cells[i].Base()
+	tree.EachCell(rows[0].Row, func(i int, cellNode *tree.TableCell) {
+		if i == 0 {
+			return
+		}
+		cell := cellNode.Base()
 		cx, _ := treeRelOrigin(tt.Base(), cell)
 		x := r.X + cx + ox
 		if l.RTL {
 			x += cell.Bounds().W
 		}
 		l.vLine(x, headerY, rowBottom-headerY, color, clip)
-	}
+	})
 }

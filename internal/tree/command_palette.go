@@ -27,6 +27,9 @@ type CommandPalette struct {
 	// Scroll is the first visible position in Filtered.
 	Scroll int
 	items  []Command
+	// hays holds each command's lowered searchable text, rebuilt with items so
+	// Filtered does not concatenate and lowercase every command on every frame.
+	hays []string
 	// lastQuery is the text Filtered was last computed for, so a query edit
 	// returns the highlight to the first match.
 	lastQuery string
@@ -87,6 +90,10 @@ func (p *CommandPalette) SetCommands(cmds ...Command) {
 		return
 	}
 	p.items = append(p.items[:0], cmds...)
+	p.hays = p.hays[:0]
+	for _, cmd := range cmds {
+		p.hays = append(p.hays, commandHay(cmd))
+	}
 	p.Active, p.Scroll = 0, 0
 	p.lastQuery = ""
 	p.Base().MarkDirty(DirtyPaint)
@@ -97,7 +104,10 @@ func (p *CommandPalette) AddCommands(cmds ...Command) {
 	if p == nil {
 		return
 	}
-	p.items = append(p.items, cmds...)
+	for _, cmd := range cmds {
+		p.items = append(p.items, cmd)
+		p.hays = append(p.hays, commandHay(cmd))
+	}
 	p.Base().MarkDirty(DirtyPaint)
 }
 
@@ -132,12 +142,12 @@ func (p *CommandPalette) Filtered() []int {
 	}
 	tokens := strings.Fields(query)
 	out := make([]int, 0, len(p.items))
-	for i, cmd := range p.items {
+	for i := range p.items {
 		if len(tokens) == 0 {
 			out = append(out, i)
 			continue
 		}
-		hay := strings.ToLower(cmd.Label + " " + cmd.Detail + " " + cmd.ID + " " + cmd.Keywords)
+		hay := p.hays[i]
 		match := true
 		for _, t := range tokens {
 			if !strings.Contains(hay, t) {
@@ -150,6 +160,11 @@ func (p *CommandPalette) Filtered() []int {
 		}
 	}
 	return out
+}
+
+// commandHay is the lower-cased searchable text of a command.
+func commandHay(cmd Command) string {
+	return strings.ToLower(cmd.Label + " " + cmd.Detail + " " + cmd.ID + " " + cmd.Keywords)
 }
 
 // Sync clamps the highlight and scroll to the filtered list and returns it.

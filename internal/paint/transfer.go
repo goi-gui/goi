@@ -35,7 +35,7 @@ func (l *List) paintTransferList(c *tree.Component, r tree.Rect, clip tree.Rect)
 	}
 	options := tl.Options.Get()
 
-	drawPane := func(pane, body tree.Rect, title string, items []int, cursor, scroll int, paneIndex int) {
+	drawPane := func(pane, body tree.Rect, title string, count int, itemAt func(int) int, cursor, scroll int, paneIndex int) {
 		if pane.W <= 0 || pane.H <= 0 {
 			return
 		}
@@ -71,7 +71,7 @@ func (l *List) paintTransferList(c *tree.Component, r tree.Rect, clip tree.Rect)
 		if rows < 1 {
 			rows = 1
 		}
-		if max := len(items) - rows; scroll > max {
+		if max := count - rows; scroll > max {
 			scroll = max
 		}
 		if scroll < 0 {
@@ -79,10 +79,10 @@ func (l *List) paintTransferList(c *tree.Component, r tree.Rect, clip tree.Rect)
 		}
 		for pos := 0; pos < rows; pos++ {
 			at := scroll + pos
-			if at < 0 || at >= len(items) {
+			if at < 0 || at >= count {
 				break
 			}
-			idx := items[at]
+			idx := itemAt(at)
 			if idx < 0 || idx >= len(options) {
 				continue
 			}
@@ -99,17 +99,17 @@ func (l *List) paintTransferList(c *tree.Component, r tree.Rect, clip tree.Rect)
 			l.textIn(l.ellipsize(options[idx], textBox.W, rowStyle), rowStyle, textColor,
 				textBox, align, bodyClip)
 		}
-		if len(items) > rows {
+		if count > rows {
 			trackH := body.H - 8
 			if trackH > 0 {
-				thumbH := trackH * float64(rows) / float64(len(items))
+				thumbH := trackH * float64(rows) / float64(count)
 				if thumbH < 24 {
 					thumbH = 24
 				}
 				if thumbH > trackH {
 					thumbH = trackH
 				}
-				maxScroll := len(items) - rows
+				maxScroll := count - rows
 				ratio := 0.0
 				if maxScroll > 0 {
 					ratio = float64(scroll) / float64(maxScroll)
@@ -125,9 +125,34 @@ func (l *List) paintTransferList(c *tree.Component, r tree.Rect, clip tree.Rect)
 		}
 	}
 
-	drawPane(lay.SourcePane, lay.SourceBody, tl.SourceLabel.Get(), tl.SourceIndices(),
+	srcCount, dstCount := 0, 0
+	tl.EachSourceIndex(func(int) { srcCount++ })
+	tl.EachTargetIndex(func(int) { dstCount++ })
+	atSource := func(at int) int {
+		idx := -1
+		pos := 0
+		tl.EachSourceIndex(func(i int) {
+			if pos == at {
+				idx = i
+			}
+			pos++
+		})
+		return idx
+	}
+	atTarget := func(at int) int {
+		idx := -1
+		pos := 0
+		tl.EachTargetIndex(func(i int) {
+			if pos == at {
+				idx = i
+			}
+			pos++
+		})
+		return idx
+	}
+	drawPane(lay.SourcePane, lay.SourceBody, tl.SourceLabel.Get(), srcCount, atSource,
 		tl.SourceCursor, tl.SourceScroll, 0)
-	drawPane(lay.TargetPane, lay.TargetBody, tl.TargetLabel.Get(), tl.TargetIndices(),
+	drawPane(lay.TargetPane, lay.TargetBody, tl.TargetLabel.Get(), dstCount, atTarget,
 		tl.TargetCursor, tl.TargetScroll, 1)
 
 	drawButton := func(rect tree.Rect, icon string, enabled bool) {

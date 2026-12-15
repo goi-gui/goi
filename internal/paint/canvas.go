@@ -28,7 +28,8 @@ func (l *List) paintCanvas(c *tree.Canvas, r tree.Rect, clip tree.Rect) {
 	if clip.W <= 0 || clip.H <= 0 {
 		return
 	}
-	p := canvasPainter{
+	p := &l.canvasP
+	*p = canvasPainter{
 		l:          l,
 		c:          c,
 		box:        r,
@@ -36,7 +37,7 @@ func (l *List) paintCanvas(c *tree.Canvas, r tree.Rect, clip tree.Rect) {
 		clipBox:    rectArr(r),
 		clipRadius: float32(clampRadius(c.Radius(), r)),
 	}
-	c.Paint(&p)
+	c.Paint(p)
 }
 
 func (p *canvasPainter) clipOp(op *Op) {

@@ -104,9 +104,31 @@ func (l *List) paintTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
 		contentW = rows[0].Base().Bounds().W
 	}
 
-	selected := make(map[int]bool, len(rows))
-	for _, i := range t.SelectedRows() {
-		selected[i] = true
+	mode := t.SelectableMode()
+	anyFlag := false
+	if mode == tree.SelectSingle {
+		for _, row := range rows {
+			if row.Selected.Get() {
+				anyFlag = true
+				break
+			}
+		}
+	}
+	selIdx := -1
+	if mode == tree.SelectSingle && !anyFlag {
+		selIdx = int(t.SelectedRow.Get())
+	}
+	selected := func(i int, row *tree.TableRow) bool {
+		switch mode {
+		case tree.SelectMultiple:
+			return row.Selected.Get()
+		case tree.SelectSingle:
+			if anyFlag {
+				return row.Selected.Get()
+			}
+			return i == selIdx
+		}
+		return false
 	}
 	var y float64
 	var prevRow *tree.TableRow
@@ -134,7 +156,7 @@ func (l *List) paintTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
 		if t.Virtual {
 			idx = row.VirtualIndex
 		}
-		if selected[idx] {
+		if selected(idx, row) {
 			rowBand := col.SecondaryContainer
 			if v := t.SelectionColor.Get(); v != 0 {
 				rowBand = v
@@ -429,9 +451,31 @@ func (l *List) paintFrozenTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
 	}
 
 	rows := t.TableRows()
-	selected := make(map[int]bool, len(rows))
-	for _, i := range t.SelectedRows() {
-		selected[i] = true
+	mode := t.SelectableMode()
+	anyFlag := false
+	if mode == tree.SelectSingle {
+		for _, row := range rows {
+			if row.Selected.Get() {
+				anyFlag = true
+				break
+			}
+		}
+	}
+	selIdx := -1
+	if mode == tree.SelectSingle && !anyFlag {
+		selIdx = int(t.SelectedRow.Get())
+	}
+	selected := func(i int, row *tree.TableRow) bool {
+		switch mode {
+		case tree.SelectMultiple:
+			return row.Selected.Get()
+		case tree.SelectSingle:
+			if anyFlag {
+				return row.Selected.Get()
+			}
+			return i == selIdx
+		}
+		return false
 	}
 	prevRow := (*tree.TableRow)(nil)
 	for i, row := range rows {
@@ -454,7 +498,7 @@ func (l *List) paintFrozenTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
 				tree.Rect{X: regionX + 16, Y: gy, W: total - 32, H: tree.TableGroupHeaderHeight}, align, rowsClip)
 		}
 		prevRow = row
-		if selected[idx] {
+		if selected(idx, row) {
 			band := col.SecondaryContainer
 			if v := t.SelectionColor.Get(); v != 0 {
 				band = v

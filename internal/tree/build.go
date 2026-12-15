@@ -53,6 +53,9 @@ type Tree struct {
 	// scrollEpoch advances once per paint pass, so a scroll container measures
 	// its content extent once instead of once per child.
 	scrollEpoch uint64
+	// layoutDepth is positive while the layout engine walks the tree; scroll
+	// extents are not cached mid-layout because bounds are still moving.
+	layoutDepth int
 	// maxShadow is the deepest shadow the design wrote, and a floor that covers
 	// a component's M3 elevation. The paint cull adds it to a node's box before
 	// deciding the node is offscreen.

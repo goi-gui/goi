@@ -165,7 +165,7 @@ func (b *NodeBase) ScrollMaxFor(axis Axis) float64 {
 	if axis != AxisX {
 		i = 1
 	}
-	if b.tree != nil && b.scrollMaxAt != 0 && b.scrollMaxAt == b.tree.scrollEpoch {
+	if b.tree != nil && b.tree.layoutDepth == 0 && b.scrollMaxAt != 0 && b.scrollMaxAt == b.tree.scrollEpoch {
 		return b.scrollMax[i]
 	}
 	b.computeScrollMax()

@@ -213,11 +213,17 @@ func parseVersion(v string) ([4]int, string, error) {
 		pre = s[i+1:]
 		s = s[:i]
 	}
-	parts := strings.Split(s, ".")
-	if len(parts) > 4 {
-		return out, "", fmt.Errorf("update: invalid version %q", v)
-	}
-	for i, part := range parts {
+	parts := 0
+	for i := 0; i < len(s); {
+		if parts >= 4 {
+			return out, "", fmt.Errorf("update: invalid version %q", v)
+		}
+		part := s[i:]
+		if j := strings.IndexByte(part, '.'); j >= 0 {
+			part, i = part[:j], i+j+1
+		} else {
+			i = len(s)
+		}
 		if part == "" {
 			return out, "", fmt.Errorf("update: invalid version %q", v)
 		}
@@ -225,7 +231,11 @@ func parseVersion(v string) ([4]int, string, error) {
 		if err != nil || n < 0 {
 			return out, "", fmt.Errorf("update: invalid version %q", v)
 		}
-		out[i] = n
+		out[parts] = n
+		parts++
+	}
+	if parts == 0 {
+		return out, "", fmt.Errorf("update: invalid version %q", v)
 	}
 	return out, pre, nil
 }

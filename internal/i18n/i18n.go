@@ -154,6 +154,13 @@ func (b *Bundle) lang(code string) (map[string]string, bool) {
 	if keys, ok := b.langs[code]; ok {
 		return keys, true
 	}
+	// A region-tagged code like en-US usually has its base catalog shipped as
+	// en.json; checking that before lowercasing avoids an allocation per lookup.
+	if i := strings.IndexAny(code, "-_"); i > 0 {
+		if keys, ok := b.langs[code[:i]]; ok {
+			return keys, true
+		}
+	}
 	lower := strings.ToLower(code)
 	for name, keys := range b.langs {
 		if strings.ToLower(name) == lower {

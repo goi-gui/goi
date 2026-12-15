@@ -53,9 +53,6 @@ func saveDesktopWindowStateTo(path string, st savedWindowState) error {
 	if st.W <= 0 || st.H <= 0 {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(struct {
 		X, Y, W, H int
 		Maximized  bool
@@ -63,7 +60,15 @@ func saveDesktopWindowStateTo(path string, st savedWindowState) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(b, '\n'), 0o644)
+	b = append(b, '\n')
+	err = os.WriteFile(path, b, 0o644)
+	if err != nil && os.IsNotExist(err) {
+		if mkErr := os.MkdirAll(filepath.Dir(path), 0o755); mkErr != nil {
+			return mkErr
+		}
+		err = os.WriteFile(path, b, 0o644)
+	}
+	return err
 }
 
 func windowStatePath(name string) (string, bool) {

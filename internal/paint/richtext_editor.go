@@ -66,7 +66,7 @@ func (l *List) paintRichTextEditor(c *tree.Component, r tree.Rect, clip tree.Rec
 		align = AlignEnd
 	}
 	advance := func(s string) float64 { return textWidth(l, s, st) }
-	lines := TextAreaLines(c.Text.Get(), box.W, advance)
+	lines := l.editLines(c.Text.Get(), box.W, advance)
 	c.TextScroll = areaScroll(c, lines, box, lh)
 	shift := c.TextScroll
 

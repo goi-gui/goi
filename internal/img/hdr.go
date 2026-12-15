@@ -45,6 +45,39 @@ func isHDR(b []byte) bool {
 	return bytes.HasPrefix(b, []byte("#?RADIANCE")) || bytes.HasPrefix(b, []byte("#?RGBE"))
 }
 
+// toneMapFast is ToneMapValue with the exposure and curve already resolved, for
+// the per-channel pixel loops.
+func toneMapFast(v, exposure float64, mode int) float64 {
+	if v <= 0 || math.IsNaN(v) {
+		return 0
+	}
+	if math.IsInf(v, 1) {
+		return 1
+	}
+	x := v * exposure
+	if math.IsInf(x, 1) {
+		return 1
+	}
+	var y float64
+	switch mode {
+	case 1:
+		y = x / (1 + x)
+	case 2:
+		y = (x * (0.8*x + 0.05)) / (x*(0.9*x+0.75) + 0.14)
+	case 3:
+		y = x
+	default:
+		y = (x * (2.51*x + 0.03)) / (x*(2.43*x+0.59) + 0.14)
+	}
+	if math.IsNaN(y) || y <= 0 {
+		return 0
+	}
+	if y >= 1 {
+		return 1
+	}
+	return y
+}
+
 func validateToneMap(mode string) string {
 	switch mode {
 	case "", "aces":
@@ -68,15 +101,24 @@ func (h *HDRImage) ToneMap(opt HDRDecodeOptions) (*Data, error) {
 	if exposure <= 0 {
 		exposure = hdrExposure
 	}
+	modeIdx := 0
+	switch mode {
+	case "reinhard":
+		modeIdx = 1
+	case "filmic":
+		modeIdx = 2
+	case "linear":
+		modeIdx = 3
+	}
 	out := &Data{W: h.W, H: h.H, Pix: make([]byte, h.W*h.H*4)}
 	for i := 0; i < h.W*h.H; i++ {
-		r := widecolor.ToneMapValue(float64(h.Pix[i*3]), exposure, mode)
-		g := widecolor.ToneMapValue(float64(h.Pix[i*3+1]), exposure, mode)
-		b := widecolor.ToneMapValue(float64(h.Pix[i*3+2]), exposure, mode)
+		r := toneMapFast(float64(h.Pix[i*3]), exposure, modeIdx)
+		g := toneMapFast(float64(h.Pix[i*3+1]), exposure, modeIdx)
+		b := toneMapFast(float64(h.Pix[i*3+2]), exposure, modeIdx)
 		at := i * 4
-		out.Pix[at] = widecolor.LinearToSRGB8(r)
-		out.Pix[at+1] = widecolor.LinearToSRGB8(g)
-		out.Pix[at+2] = widecolor.LinearToSRGB8(b)
+		out.Pix[at] = uint8(math.Round(widecolor.LinearToSRGB(r) * 255))
+		out.Pix[at+1] = uint8(math.Round(widecolor.LinearToSRGB(g) * 255))
+		out.Pix[at+2] = uint8(math.Round(widecolor.LinearToSRGB(b) * 255))
 		out.Pix[at+3] = 255
 	}
 	return out, nil
@@ -97,19 +139,31 @@ func (h *HDRImage) ToneMap16(opt HDRDecodeOptions) (*image.NRGBA64, error) {
 	if exposure <= 0 {
 		exposure = hdrExposure
 	}
+	modeIdx := 0
+	switch mode {
+	case "reinhard":
+		modeIdx = 1
+	case "filmic":
+		modeIdx = 2
+	case "linear":
+		modeIdx = 3
+	}
 	out := image.NewNRGBA64(image.Rect(0, 0, h.W, h.H))
+	map16 := func(v float32) uint16 {
+		y := toneMapFast(float64(v), exposure, modeIdx)
+		return uint16(math.Round(widecolor.LinearToSRGB(y) * 65535))
+	}
 	for i := 0; i < h.W*h.H; i++ {
-		map16 := func(v float32) uint16 {
-			y := widecolor.ToneMapValue(float64(v), exposure, mode)
-			return uint16(math.Round(widecolor.LinearToSRGB(y) * 65535))
-		}
 		at := i * 4
-		out.Pix[at] = byte(map16(h.Pix[i*3]) >> 8)
-		out.Pix[at+1] = byte(map16(h.Pix[i*3]) & 0xFF)
-		out.Pix[at+2] = byte(map16(h.Pix[i*3+1]) >> 8)
-		out.Pix[at+3] = byte(map16(h.Pix[i*3+1]) & 0xFF)
-		out.Pix[at+4] = byte(map16(h.Pix[i*3+2]) >> 8)
-		out.Pix[at+5] = byte(map16(h.Pix[i*3+2]) & 0xFF)
+		r := map16(h.Pix[i*3])
+		g := map16(h.Pix[i*3+1])
+		b := map16(h.Pix[i*3+2])
+		out.Pix[at] = byte(r >> 8)
+		out.Pix[at+1] = byte(r)
+		out.Pix[at+2] = byte(g >> 8)
+		out.Pix[at+3] = byte(g)
+		out.Pix[at+4] = byte(b >> 8)
+		out.Pix[at+5] = byte(b)
 		out.Pix[at+6], out.Pix[at+7] = 0xFF, 0xFF
 	}
 	return out, nil

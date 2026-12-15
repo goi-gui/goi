@@ -163,6 +163,9 @@ type Part struct {
 type Model struct {
 	Parts  []Part
 	Bounds AABB
+	// visibleScratch is reused by VisibleParts so culling a static model does
+	// not allocate a new index slice on every frame.
+	visibleScratch []int
 }
 
 // NewModel builds a Model from parts and computes its bounds.

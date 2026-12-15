@@ -48,6 +48,28 @@ func TextAreaLines(src string, width float64, advance func(string) float64) []te
 	return text.WrapEdit(src, width, advance)
 }
 
+type editWrapKey struct {
+	src   string
+	width float64
+}
+
+// editLines caches wrapped editor text so a repaint does not re-wrap the whole
+// document on every frame.
+func (l *List) editLines(src string, width float64, advance func(string) float64) []text.Line {
+	key := editWrapKey{src: src, width: width}
+	if l.editWrap != nil {
+		if lines, ok := l.editWrap[key]; ok {
+			return lines
+		}
+	}
+	lines := text.WrapEdit(src, width, advance)
+	if l.editWrap == nil || len(l.editWrap) >= 64 {
+		l.editWrap = make(map[editWrapKey][]text.Line)
+	}
+	l.editWrap[key] = lines
+	return lines
+}
+
 func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	r = TextFieldBox(r, c.Supporting.Get() != "")
 	col := l.Theme.Colors
@@ -141,7 +163,7 @@ func (l *List) paintTextArea(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.notchedOutline(r, 0, nil, radii, border, bw, gapStart, gapEnd, clip)
 	}
 
-	lines := TextAreaLines(c.Text.Get(), box.W, func(s string) float64 {
+	lines := l.editLines(c.Text.Get(), box.W, func(s string) float64 {
 		return textWidth(l, s, body)
 	})
 	// The scroll keeps the caret line inside the box. It lives in TextScroll so

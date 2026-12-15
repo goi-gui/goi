@@ -36,30 +36,47 @@ func LoadOBJ(obj, mtl []byte, loadTexture func(path string) (*img.Data, error)) 
 	order := []string{}
 	builders := map[string]*builder{}
 	curName, curMat := "default", ""
-	getBuilder := func() *builder {
-		key := curName + "\x00" + curMat
-		b := builders[key]
-		if b == nil {
-			b = &builder{name: curName, mat: curMat}
-			builders[key] = b
-			order = append(order, key)
-		}
-		return b
-	}
-	sc := bufio.NewScanner(bytes.NewReader(obj))
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	var curBuilder *builder
+	src := string(obj)
+	var fieldBuf [8]string
 	lineNo := 0
-	for sc.Scan() {
+	for start := 0; start <= len(src); {
 		lineNo++
-		line := strings.TrimSpace(sc.Text())
+		line := src[start:]
+		if i := strings.IndexByte(line, '\n'); i >= 0 {
+			line, start = line[:i], start+i+1
+		} else {
+			start = len(src) + 1
+		}
+		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
+			if start > len(src) {
+				break
+			}
 			continue
 		}
 		if i := strings.IndexByte(line, '#'); i >= 0 {
 			line = strings.TrimSpace(line[:i])
 		}
-		fields := strings.Fields(line)
+		fields := fieldBuf[:0]
+		for i := 0; i < len(line); {
+			for i < len(line) && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r' || line[i] == '\v' || line[i] == '\f') {
+				i++
+			}
+			if i >= len(line) {
+				break
+			}
+			j := i
+			for j < len(line) && line[j] != ' ' && line[j] != '\t' && line[j] != '\r' && line[j] != '\v' && line[j] != '\f' {
+				j++
+			}
+			fields = append(fields, line[i:j])
+			i = j
+		}
 		if len(fields) == 0 {
+			if start > len(src) {
+				break
+			}
 			continue
 		}
 		switch fields[0] {
@@ -95,17 +112,28 @@ func LoadOBJ(obj, mtl []byte, loadTexture func(path string) (*img.Data, error)) 
 			} else {
 				curName = "default"
 			}
+			curBuilder = nil
 		case "usemtl":
 			if len(fields) > 1 {
 				curMat = strings.Join(fields[1:], " ")
 			} else {
 				curMat = ""
 			}
+			curBuilder = nil
 		case "f":
 			if len(fields) < 4 {
 				continue
 			}
-			b := getBuilder()
+			if curBuilder == nil {
+				key := curName + "\x00" + curMat
+				curBuilder = builders[key]
+				if curBuilder == nil {
+					curBuilder = &builder{name: curName, mat: curMat}
+					builders[key] = curBuilder
+					order = append(order, key)
+				}
+			}
+			b := curBuilder
 			base := uint32(len(b.v))
 			first := uint32(0)
 			for i, spec := range fields[1:] {
@@ -134,9 +162,9 @@ func LoadOBJ(obj, mtl []byte, loadTexture func(path string) (*img.Data, error)) 
 				}
 			}
 		}
-	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("scene3d: obj: %w", err)
+		if start > len(src) {
+			break
+		}
 	}
 	if len(order) == 0 {
 		return nil, fmt.Errorf("scene3d: obj has no faces")
@@ -162,40 +190,52 @@ func LoadOBJ(obj, mtl []byte, loadTexture func(path string) (*img.Data, error)) 
 	return model, nil
 }
 
+func resolveOBJIndex(s string, n int) (int, error) {
+	if s == "" {
+		return -1, nil
+	}
+	v, err := strconv.Atoi(s)
+	if err != nil || v == 0 {
+		return 0, fmt.Errorf("invalid index %q", s)
+	}
+	if v < 0 {
+		v = n + v + 1
+	}
+	if v < 1 || v > n {
+		return 0, fmt.Errorf("index %q out of range", s)
+	}
+	return v - 1, nil
+}
+
 func parseOBJRef(spec string, nPos, nUV, nNorm int) (int, int, int, error) {
-	parts := strings.Split(spec, "/")
-	resolve := func(s string, n int) (int, error) {
-		if s == "" {
-			return -1, nil
+	p0 := spec
+	var p1, p2 string
+	has1, has2 := false, false
+	if i := strings.IndexByte(p0, '/'); i >= 0 {
+		rest := p0[i+1:]
+		p0, has1 = p0[:i], true
+		if j := strings.IndexByte(rest, '/'); j >= 0 {
+			p1, p2, has2 = rest[:j], rest[j+1:], true
+			if strings.IndexByte(p2, '/') >= 0 {
+				return 0, 0, 0, fmt.Errorf("malformed face reference %q", spec)
+			}
+		} else {
+			p1 = rest
 		}
-		v, err := strconv.Atoi(s)
-		if err != nil || v == 0 {
-			return 0, fmt.Errorf("invalid index %q", s)
-		}
-		if v < 0 {
-			v = n + v + 1
-		}
-		if v < 1 || v > n {
-			return 0, fmt.Errorf("index %q out of range", s)
-		}
-		return v - 1, nil
 	}
-	if len(parts) > 3 {
-		return 0, 0, 0, fmt.Errorf("malformed face reference %q", spec)
-	}
-	pos, err := resolve(parts[0], nPos)
+	pos, err := resolveOBJIndex(p0, nPos)
 	if err != nil || pos < 0 {
 		return 0, 0, 0, fmt.Errorf("bad position in %q", spec)
 	}
 	uv, norm := -1, -1
-	if len(parts) > 1 {
-		uv, err = resolve(parts[1], nUV)
+	if has1 {
+		uv, err = resolveOBJIndex(p1, nUV)
 		if err != nil {
 			return 0, 0, 0, fmt.Errorf("bad uv in %q", spec)
 		}
 	}
-	if len(parts) > 2 {
-		norm, err = resolve(parts[2], nNorm)
+	if has2 {
+		norm, err = resolveOBJIndex(p2, nNorm)
 		if err != nil {
 			return 0, 0, 0, fmt.Errorf("bad normal in %q", spec)
 		}

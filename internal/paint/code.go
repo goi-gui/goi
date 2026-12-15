@@ -43,7 +43,13 @@ func CodeStyle() m3.TextStyle {
 // CodeLines splits a code block's source on hard line breaks. A code block does
 // not wrap: it keeps its shape, and a line that does not fit is clipped.
 func CodeLines(src string) []text.Line {
-	var out []text.Line
+	count := 1
+	for i := 0; i < len(src); i++ {
+		if src[i] == '\n' {
+			count++
+		}
+	}
+	out := make([]text.Line, 0, count)
 	from := 0
 	for i := 0; i <= len(src); i++ {
 		if i == len(src) || src[i] == '\n' {
@@ -52,6 +58,20 @@ func CodeLines(src string) []text.Line {
 		}
 	}
 	return out
+}
+
+func (l *List) cachedCodeLines(src string) []text.Line {
+	if l.codeLines != nil {
+		if lines, ok := l.codeLines[src]; ok {
+			return lines
+		}
+	}
+	lines := CodeLines(src)
+	if l.codeLines == nil || len(l.codeLines) >= 32 {
+		l.codeLines = make(map[string][]text.Line)
+	}
+	l.codeLines[src] = lines
+	return lines
 }
 
 // paintCode draws a fenced code block with syntax colours, the reader's
@@ -76,11 +96,11 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		return
 	}
 	src, spans := code.Source(), code.Spans()
-	lines := CodeLines(src)
+	lines := l.cachedCodeLines(src)
 	editable := code.Editable.Get()
 	rawLines := lines
 	if editable {
-		rawLines = CodeLines(c.Text.Get())
+		rawLines = l.cachedCodeLines(c.Text.Get())
 	}
 
 	selA, selB := code.SelA, code.SelB

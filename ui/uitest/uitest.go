@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/goi-gui/goi/internal/layout"
@@ -21,6 +22,10 @@ import (
 )
 
 var update = flag.Bool("update", false, "update golden files")
+
+// sceneMeasurers reuses parsed fonts across snapshots; NewLibrary parses every
+// embedded font, which dominates a one-off Build.
+var sceneMeasurers = sync.Pool{New: func() any { return &measurer{lib: text.NewLibrary()} }}
 
 // Scene is one headless snapshot of a design.
 type Scene struct {
@@ -48,7 +53,8 @@ func Build(source []byte, width, height float64) (*Scene, error) {
 	tr.SetViewport(width, height)
 	tr.ApplyBreakpoints(width)
 	tr.ResolveColors(theme.Colors.Role)
-	m := measurer{lib: text.NewLibrary()}
+	m := sceneMeasurers.Get().(*measurer)
+	defer sceneMeasurers.Put(m)
 	layout.New(m).Layout(tr.Root, width, height)
 	tr.ResolveColors(theme.Colors.Role)
 
@@ -105,7 +111,10 @@ func (s *Scene) writeLayout(b *strings.Builder, n *tree.NodeBase, x, y float64, 
 		id = " #" + n.ID()
 	}
 	br := n.Bounds()
-	fmt.Fprintf(b, "%s%s%s @%g,%g %gx%g\n", strings.Repeat("  ", depth), n.Node().Kind(), id,
+	for i := 0; i < depth; i++ {
+		b.WriteString("  ")
+	}
+	fmt.Fprintf(b, "%s%s @%g,%g %gx%g\n", n.Node().Kind(), id,
 		x, y, br.W, br.H)
 	for _, k := range n.Kids() {
 		kb := k.Bounds()

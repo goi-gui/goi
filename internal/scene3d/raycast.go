@@ -31,7 +31,7 @@ func Raycast(model *Model, ray Ray) (Hit, bool) {
 	best := Hit{Distance: math.Inf(1)}
 	found := false
 	dir := ray.Dir.Normalize()
-	if dir.Length() == 0 {
+	if dir == (Vec3{}) {
 		return Hit{}, false
 	}
 	for pi, part := range model.Parts {
@@ -41,22 +41,29 @@ func Raycast(model *Model, ray Ray) (Hit, bool) {
 		inv := part.Transform.Inverse()
 		lo := inv.TransformPoint(ray.Origin)
 		ld := inv.TransformDir(dir)
-		normMat := part.Transform.NormalMatrix()
+		// NormalMatrix is the inverse-transpose of the upper 3x3; reuse the
+		// inverse already computed for the ray instead of running Gauss-Jordan
+		// a second time per part.
+		normMat := Mat4{
+			inv[0], inv[4], inv[8], 0,
+			inv[1], inv[5], inv[9], 0,
+			inv[2], inv[6], inv[10], 0,
+			0, 0, 0, 1,
+		}
 		verts := part.Mesh.Vertices
 		idx := part.Mesh.Indices
 		for i := 0; i+2 < len(idx); i += 3 {
-			a := verts[idx[i]]
-			b := verts[idx[i+1]]
-			c := verts[idx[i+2]]
-			e1 := b.Position.Sub(a.Position)
-			e2 := c.Position.Sub(a.Position)
+			ai, bi, ci := idx[i], idx[i+1], idx[i+2]
+			ap := &verts[ai].Position
+			e1 := verts[bi].Position.Sub(*ap)
+			e2 := verts[ci].Position.Sub(*ap)
 			pv := ld.Cross(e2)
 			det := e1.Dot(pv)
 			if math.Abs(det) < 1e-10 {
 				continue
 			}
 			invDet := 1 / det
-			tv := lo.Sub(a.Position)
+			tv := lo.Sub(*ap)
 			u := tv.Dot(pv) * invDet
 			if u < -1e-6 || u > 1+1e-6 {
 				continue
@@ -76,6 +83,7 @@ func Raycast(model *Model, ray Ray) (Hit, bool) {
 			if dist <= 1e-6 || dist >= best.Distance {
 				continue
 			}
+			a, b, c := &verts[ai], &verts[bi], &verts[ci]
 			nLocal := a.Normal.Mul(1 - u - v).Add(b.Normal.Mul(u)).Add(c.Normal.Mul(v))
 			if nLocal.Length() < 1e-12 {
 				nLocal = e1.Cross(e2)

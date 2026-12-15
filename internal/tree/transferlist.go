@@ -126,61 +126,90 @@ func (t *TransferList) SelectedIndices() []int {
 	if t == nil {
 		return nil
 	}
+	var out []int
+	t.EachSelectedIndex(func(i int) { out = append(out, i) })
+	return out
+}
+
+// EachSelectedIndex calls fn with each valid selected index in ascending order
+// without allocating the intermediate slice and set SelectedIndices builds.
+func (t *TransferList) EachSelectedIndex(fn func(int)) {
+	if t == nil {
+		return
+	}
 	n := len(t.Options.Get())
-	seen := make(map[int]bool, len(t.Indices.Get()))
-	out := make([]int, 0, len(t.Indices.Get()))
-	for _, v := range t.Indices.Get() {
+	vals := t.Indices.Get()
+	if len(vals) == 0 || n == 0 {
+		return
+	}
+	var small [16]int
+	buf := small[:0]
+	for _, v := range vals {
 		i := int(v)
-		if i < 0 || i >= n || seen[i] {
+		if i < 0 || i >= n {
 			continue
 		}
-		seen[i] = true
-		out = append(out, i)
+		dup := false
+		for _, x := range buf {
+			if x == i {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			buf = append(buf, i)
+		}
 	}
-	sort.Ints(out)
-	return out
+	for i := 1; i < len(buf); i++ {
+		for j := i; j > 0 && buf[j] < buf[j-1]; j-- {
+			buf[j], buf[j-1] = buf[j-1], buf[j]
+		}
+	}
+	for _, i := range buf {
+		fn(i)
+	}
 }
 
 // TargetIndices returns the indexes in the target pane in display order.
 func (t *TransferList) TargetIndices() []int {
+	var out []int
+	t.EachTargetIndex(func(i int) { out = append(out, i) })
+	return out
+}
+
+// EachTargetIndex calls fn for each target-pane index in option order without
+// allocating the slice TargetIndices returns.
+func (t *TransferList) EachTargetIndex(fn func(int)) {
 	if t == nil {
-		return nil
+		return
 	}
 	options := t.Options.Get()
-	selected := t.SelectedIndices()
-	out := make([]int, 0, len(selected))
 	for i := range options {
-		for _, s := range selected {
-			if s == i {
-				out = append(out, i)
-				break
-			}
+		if t.InTarget(i) {
+			fn(i)
 		}
 	}
-	return out
 }
 
 // SourceIndices returns the indexes still in the source pane in display order.
 func (t *TransferList) SourceIndices() []int {
+	var out []int
+	t.EachSourceIndex(func(i int) { out = append(out, i) })
+	return out
+}
+
+// EachSourceIndex calls fn for each source-pane index in option order without
+// allocating the slice SourceIndices returns.
+func (t *TransferList) EachSourceIndex(fn func(int)) {
 	if t == nil {
-		return nil
+		return
 	}
 	options := t.Options.Get()
-	selected := t.SelectedIndices()
-	out := make([]int, 0, len(options))
 	for i := range options {
-		found := false
-		for _, s := range selected {
-			if s == i {
-				found = true
-				break
-			}
-		}
-		if !found {
-			out = append(out, i)
+		if !t.InTarget(i) {
+			fn(i)
 		}
 	}
-	return out
 }
 
 // InTarget reports whether option index is in the target pane.

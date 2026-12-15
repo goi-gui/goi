@@ -97,12 +97,10 @@ func (f *Form) ValidateAll() bool {
 	}
 	f.first = ""
 	valid := true
-	seen := map[string]bool{}
 	for _, v := range f.validators {
 		if v.fn == nil {
 			continue
 		}
-		seen[v.id] = true
 		n := f.field(v.id)
 		if n == nil {
 			f.errors[v.id] = "field not found"
@@ -124,14 +122,17 @@ func (f *Form) ValidateAll() bool {
 		}
 	}
 	// A validator removed since the last submit leaves no stale error behind.
-	var stale []string
 	for id := range f.errors {
-		if !seen[id] {
-			stale = append(stale, id)
+		current := false
+		for _, v := range f.validators {
+			if v.id == id && v.fn != nil {
+				current = true
+				break
+			}
 		}
-	}
-	for _, id := range stale {
-		f.clearError(id)
+		if !current {
+			f.clearError(id)
+		}
 	}
 	return valid
 }

@@ -3307,16 +3307,8 @@ func (l *List) paintCarouselItemOverlay(c *tree.Component, r tree.Rect, clip tre
 	radius := c.Radius()
 	label, supporting := c.Label.Get(), c.Supporting.Get()
 	if label != "" || supporting != "" {
-		scrim := &tree.Gradient{
-			Kind:  tree.LinearKind,
-			Angle: 180,
-			Stops: []tree.GradientStop{
-				{At: 0.35, Color: 0x00000000},
-				{At: 1, Color: 0x00000099},
-			},
-		}
 		radii := [4]float64{radius, radius, radius, radius}
-		l.fillShape(r, 0, scrim, radii, 0, 0, clip)
+		l.fillShape(r, 0, carouselScrimGradient, radii, 0, 0, clip)
 	}
 	l.stateLayer(c, r, radius, l.Theme.Colors.Primary, clip)
 	if label == "" && supporting == "" {
@@ -3500,17 +3492,48 @@ func (l *List) ellipsize(s string, width float64, st m3.TextStyle) string {
 func (l *List) endWithEllipsis(s string, width float64, st m3.TextStyle) string {
 	const mark = "…"
 	markW := textWidth(l, mark, st)
+	// ASCII labels are the common case: slice bytes directly so the binary
+	// search does not allocate a []rune and a prefix string per probe.
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		lo, hi := 0, len(s)
+		for lo < hi {
+			mid := (lo + hi + 1) / 2
+			if textWidth(l, s[:mid], st)+markW <= width {
+				lo = mid
+			} else {
+				hi = mid - 1
+			}
+		}
+		return s[:lo] + mark
+	}
 	runes := []rune(s)
 	lo, hi := 0, len(runes)
+	// Measure rune prefixes without a fresh string allocation per probe.
+	prefix := make([]byte, 0, len(s))
 	for lo < hi {
 		mid := (lo + hi + 1) / 2
-		if textWidth(l, string(runes[:mid]), st)+markW <= width {
+		prefix = prefix[:0]
+		for _, r := range runes[:mid] {
+			prefix = append(prefix, string(r)...)
+		}
+		if textWidth(l, string(prefix), st)+markW <= width {
 			lo = mid
 		} else {
 			hi = mid - 1
 		}
 	}
-	return string(runes[:lo]) + mark
+	prefix = prefix[:0]
+	for _, r := range runes[:lo] {
+		prefix = append(prefix, string(r)...)
+	}
+	return string(prefix) + mark
 }
 
 // alignOffset is where a run starts inside a box of width boxW.
@@ -3695,4 +3718,16 @@ func (l *List) paintWebView(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			l.paintText(wv.Hint, box, clip)
 		}
 	}
+}
+
+// carouselScrimGradient is shared by every carousel item; the painter reads
+// gradients as immutable values, so one package-level value avoids allocating a
+// gradient and stop slice for each item on every frame.
+var carouselScrimGradient = &tree.Gradient{
+	Kind:  tree.LinearKind,
+	Angle: 180,
+	Stops: []tree.GradientStop{
+		{At: 0.35, Color: 0x00000000},
+		{At: 1, Color: 0x00000099},
+	},
 }

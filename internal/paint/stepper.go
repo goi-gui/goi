@@ -26,47 +26,45 @@ func (l *List) paintStepper(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if !ok {
 		return
 	}
-	type stepBox struct {
-		step *tree.Step
-		rect tree.Rect
-	}
-	var boxes []stepBox
+	vertical := st.Vertical()
+	active := st.Current()
+	col := l.Theme.Colors
+	prevRect := tree.Rect{}
+	prevStep := (*tree.Step)(nil)
+	visibleIndex := 0
 	for _, k := range st.Base().Kids() {
 		step, ok := k.Node().(*tree.Step)
 		if !ok || !k.Visible() {
 			continue
 		}
 		b := k.Bounds()
-		boxes = append(boxes, stepBox{step: step, rect: tree.Rect{X: r.X + b.X, Y: r.Y + b.Y, W: b.W, H: b.H}})
-	}
-	vertical := st.Vertical()
-	active := st.Current()
-	col := l.Theme.Colors
-	for i := 0; i+1 < len(boxes); i++ {
-		a, b := boxes[i], boxes[i+1]
-		color := col.OutlineVariant
-		if b.step.Error.Get() {
-			color = col.Error
-		} else if i < active {
-			color = col.Primary
-		}
-		ax, ay := stepperIndicatorCenter(a.rect, vertical, l.RTL)
-		bx, by := stepperIndicatorCenter(b.rect, vertical, l.RTL)
-		if vertical {
-			if by <= ay {
-				continue
+		curRect := tree.Rect{X: r.X + b.X, Y: r.Y + b.Y, W: b.W, H: b.H}
+		if prevStep != nil {
+			color := col.OutlineVariant
+			if step.Error.Get() {
+				color = col.Error
+			} else if visibleIndex-1 < active {
+				color = col.Primary
 			}
-			l.fillRect(tree.Rect{X: ax - 1, Y: ay, W: 2, H: by - ay}, color, 0, 0, 0, clip)
-			continue
+			ax, ay := stepperIndicatorCenter(prevRect, vertical, l.RTL)
+			bx, by := stepperIndicatorCenter(curRect, vertical, l.RTL)
+			if vertical {
+				if by > ay {
+					l.fillRect(tree.Rect{X: ax - 1, Y: ay, W: 2, H: by - ay}, color, 0, 0, 0, clip)
+				}
+			} else {
+				lo, hi := ax, bx
+				if lo > hi {
+					lo, hi = hi, lo
+				}
+				if hi > lo {
+					l.fillRect(tree.Rect{X: lo, Y: ay - 1, W: hi - lo, H: 2}, color, 0, 0, 0, clip)
+				}
+			}
 		}
-		lo, hi := ax, bx
-		if lo > hi {
-			lo, hi = hi, lo
-		}
-		if hi <= lo {
-			continue
-		}
-		l.fillRect(tree.Rect{X: lo, Y: ay - 1, W: hi - lo, H: 2}, color, 0, 0, 0, clip)
+		prevRect = curRect
+		prevStep = step
+		visibleIndex++
 	}
 }
 

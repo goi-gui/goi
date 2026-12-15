@@ -94,7 +94,7 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		if st, idx := n.ParentStepper(); st != nil {
 			s.Selected = idx == st.Current()
 			if s.Value == "" {
-				s.Value = strconv.Itoa(idx+1) + " of " + strconv.Itoa(st.StepCount())
+				s.Value = intPairText(idx+1, " of ", st.StepCount())
 			}
 		}
 	case *TimelineItem:
@@ -103,7 +103,20 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		}
 	case *TransferList:
 		if s.Value == "" {
-			s.Value = strings.Join(n.SelectedValues(), ", ")
+			var sb strings.Builder
+			first := true
+			options := n.Options.Get()
+			for i := range options {
+				if !n.InTarget(i) {
+					continue
+				}
+				if !first {
+					sb.WriteString(", ")
+				}
+				first = false
+				sb.WriteString(options[i])
+			}
+			s.Value = sb.String()
 		}
 	case *Shader:
 		if s.Label == "" {
@@ -278,7 +291,7 @@ func semanticValue(b *NodeBase) string {
 	case *Slider:
 		return formatSemanticNumber(n.Value.Get())
 	case *Rating:
-		return strconv.Itoa(n.RatingValue()) + " of " + strconv.Itoa(n.StarCount())
+		return intPairText(n.RatingValue(), " of ", n.StarCount())
 	case *CommandPalette:
 		return n.Text.Get()
 	case *DateRangePicker:
@@ -314,6 +327,15 @@ func semanticValue(b *NodeBase) string {
 		}
 	}
 	return ""
+}
+
+// intPairText builds "a mid b" with a single string allocation.
+func intPairText(a int, mid string, b int) string {
+	var buf [32]byte
+	p := strconv.AppendInt(buf[:0], int64(a), 10)
+	p = append(p, mid...)
+	p = strconv.AppendInt(p, int64(b), 10)
+	return string(p)
 }
 
 // formatSemanticNumber writes a control value without float noise or an

@@ -29,8 +29,10 @@ func (l *List) paintOTPField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	radii := [4]float64{8, 8, 8, 8}
 	text := of.Text.Get()
 	active := of.ActiveCell()
-	cells := of.CellsDir(box, l.RTL)
-	for i, cell := range cells {
+	cellCount := 0
+	of.EachCellDir(box, l.RTL, func(cell tree.Rect) {
+		i := cellCount
+		cellCount++
 		bw := 1.0
 		bc := border
 		if c.Focused && i == active && !c.Disabled.Get() {
@@ -40,10 +42,7 @@ func (l *List) paintOTPField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if i < len(text) {
 			l.textIn(string(rune(text[i])), l.style("titleLarge"), ink, cell, AlignCenter, clip)
 		}
-	}
-	if c.Focused && c.CaretBlink && !c.Disabled.Get() && !c.ReadOnly.Get() {
-		if active < len(cells) && active >= len(text) {
-			cell := cells[active]
+		if c.Focused && c.CaretBlink && !c.Disabled.Get() && !c.ReadOnly.Get() && i == active && i >= len(text) {
 			l.Ops = append(l.Ops, Op{
 				Kind:  Fill,
 				Shape: RoundedRect,
@@ -52,7 +51,7 @@ func (l *List) paintOTPField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				Clip:  clipArr(clip),
 			})
 		}
-	}
+	})
 	if c.Supporting.Get() != "" {
 		tint := col.OnSurfaceVariant
 		if errState {

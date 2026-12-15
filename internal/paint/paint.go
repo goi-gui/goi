@@ -212,6 +212,9 @@ type List struct {
 	// scrollClip is the intersection of the scrolling ancestors' viewports and
 	// the window: what a floating panel may draw in.
 	scrollClip tree.Rect
+	// canvasP is the reusable painter passed to Canvas callbacks, keeping the
+	// interface value from escaping and allocating each frame.
+	canvasP canvasPainter
 	// shadowClip is the clip an outer shadow may use. It ignores the implicit
 	// surface clip of an ancestor component, so a card does not cut the shadow
 	// of the search bar inside it; ClipRRect and a scrolling viewport still do.
@@ -235,6 +238,10 @@ type List struct {
 	// visible paragraph, and the answer only changes with the text, the column
 	// and the style. Reset keeps it, because it is still valid.
 	wrap map[wrapKey][]text.Line
+	// editWrap caches TextArea/RichTextEditor wrapping keyed by source and
+	// column, and codeLines caches Code line splitting by source.
+	editWrap  map[editWrapKey][]text.Line
+	codeLines map[string][]text.Line
 	// rich caches RichText line breaks, keyed by the paragraph's span version
 	// and the column it was wrapped in.
 	rich map[richKey][][]text.InlineRun

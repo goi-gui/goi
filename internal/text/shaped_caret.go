@@ -3,6 +3,7 @@ package text
 import (
 	"math"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/bidi"
@@ -219,23 +220,30 @@ func (m *ShapedCaretMap) IndexAt(x float64) int {
 	}
 	bestIdx := 0
 	bestD := math.Inf(1)
-	seen := map[int]bool{}
-	consider := func(idx int) {
-		if idx < 0 || idx > m.length || seen[idx] {
-			return
+	passes := 2 + 2*len(m.clusters)
+	for pass := 0; pass < passes; pass++ {
+		var idx int
+		switch {
+		case pass == 0:
+			idx = 0
+		case pass == 1:
+			idx = m.length
+		default:
+			c := &m.clusters[(pass-2)/2]
+			if (pass-2)%2 == 0 {
+				idx = c.Start
+			} else {
+				idx = c.End
+			}
 		}
-		seen[idx] = true
+		if idx < 0 || idx > m.length {
+			continue
+		}
 		px := m.CaretX(idx)
 		d := math.Abs(px - x)
 		if d < bestD-1e-9 || (math.Abs(d-bestD) <= 1e-9 && idx < bestIdx) {
 			bestD, bestIdx = d, idx
 		}
-	}
-	consider(0)
-	consider(m.length)
-	for i := range m.clusters {
-		consider(m.clusters[i].Start)
-		consider(m.clusters[i].End)
 	}
 	return bestIdx
 }
@@ -245,20 +253,38 @@ func (m *ShapedCaretMap) Stops() []CaretStop {
 	if m == nil || len(m.clusters) == 0 {
 		return []CaretStop{{Index: 0, X: 0}}
 	}
-	seen := map[int]bool{}
-	idxs := []int{0, m.length}
-	for i := range m.clusters {
-		idxs = append(idxs, m.clusters[i].Start, m.clusters[i].End)
+	var seenStack [256]bool
+	limit := m.length + 1
+	var seen []bool
+	if limit <= len(seenStack) {
+		seen = seenStack[:limit]
+	} else {
+		seen = make([]bool, limit)
 	}
-	stops := make([]CaretStop, 0, len(idxs))
-	for _, idx := range idxs {
+	stops := make([]CaretStop, 0, passesCap(len(m.clusters)))
+	passes := 2 + 2*len(m.clusters)
+	for pass := 0; pass < passes; pass++ {
+		var idx int
+		switch {
+		case pass == 0:
+			idx = 0
+		case pass == 1:
+			idx = m.length
+		default:
+			c := &m.clusters[(pass-2)/2]
+			if (pass-2)%2 == 0 {
+				idx = c.Start
+			} else {
+				idx = c.End
+			}
+		}
 		if idx < 0 || idx > m.length || seen[idx] {
 			continue
 		}
 		seen[idx] = true
 		stops = append(stops, CaretStop{Index: idx, X: m.CaretX(idx)})
 	}
-	sort.SliceStable(stops, func(i, j int) bool {
+	sort.Slice(stops, func(i, j int) bool {
 		if stops[i].X == stops[j].X {
 			return stops[i].Index < stops[j].Index
 		}
@@ -285,7 +311,7 @@ func (m *ShapedCaretMap) SelectionRanges(a, b int) [][2]float64 {
 	if b <= a {
 		return nil
 	}
-	var spans [][2]float64
+	out := make([][2]float64, 0, len(m.clusters))
 	for i := range m.clusters {
 		c := m.clusters[i]
 		if c.End <= a || c.Start >= b {
@@ -295,20 +321,21 @@ func (m *ShapedCaretMap) SelectionRanges(a, b int) [][2]float64 {
 		if x0 > x1 {
 			x0, x1 = x1, x0
 		}
-		spans = append(spans, [2]float64{x0, x1})
+		out = append(out, [2]float64{x0, x1})
 	}
-	sort.Slice(spans, func(i, j int) bool { return spans[i][0] < spans[j][0] })
-	out := make([][2]float64, 0, len(spans))
-	for _, sp := range spans {
-		if n := len(out); n > 0 && sp[0] <= out[n-1][1]+0.01 {
+	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
+	n := 0
+	for _, sp := range out {
+		if n > 0 && sp[0] <= out[n-1][1]+0.01 {
 			if sp[1] > out[n-1][1] {
 				out[n-1][1] = sp[1]
 			}
 			continue
 		}
-		out = append(out, sp)
+		out[n] = sp
+		n++
 	}
-	return out
+	return out[:n]
 }
 
 // StyledRun is one style/font-size run of a rich line.
@@ -328,41 +355,59 @@ func StyledCaretMap(runs []StyledRun) *ShapedCaretMap {
 		m     *ShapedCaretMap
 		start int
 	}
-	parts := make([]part, 0, len(runs))
-	var all string
+	var partBuf [8]part
+	parts := partBuf[:0]
+	var all strings.Builder
+	for _, r := range runs {
+		all.WriteString(r.Text)
+	}
 	offset := 0
 	for _, r := range runs {
 		if r.Text == "" {
 			continue
 		}
 		parts = append(parts, part{m: r.Face.CaretMap(r.Text), start: offset})
-		all += r.Text
 		offset += len(r.Text)
 	}
-	out := &ShapedCaretMap{length: len(all)}
+	out := &ShapedCaretMap{length: all.Len()}
 	if len(parts) == 0 {
 		return out
 	}
-	order := make([]int, len(parts))
-	for i := range order {
-		order[i] = i
+	totalClusters := 0
+	for i := range parts {
+		totalClusters += len(parts[i].m.clusters)
 	}
-	if baseDirection(all) {
-		for i, j := 0, len(order)-1; i < j; i, j = i+1, j-1 {
-			order[i], order[j] = order[j], order[i]
-		}
+	if totalClusters > 0 {
+		out.clusters = make([]caretCluster, 0, totalClusters)
 	}
 	pen := 0.0
-	for _, pi := range order {
-		p := parts[pi]
-		for _, c := range p.m.clusters {
-			out.clusters = append(out.clusters, caretCluster{
-				Start: p.start + c.Start, End: p.start + c.End,
-				X0: pen + c.X0, X1: pen + c.X1, RTL: c.RTL,
-			})
+	if baseDirection(all.String()) {
+		for pi := len(parts) - 1; pi >= 0; pi-- {
+			p := parts[pi]
+			for _, c := range p.m.clusters {
+				out.clusters = append(out.clusters, caretCluster{
+					Start: p.start + c.Start, End: p.start + c.End,
+					X0: pen + c.X0, X1: pen + c.X1, RTL: c.RTL,
+				})
+			}
+			pen += p.m.width
 		}
-		pen += p.m.width
+	} else {
+		for pi := range parts {
+			p := parts[pi]
+			for _, c := range p.m.clusters {
+				out.clusters = append(out.clusters, caretCluster{
+					Start: p.start + c.Start, End: p.start + c.End,
+					X0: pen + c.X0, X1: pen + c.X1, RTL: c.RTL,
+				})
+			}
+			pen += p.m.width
+		}
 	}
 	out.width = pen
 	return out
+}
+
+func passesCap(clusters int) int {
+	return 2 + 2*clusters
 }

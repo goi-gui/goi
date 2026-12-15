@@ -1,7 +1,6 @@
 package paint
 
 import (
-	"github.com/goi-gui/goi/internal/barcode"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -63,7 +62,7 @@ func (l *List) paintBarcode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
-	modules, err := barcode.Modules(b.Data.Get())
+	modules, err := b.Matrix()
 	if err != nil {
 		l.textIn("Barcode data must be printable ASCII", l.style("labelSmall"), l.Theme.Colors.Error, r, AlignCenter, clip)
 		return

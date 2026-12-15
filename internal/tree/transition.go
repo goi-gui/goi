@@ -695,6 +695,16 @@ func timingCurve(timing string, p float64) float64 {
 	return 1 - (1-p)*(1-p)*(1-p)
 }
 
+const (
+	springZeta  = 0.55
+	springOmega = 10.0
+)
+
+var (
+	springWD    = springOmega * math.Sqrt(1-springZeta*springZeta)
+	springRatio = springZeta * springOmega / springWD
+)
+
 // SpringCurve is the damped harmonic oscillator behind the `spring` timing
 // function and ui.Spring: a quick launch, a small overshoot and a settle at 1.
 func SpringCurve(p float64) float64 {
@@ -704,10 +714,8 @@ func SpringCurve(p float64) float64 {
 	if p >= 1 {
 		return 1
 	}
-	const zeta, omega = 0.55, 10.0
-	wd := omega * math.Sqrt(1-zeta*zeta)
-	bracket := math.Cos(wd*p) + (zeta*omega/wd)*math.Sin(wd*p)
-	return 1 - math.Exp(-zeta*omega*p)*bracket
+	s, c := math.Sincos(springWD * p)
+	return 1 - math.Exp(-springZeta*springOmega*p)*(c+springRatio*s)
 }
 
 func springCurve(p float64) float64 { return SpringCurve(p) }

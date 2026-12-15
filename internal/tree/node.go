@@ -99,6 +99,10 @@ type NodeBase struct {
 	scrollMaxAt uint64
 	// scrollAnim is the smooth scroll in flight, if any.
 	scrollAnim *scrollAnimation
+	// paintOrderBuf and visibleKidsBuf are per-node scratch slices reused by
+	// PaintOrder and layout's visibleChildren to avoid allocating every frame.
+	paintOrderBuf  []*NodeBase
+	visibleKidsBuf []*NodeBase
 
 	// dirty is true when the node needs work; kind is the strongest of the
 	// pending kinds (layout implies paint).
@@ -1161,6 +1165,23 @@ func (b *NodeBase) SetZIndex(v float64) { b.zIndex.Set(v) }
 // zIndex, which is how a modal overlay stays on top of a page that contains a
 // popover. Layout never uses this order, so a design can restack a row without
 // moving anything. The untouching case costs nothing and is the common one.
+// VisibleKids returns the children that take layout space, reusing a
+// per-node scratch slice when some children are hidden.
+func (b *NodeBase) VisibleKids() []*NodeBase {
+	for _, k := range b.kids {
+		if !k.TakesSpace() {
+			b.visibleKidsBuf = b.visibleKidsBuf[:0]
+			for _, k := range b.kids {
+				if k.TakesSpace() {
+					b.visibleKidsBuf = append(b.visibleKidsBuf, k)
+				}
+			}
+			return b.visibleKidsBuf
+		}
+	}
+	return b.kids
+}
+
 func (b *NodeBase) PaintOrder() []*NodeBase {
 	// A table paints its rows in the sorted order layout used, so a click lands
 	// on the row under the pointer and the bands line up with the cells.
@@ -1184,7 +1205,10 @@ func (b *NodeBase) PaintOrder() []*NodeBase {
 	if !ordered {
 		return b.kids
 	}
-	out := make([]*NodeBase, len(b.kids))
+	if cap(b.paintOrderBuf) < len(b.kids) {
+		b.paintOrderBuf = make([]*NodeBase, len(b.kids))
+	}
+	out := b.paintOrderBuf[:len(b.kids)]
 	copy(out, b.kids)
 	slices.SortStableFunc(out, func(a, b *NodeBase) int {
 		if za, zb := a.zIndex.Get(), b.zIndex.Get(); za != zb {
@@ -1214,17 +1238,20 @@ func (b *NodeBase) PaintOrder() []*NodeBase {
 // and anything else the table holds.
 func (t *Table) paintOrder() []*NodeBase {
 	rows := t.TableRows()
-	out := make([]*NodeBase, 0, len(t.Kids()))
-	seen := make(map[*NodeBase]bool, len(rows))
+	b := &t.NodeBase
+	if cap(b.paintOrderBuf) < len(t.Kids()) {
+		b.paintOrderBuf = make([]*NodeBase, 0, len(t.Kids()))
+	}
+	out := b.paintOrderBuf[:0]
 	for _, r := range rows {
 		out = append(out, &r.NodeBase)
-		seen[&r.NodeBase] = true
 	}
 	for _, k := range t.Kids() {
-		if !seen[k] {
+		if k.Node().Kind() != "TableRow" {
 			out = append(out, k)
 		}
 	}
+	b.paintOrderBuf = out
 	return out
 }
 
@@ -1346,6 +1373,25 @@ func (b *NodeBase) ClearShadow() {
 func (t *Tree) BeginPaint() {
 	if t != nil {
 		t.scrollEpoch++
+	}
+}
+
+// BeginLayout marks the start of a layout pass; scroll extents will not be
+// cached while the layout engine moves bounds.
+func (t *Tree) BeginLayout() {
+	if t != nil {
+		t.layoutDepth++
+		t.scrollEpoch++
+	}
+}
+
+// EndLayout closes a layout pass and invalidates any extents from before it.
+func (t *Tree) EndLayout() {
+	if t != nil && t.layoutDepth > 0 {
+		t.layoutDepth--
+		if t.layoutDepth == 0 {
+			t.scrollEpoch++
+		}
 	}
 }
 

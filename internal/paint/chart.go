@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/goi-gui/goi/internal/m3"
 	"github.com/goi-gui/goi/internal/tree"
@@ -101,9 +102,76 @@ type ChartSlice struct {
 	CX, CY, Outer, In float64
 }
 
+type chartLayoutKey struct {
+	chart      *tree.Chart
+	rect       tree.Rect
+	version    uint64
+	lo, hi     int
+	hiddenHash uint64
+	legend     bool
+	axis       bool
+	stacked    bool
+	horizontal bool
+	min, max   float64
+	inner      float64
+	start      float64
+	barGap     float64
+}
+
+type chartLayoutEntry struct {
+	key    chartLayoutKey
+	layout ChartLayout
+}
+
+var (
+	chartLayoutMu    sync.Mutex
+	chartLayoutCache = map[*tree.Chart]chartLayoutEntry{}
+)
+
+func chartLayoutKeyFor(c *tree.Chart, r tree.Rect) chartLayoutKey {
+	lo, hi := c.ViewRange()
+	var hh uint64 = 1469598103934665603
+	for _, h := range c.Hidden {
+		hh *= 1099511628211
+		if h {
+			hh ^= 1
+		}
+	}
+	return chartLayoutKey{
+		chart: c, rect: r, version: c.DataRevision(), lo: lo, hi: hi, hiddenHash: hh,
+		legend: c.Legend.Get(), axis: c.Axis.Get(), stacked: c.Stacked.Get(),
+		horizontal: c.Horizontal.Get(), min: c.Min.Get(), max: c.Max.Get(),
+		inner: c.InnerRadius.Get(), start: c.StartAngle.Get(), barGap: c.BarGap.Get(),
+	}
+}
+
 // ChartLayoutOf computes the geometry of one chart. A chart with no data still
-// gets a box, so a design can lay out before Go hands the values over.
+// gets a box, so a design can lay out before Go hands the values over. Results
+// are cached per chart until data, zoom, visibility or geometry changes, so
+// hover/selection repaints do not rebuild the whole layout.
 func ChartLayoutOf(c *tree.Chart, r tree.Rect) ChartLayout {
+	if c == nil {
+		return ChartLayout{Box: r}
+	}
+	key := chartLayoutKeyFor(c, r)
+	chartLayoutMu.Lock()
+	if e, ok := chartLayoutCache[c]; ok && e.key == key {
+		lay := e.layout
+		chartLayoutMu.Unlock()
+		return lay
+	}
+	chartLayoutMu.Unlock()
+	lay := computeChartLayout(c, r)
+	chartLayoutMu.Lock()
+	if len(chartLayoutCache) >= 256 {
+		clear(chartLayoutCache)
+	}
+	chartLayoutCache[c] = chartLayoutEntry{key: key, layout: lay}
+	chartLayoutMu.Unlock()
+	return lay
+}
+
+func computeChartLayout(c *tree.Chart, r tree.Rect) ChartLayout {
 	l := ChartLayout{Box: r, Horizontal: c.Horizontal.Get()}
 	if r.W <= 0 || r.H <= 0 {
 		return l
@@ -514,19 +582,19 @@ func squarify(items []treemapItem, rect tree.Rect, out []tree.Rect) {
 		return
 	}
 	side := math.Min(rect.W, rect.H)
-	row := []treemapItem{items[0]}
+	rowEnd := 1
 	rowSum := items[0].area
 	pos := 1
 	for pos < len(items) {
-		candidate := append(row, items[pos])
-		if worstTreemapRatio(candidate, rowSum+items[pos].area, side) <= worstTreemapRatio(row, rowSum, side) {
-			row = candidate
+		if worstTreemapRatioRange(items, rowEnd+1, rowSum+items[pos].area, side) <= worstTreemapRatioRange(items, rowEnd, rowSum, side) {
+			rowEnd++
 			rowSum += items[pos].area
 			pos++
 		} else {
 			break
 		}
 	}
+	row := items[:rowEnd]
 	if rect.W >= rect.H {
 		rowW := rowSum / rect.H
 		if rowW > rect.W {
@@ -562,14 +630,19 @@ func squarify(items []treemapItem, rect tree.Rect, out []tree.Rect) {
 	squarify(items[pos:], rest, out)
 }
 
-func worstTreemapRatio(row []treemapItem, sum, side float64) float64 {
-	if sum <= 0 || side <= 0 || len(row) == 0 {
+func worstTreemapRatioRange(items []treemapItem, end int, sum, side float64) float64 {
+	if sum <= 0 || side <= 0 || end <= 0 || end > len(items) {
 		return math.Inf(1)
 	}
-	maxA, minA := row[0].area, row[0].area
-	for _, it := range row[1:] {
-		maxA = math.Max(maxA, it.area)
-		minA = math.Min(minA, it.area)
+	maxA, minA := items[0].area, items[0].area
+	for i := 1; i < end; i++ {
+		a := items[i].area
+		if a > maxA {
+			maxA = a
+		}
+		if a < minA {
+			minA = a
+		}
 	}
 	if minA <= 0 {
 		return math.Inf(1)

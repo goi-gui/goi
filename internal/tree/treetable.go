@@ -95,8 +95,8 @@ func (r *TableRow) HasTreeChildren() bool {
 	if r == nil {
 		return false
 	}
-	for _, c := range r.TreeChildRows() {
-		if c.Visible() {
+	for _, k := range r.Kids() {
+		if c, ok := k.Node().(*TableRow); ok && c.Visible() {
 			return true
 		}
 	}
@@ -110,21 +110,26 @@ func (t *TreeTable) Rows() []TreeTableRow {
 		return nil
 	}
 	var out []TreeTableRow
-	var walk func(row *TableRow, depth int)
-	walk = func(row *TableRow, depth int) {
-		if !row.Visible() {
-			return
-		}
-		out = append(out, TreeTableRow{Row: row, Depth: depth, Index: len(out)})
-		if !row.Expanded.Get() {
-			return
-		}
-		for _, child := range row.TreeChildRows() {
-			walk(child, depth+1)
+	for _, k := range t.Kids() {
+		if root, ok := k.Node().(*TableRow); ok {
+			out = appendTreeRows(out, root, 0)
 		}
 	}
-	for _, root := range t.TreeRoots() {
-		walk(root, 0)
+	return out
+}
+
+func appendTreeRows(out []TreeTableRow, row *TableRow, depth int) []TreeTableRow {
+	if !row.Visible() {
+		return out
+	}
+	out = append(out, TreeTableRow{Row: row, Depth: depth, Index: len(out)})
+	if !row.Expanded.Get() {
+		return out
+	}
+	for _, k := range row.Kids() {
+		if child, ok := k.Node().(*TableRow); ok {
+			out = appendTreeRows(out, child, depth+1)
+		}
 	}
 	return out
 }
@@ -205,8 +210,12 @@ func TreeCellIsFirst(cell *TableCell) bool {
 	if !ok {
 		return false
 	}
-	cells := CellNodes(row)
-	return len(cells) > 0 && cells[0] == cell
+	for _, k := range row.Kids() {
+		if c, ok := k.Node().(*TableCell); ok {
+			return c == cell
+		}
+	}
+	return false
 }
 
 // TreeCellLead is the extra leading space the first cell of a TreeTable row
@@ -284,15 +293,20 @@ func (t *TreeTable) SelectableMode() string {
 // descendants, in display order.
 func (t *TreeTable) allRows() []*TableRow {
 	var out []*TableRow
-	var walk func(row *TableRow)
-	walk = func(row *TableRow) {
-		out = append(out, row)
-		for _, child := range row.TreeChildRows() {
-			walk(child)
+	for _, k := range t.Kids() {
+		if root, ok := k.Node().(*TableRow); ok {
+			out = appendAllRows(out, root)
 		}
 	}
-	for _, root := range t.TreeRoots() {
-		walk(root)
+	return out
+}
+
+func appendAllRows(out []*TableRow, row *TableRow) []*TableRow {
+	out = append(out, row)
+	for _, k := range row.Kids() {
+		if child, ok := k.Node().(*TableRow); ok {
+			out = appendAllRows(out, child)
+		}
 	}
 	return out
 }

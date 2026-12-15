@@ -116,19 +116,23 @@ func saveBackgroundJobsLocked() error {
 		return nil
 	}
 	path := backgroundJobsPathLocked()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	store := backgroundJobStore{}
+	store := backgroundJobStore{Jobs: make([]BackgroundJob, 0, len(backgroundJobs))}
 	for _, j := range backgroundJobs {
 		store.Jobs = append(store.Jobs, *j)
 	}
-	b, err := json.MarshalIndent(store, "", "  ")
+	b, err := json.Marshal(store)
 	if err != nil {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	err = os.WriteFile(tmp, b, 0o600)
+	if err != nil && os.IsNotExist(err) {
+		if mkErr := os.MkdirAll(filepath.Dir(path), 0o755); mkErr != nil {
+			return mkErr
+		}
+		err = os.WriteFile(tmp, b, 0o600)
+	}
+	if err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

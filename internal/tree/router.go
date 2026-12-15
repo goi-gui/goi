@@ -345,20 +345,70 @@ func (r *Router) OpenURL(raw string) bool {
 	if r == nil {
 		return false
 	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	path := u.Path
-	if u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" && u.Host != "" {
-		path = "/" + u.Host + path
+	path, query, ok := parseRouteURL(raw)
+	if !ok {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return false
+		}
+		path = u.Path
+		if u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" && u.Host != "" {
+			path = "/" + u.Host + path
+		}
+		query = u.RawQuery
 	}
 	loc := cleanLocation(path)
-	if u.RawQuery != "" {
-		loc += "?" + u.RawQuery
+	if query != "" {
+		loc += "?" + query
 	}
 	r.Push(loc)
 	return true
+}
+
+// parseRouteURL is the allocation-free path for plain http(s) and custom-scheme
+// links: no percent escapes, userinfo, spaces or control characters. Anything
+// else reports false so OpenURL falls back to net/url for full RFC behaviour.
+func parseRouteURL(raw string) (path, query string, ok bool) {
+	if raw == "" || strings.IndexByte(raw, '%') >= 0 || strings.IndexByte(raw, '@') >= 0 {
+		return "", "", false
+	}
+	schemeEnd := strings.Index(raw, "://")
+	if schemeEnd <= 0 {
+		return "", "", false
+	}
+	scheme := raw[:schemeEnd]
+	for i := 0; i < len(scheme); i++ {
+		c := scheme[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.')) {
+			return "", "", false
+		}
+	}
+	rest := raw[schemeEnd+3:]
+	for i := 0; i < len(rest); i++ {
+		if rest[i] < 0x21 || rest[i] > 0x7e {
+			return "", "", false
+		}
+	}
+	if i := strings.IndexByte(rest, '#'); i >= 0 {
+		rest = rest[:i]
+	}
+	if i := strings.IndexByte(rest, '?'); i >= 0 {
+		query = rest[i+1:]
+		rest = rest[:i]
+	}
+	host := rest
+	pathStart := len(rest)
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		host, pathStart = rest[:i], i
+	}
+	if host == "" && strings.EqualFold(scheme, "http") || host == "" && strings.EqualFold(scheme, "https") {
+		return "", "", false
+	}
+	path = rest[pathStart:]
+	if !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") && host != "" {
+		path = "/" + host + path
+	}
+	return path, query, true
 }
 
 // syncAll syncs the window's Router, so its new params are ready before the
@@ -458,6 +508,33 @@ func parseQuery(raw string) map[string]string {
 	if raw == "" {
 		return nil
 	}
+	// The common query has no escapes or semicolons; splitting it directly
+	// avoids net/url's map and slice allocations, while anything unusual still
+	// takes the standard parser so escaping and duplicates match it exactly.
+	if !strings.ContainsAny(raw, "%+;") {
+		var out map[string]string
+		for rest := raw; rest != ""; {
+			pair := rest
+			if i := strings.IndexByte(rest, '&'); i >= 0 {
+				pair, rest = rest[:i], rest[i+1:]
+			} else {
+				rest = ""
+			}
+			if pair == "" {
+				continue
+			}
+			k, v, _ := strings.Cut(pair, "=")
+			if v != "" {
+				if out == nil {
+					out = make(map[string]string, 4)
+				}
+				if _, exists := out[k]; !exists {
+					out[k] = v
+				}
+			}
+		}
+		return out
+	}
 	values, err := url.ParseQuery(raw)
 	if err != nil {
 		return nil
@@ -480,26 +557,37 @@ func matchRoute(pattern, path string) (map[string]string, bool) {
 	if pattern == "" {
 		return nil, path == ""
 	}
-	ps := strings.Split(pattern, "/")
-	xs := []string{}
-	if path != "" {
-		xs = strings.Split(path, "/")
-	}
-	params := map[string]string{}
-	for i, seg := range ps {
+	var params map[string]string
+	pi, xi := 0, 0
+	for {
+		seg := pattern[pi:]
+		lastPattern := true
+		if j := strings.IndexByte(seg, '/'); j >= 0 {
+			seg, pi, lastPattern = seg[:j], pi+j+1, false
+		}
 		if seg == "*" {
 			return params, true
 		}
-		if i >= len(xs) {
+		if path == "" || xi > len(path) {
 			return nil, false
 		}
-		if strings.HasPrefix(seg, ":") && len(seg) > 1 {
-			params[seg[1:]] = xs[i]
-			continue
+		xseg := path[xi:]
+		lastPath := true
+		if j := strings.IndexByte(xseg, '/'); j >= 0 {
+			xseg, xi, lastPath = xseg[:j], xi+j+1, false
+		} else {
+			xi = len(path) + 1
 		}
-		if seg != xs[i] {
+		if len(seg) > 1 && seg[0] == ':' {
+			if params == nil {
+				params = make(map[string]string, 2)
+			}
+			params[seg[1:]] = xseg
+		} else if seg != xseg {
 			return nil, false
+		}
+		if lastPattern {
+			return params, lastPath
 		}
 	}
-	return params, len(ps) == len(xs)
 }

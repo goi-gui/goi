@@ -20,11 +20,13 @@ type caretRun struct {
 	x          float64
 }
 
+func fallbackMeasure(s string) float64 { return float64(utf8.RuneCountInString(s)) }
+
 func measureOrFallback(measure func(string) float64) func(string) float64 {
 	if measure != nil {
 		return measure
 	}
-	return func(s string) float64 { return float64(len([]rune(s))) }
+	return fallbackMeasure
 }
 
 // caretRunLayout splits s into bidi runs, orders them visually exactly as
@@ -42,19 +44,17 @@ func caretRunLayout(s string, measure func(string) float64) ([]caretRun, float64
 			width: measure(r.text),
 		}
 	}
-	order := make([]int, len(runs))
-	for i := range order {
-		order[i] = i
-	}
-	if baseDirection(s) {
-		for i, j := 0, len(order)-1; i < j; i, j = i+1, j-1 {
-			order[i], order[j] = order[j], order[i]
-		}
-	}
 	x := 0.0
-	for _, i := range order {
-		runs[i].x = x
-		x += runs[i].width
+	if baseDirection(s) {
+		for i := len(runs) - 1; i >= 0; i-- {
+			runs[i].x = x
+			x += runs[i].width
+		}
+	} else {
+		for i := range runs {
+			runs[i].x = x
+			x += runs[i].width
+		}
 	}
 	return runs, x
 }
@@ -126,7 +126,7 @@ func CaretX(s string, index int, measure func(string) float64) (x, lineW float64
 
 // runeBoundaries returns every caret byte index in s, including 0 and len(s).
 func runeBoundaries(s string) []int {
-	out := make([]int, 0, len([]rune(s))+1)
+	out := make([]int, 0, utf8.RuneCountInString(s)+1)
 	out = append(out, 0)
 	for i := range s {
 		if i == 0 {
@@ -182,7 +182,7 @@ func SelectionRanges(s string, a, b int, measure func(string) float64) [][2]floa
 	}
 	measure = measureOrFallback(measure)
 	runs, _ := caretRunLayout(s, measure)
-	var out [][2]float64
+	out := make([][2]float64, 0, len(runs))
 	for _, r := range runs {
 		lo := a
 		if lo < r.start {
@@ -216,7 +216,7 @@ func CaretStops(s string, measure func(string) float64) []CaretStop {
 	if len(runs) == 0 {
 		return []CaretStop{{Index: 0, X: 0}}
 	}
-	stops := make([]CaretStop, 0, len(s)+1)
+	stops := make([]CaretStop, 0, utf8.RuneCountInString(s)+1)
 	for _, idx := range runeBoundaries(s) {
 		stops = append(stops, CaretStop{
 			Index: idx,

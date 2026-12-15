@@ -17,7 +17,7 @@ func (l *List) paintPagination(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	col := l.Theme.Colors
 	page, pages := pg.CurrentPage(), pg.PageCount()
 	style := l.style("labelLarge")
-	for _, b := range pg.ButtonsDir(r, l.RTL) {
+	pg.EachButtonDir(r, l.RTL, func(b tree.PaginationButton) {
 		switch b.Index {
 		case tree.PrevButton, tree.NextButton:
 			name, edge := "chevron_left", 0
@@ -45,9 +45,9 @@ func (l *List) paintPagination(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			if b.Index == page {
 				l.fillRect(b.Rect, col.Primary, radiusFor(m3.ShapeFull, b.Rect), 0, 0, clip)
 				l.textIn(label, style, col.OnPrimary, b.Rect, AlignCenter, clip)
-				continue
+				return
 			}
 			l.textIn(label, style, col.OnSurfaceVariant, b.Rect, AlignCenter, clip)
 		}
-	}
+	})
 }

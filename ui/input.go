@@ -349,7 +349,6 @@ func (i *interactor) resetPointerState() {
 	i.menuLong = false
 	if i.hideTimer != nil {
 		i.hideTimer.Stop()
-		i.hideTimer = nil
 	}
 	i.hover, i.pressed = nil, nil
 	i.mouseNodes = nil
@@ -3939,14 +3938,21 @@ func (i *interactor) showScrollbar(n tree.Node) {
 	n.Base().ShowScrollbar()
 	n.Base().MarkDirty(tree.DirtyPaint)
 	i.markDirty()
-	if i.hideTimer != nil {
+	if i.hideTimer == nil {
+		i.hideTimer = time.AfterFunc(tree.ScrollbarHideDelay, i.scrollbarHideTick)
+	} else {
 		i.hideTimer.Stop()
+		i.hideTimer.Reset(tree.ScrollbarHideDelay)
 	}
-	i.hideTimer = time.AfterFunc(tree.ScrollbarHideDelay, func() {
-		if i.app != nil {
-			i.app.Post(func() { i.markDirty() })
-		}
-	})
+}
+
+// scrollbarHideTick requests the repaint that clears a scrollbar after its
+// grace period. One timer is kept and reset, so dragging a scrollable does not
+// allocate a timer and closure for every pointer move.
+func (i *interactor) scrollbarHideTick() {
+	if i.app != nil {
+		i.app.Post(func() { i.markDirty() })
+	}
 }
 
 // MouseLeave clears the hovered area when the pointer leaves the window.
@@ -7550,6 +7556,15 @@ func nextWordEnd(s string, c int) int {
 }
 
 func runeClass(r rune) int {
+	if r < utf8.RuneSelf {
+		switch {
+		case r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\v' || r == '\f':
+			return 0
+		case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_':
+			return 1
+		}
+		return 2
+	}
 	switch {
 	case unicode.IsSpace(r):
 		return 0

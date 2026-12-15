@@ -69,7 +69,7 @@ func VisibleParts(model *Model, viewProjection Mat4) []int {
 		return nil
 	}
 	f := FrustumFromViewProjection(viewProjection)
-	var out []int
+	out := model.visibleScratch[:0]
 	for i, part := range model.Parts {
 		if part.Mesh == nil {
 			continue
@@ -83,5 +83,9 @@ func VisibleParts(model *Model, viewProjection Mat4) []int {
 			out = append(out, i)
 		}
 	}
+	if len(out) == 0 {
+		return nil
+	}
+	model.visibleScratch = out
 	return out
 }

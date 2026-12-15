@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 )
@@ -354,13 +355,41 @@ func WritePDFPages(out io.Writer, pages []PDFPage, opt PDFOptions) error {
 	return b.finish(out, catalog, info)
 }
 
+// pdfImageScratch keeps the conversion buffers, the deflate compressor and its
+// output buffer across pages; only the final compressed stream is retained.
+type pdfImageScratch struct {
+	rgba   *image.RGBA
+	opaque *image.RGBA
+	rgb    []byte
+	buf    bytes.Buffer
+	zw     *zlib.Writer
+}
+
+var pdfImagePool = sync.Pool{New: func() any { return &pdfImageScratch{} }}
+
 func encodePDFImage(img image.Image, ro resolvedPDFOptions) ([]byte, string, error) {
 	bounds := img.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
-	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(rgba, rgba.Bounds(), img, bounds.Min, draw.Src)
+	st := pdfImagePool.Get().(*pdfImageScratch)
+	defer pdfImagePool.Put(st)
+	need := w * h * 3
+	if cap(st.rgb) < need {
+		st.rgb = make([]byte, need)
+	} else {
+		st.rgb = st.rgb[:need]
+	}
+	rgb := st.rgb
+	var rgba *image.RGBA
+	if src, ok := img.(*image.RGBA); ok && src.Bounds().Min == (image.Point{}) {
+		rgba = src
+	} else {
+		if st.rgba == nil || st.rgba.Bounds().Dx() != w || st.rgba.Bounds().Dy() != h {
+			st.rgba = image.NewRGBA(image.Rect(0, 0, w, h))
+		}
+		rgba = st.rgba
+		draw.Draw(rgba, rgba.Bounds(), img, bounds.Min, draw.Src)
+	}
 	// Composite RGB over the page background; PDF images here are opaque RGB.
-	rgb := make([]byte, w*h*3)
 	bg := ro.background
 	for y := 0; y < h; y++ {
 		src := rgba.Pix[y*rgba.Stride : y*rgba.Stride+w*4]
@@ -374,8 +403,10 @@ func encodePDFImage(img image.Image, ro resolvedPDFOptions) ([]byte, string, err
 		}
 	}
 	if ro.jpegQuality > 0 {
-		var buf bytes.Buffer
-		opaque := image.NewRGBA(image.Rect(0, 0, w, h))
+		if st.opaque == nil || st.opaque.Bounds().Dx() != w || st.opaque.Bounds().Dy() != h {
+			st.opaque = image.NewRGBA(image.Rect(0, 0, w, h))
+		}
+		opaque := st.opaque
 		for y := 0; y < h; y++ {
 			for x := 0; x < w; x++ {
 				i := (y*w + x) * 3
@@ -383,23 +414,31 @@ func encodePDFImage(img image.Image, ro resolvedPDFOptions) ([]byte, string, err
 				opaque.Pix[j], opaque.Pix[j+1], opaque.Pix[j+2], opaque.Pix[j+3] = rgb[i], rgb[i+1], rgb[i+2], 255
 			}
 		}
-		if err := jpeg.Encode(&buf, opaque, &jpeg.Options{Quality: ro.jpegQuality}); err != nil {
+		st.buf.Reset()
+		if err := jpeg.Encode(&st.buf, opaque, &jpeg.Options{Quality: ro.jpegQuality}); err != nil {
 			return nil, "", err
 		}
-		return buf.Bytes(), "DCTDecode", nil
+		out := append([]byte(nil), st.buf.Bytes()...)
+		return out, "DCTDecode", nil
 	}
-	var compressed bytes.Buffer
-	zw, err := zlib.NewWriterLevel(&compressed, zlib.BestSpeed)
-	if err != nil {
+	st.buf.Reset()
+	if st.zw == nil {
+		zw, err := zlib.NewWriterLevel(&st.buf, zlib.BestSpeed)
+		if err != nil {
+			return nil, "", err
+		}
+		st.zw = zw
+	} else {
+		st.zw.Reset(&st.buf)
+	}
+	if _, err := st.zw.Write(rgb); err != nil {
 		return nil, "", err
 	}
-	if _, err := zw.Write(rgb); err != nil {
+	if err := st.zw.Close(); err != nil {
 		return nil, "", err
 	}
-	if err := zw.Close(); err != nil {
-		return nil, "", err
-	}
-	return compressed.Bytes(), "FlateDecode", nil
+	out := append([]byte(nil), st.buf.Bytes()...)
+	return out, "FlateDecode", nil
 }
 
 func slicePDFPages(pages []PDFPage, ro resolvedPDFOptions) ([]PDFPage, error) {
