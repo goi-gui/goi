@@ -1764,14 +1764,20 @@ type Code struct {
 	hlSrc          string
 	hlSpans        []highlight.Span
 	Editable       Prop[bool]
+	// LineNumbers draws a numbered gutter beside editable code, and
+	// HighlightCurrentLine tints the caret's line behind the text.
+	LineNumbers          Prop[bool]
+	HighlightCurrentLine Prop[bool]
 }
 
 // Kind implements Node.
 func (*Code) Kind() string { return "Code" }
 
 func (c *Code) namedProps() []NamedProp {
-	return append(c.propsExcept("Code", "editable"),
-		BoolProp(&c.NodeBase, "editable", DirtyPaint, &c.Editable))
+	return append(c.propsExcept("Code", "editable", "lineNumbers", "highlightCurrentLine"),
+		BoolProp(&c.NodeBase, "editable", DirtyPaint, &c.Editable),
+		BoolProp(&c.NodeBase, "lineNumbers", DirtyLayout, &c.LineNumbers),
+		BoolProp(&c.NodeBase, "highlightCurrentLine", DirtyPaint, &c.HighlightCurrentLine))
 }
 
 // Source is the text the block draws. Tabs are expanded here because the font

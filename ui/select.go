@@ -107,7 +107,7 @@ func (i *interactor) selIndexAt(n tree.Node, x, y float64) int {
 // hard breaks, so only the line and the advance within it matter.
 func (i *interactor) codeIndexAt(code *tree.Code, x, y float64) int {
 	r := absoluteRect(code)
-	box := paint.CodeBox(r)
+	box := paint.CodeTextRect(code.M3(), r)
 	st := paint.CodeStyle()
 	lines := paint.CodeLines(code.Source())
 	if len(lines) == 0 {

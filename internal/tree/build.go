@@ -1362,8 +1362,10 @@ func newM3Component(name string) Node {
 		return &RichTextEditor{Component: newComponent()}
 	case "Code":
 		return &Code{
-			Component: newComponent(),
-			Editable:  newProp(nil, "editable", DirtyPaint, false),
+			Component:            newComponent(),
+			Editable:             newProp(nil, "editable", DirtyPaint, false),
+			LineNumbers:          newProp(nil, "lineNumbers", DirtyLayout, false),
+			HighlightCurrentLine: newProp(nil, "highlightCurrentLine", DirtyPaint, false),
 		}
 	case "Terminal":
 		return &Terminal{

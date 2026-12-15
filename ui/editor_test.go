@@ -83,6 +83,41 @@ func TestCodeClickCaretMatchesGlyphs(t *testing.T) {
 	}
 }
 
+// TestCodeLineNumbersClickMapping: with the numbered gutter enabled a click on
+// the code text still maps to the rune under the pointer, not to the gutter.
+func TestCodeLineNumbersClickMapping(t *testing.T) {
+	lib, meas, face := realFaceHelpers(t)
+	_, win, in := inputFixture(t, `Window {
+	Column {
+		Code {
+			id:                   code
+			language:             text
+			editable:             true
+			lineNumbers:          true
+			highlightCurrentLine: true
+			text:                 "one\ntwo\nthree"
+			width:                320
+			height:               160
+		}
+	}
+}`, 400, 220)
+	in.measure, in.caretFace = meas, face
+	layout.New(textMeasurer{lib: lib}).Layout(win.tree.Root, 400, 220)
+	code := MustByID[*Code](win, "code")
+	box := paint.CodeTextRect(code.M3(), absoluteRect(code))
+	outer := paint.CodeBox(absoluteRect(code))
+	if box.X <= outer.X {
+		t.Fatal("CodeTextRect ignored the line-number gutter")
+	}
+	st := paint.CodeStyle()
+	lineW := meas("tw", st.Size, 400)
+	y := box.Y + st.LineHeight + st.LineHeight/2
+	clickAt(in, box.X+lineW, y)
+	if code.Caret != 6 {
+		t.Fatalf("click after 'tw' placed caret at %d, want 6", code.Caret)
+	}
+}
+
 // TestCodeWheelScrollsView: the wheel scrolls an editable Code block, the
 // caret staying put does not snap the view back, and moving the caret does.
 func TestCodeWheelScrollsView(t *testing.T) {

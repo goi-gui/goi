@@ -1,6 +1,7 @@
 package paint
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/goi-gui/goi/internal/highlight"
@@ -20,6 +21,34 @@ const (
 // CodeBox is the text box inside a Code block, in the same space as r.
 func CodeBox(r tree.Rect) tree.Rect {
 	return tree.Rect{X: r.X + codePad, Y: r.Y + codePad, W: maxf(r.W-2*codePad, 0), H: maxf(r.H-2*codePad, 0)}
+}
+
+// CodeGutterWidth is the numbered gutter's width for a Code block, or 0 when
+// line numbers are off.
+func CodeGutterWidth(c *tree.Component) float64 {
+	if c == nil {
+		return 0
+	}
+	code, ok := c.Node().(*tree.Code)
+	if !ok || !code.LineNumbers.Get() {
+		return 0
+	}
+	lines := len(CodeLines(c.Text.Get()))
+	if lines < 1 {
+		lines = 1
+	}
+	return float64(len(strconv.Itoa(lines)))*7.5 + 14
+}
+
+// CodeTextRect is where a Code block's source text starts, after its gutter.
+// Paint and input both use it so clicks land on the glyphs under the pointer.
+func CodeTextRect(c *tree.Component, r tree.Rect) tree.Rect {
+	box := CodeBox(r)
+	if gw := CodeGutterWidth(c); gw > 0 {
+		box.X += gw
+		box.W = maxf(box.W-gw, 0)
+	}
+	return box
 }
 
 // CodeCopyRect is the copy button's box, which is also its hit area. The input
@@ -144,8 +173,11 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 
 	st := CodeStyle()
-	box := CodeBox(r)
+	outerBox := CodeBox(r)
+	box := CodeTextRect(c, r)
+	gutter := CodeGutterWidth(c)
 	textClip := intersect(clip, box)
+	outerClip := intersect(clip, outerBox)
 	body := disabledAlpha(c, col.OnSurface)
 	advance := func(s string) float64 { return textWidth(l, s, st) }
 
@@ -182,13 +214,18 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if c.TextScroll < 0 {
 		c.TextScroll = 0
 	}
-	if editable && c.Focused && !c.ScrollFree {
-		caretLine := 0
+	caretLine := -1
+	if editable {
 		for i, ln := range rawLines {
 			if c.Caret >= ln.Start && c.Caret <= ln.End {
 				caretLine = i
 				break
 			}
+		}
+	}
+	if editable && c.Focused && !c.ScrollFree {
+		if caretLine < 0 {
+			caretLine = 0
 		}
 		// Keep a wheel-scrolled view where it is: only pull the view to the
 		// caret when the caret is actually outside the visible lines, so a
@@ -205,10 +242,27 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		}
 	}
 	shift := c.TextScroll
+	if editable && c.Focused && code.HighlightCurrentLine.Get() && caretLine >= 0 {
+		y := box.Y + float64(caretLine)*st.LineHeight - shift
+		if y+st.LineHeight > box.Y && y < box.Bottom() {
+			l.fillRect(tree.Rect{X: outerBox.X, Y: y, W: outerBox.W, H: st.LineHeight},
+				withAlpha(col.OnSurface, 0.08), 0, 0, 0, outerClip)
+		}
+	}
+	numStyle := st
+	numStyle.Size = 11
 	for i, ln := range lines {
 		y := box.Y + float64(i)*st.LineHeight - shift
 		if y+st.LineHeight <= box.Y+1 || y >= box.Bottom() {
 			continue
+		}
+		if gutter > 0 {
+			numColor := withAlpha(col.OnSurfaceVariant, 0.7)
+			if editable && c.Focused && i == caretLine {
+				numColor = col.OnSurface
+			}
+			l.textIn(strconv.Itoa(i+1), numStyle, numColor,
+				tree.Rect{X: outerBox.X, Y: y, W: maxf(gutter-10, 0), H: st.LineHeight}, AlignEnd, outerClip)
 		}
 		if selA != selB {
 			from, to := 0, 0

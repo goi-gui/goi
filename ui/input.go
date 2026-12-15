@@ -4565,7 +4565,7 @@ func (i *interactor) imeSync() {
 		lines := i.areaLines(f)
 		lh := textAreaLineHeight()
 		if n.Kind() == "Code" {
-			box = paint.CodeBox(absoluteRect(n))
+			box = paint.CodeTextRect(f, absoluteRect(n))
 			lh = paint.CodeStyle().LineHeight
 		} else if n.Kind() == "RichTextEditor" {
 			box = paint.RichEditorBox(absoluteRect(n))
@@ -6821,7 +6821,7 @@ func fieldTextBox(n tree.Node) tree.Rect {
 		return tree.Rect{X: box.X + 52, Y: box.Y, W: box.W - 104, H: box.H}
 	}
 	if n.Kind() == "Code" {
-		return paint.CodeBox(box)
+		return paint.CodeTextRect(comp(n), box)
 	}
 	if n.Kind() == "RichTextEditor" {
 		return paint.RichEditorBox(box)
@@ -7094,7 +7094,7 @@ func (i *interactor) areaIndexAt(f *tree.Component, x, y float64) int {
 	var box tree.Rect
 	lh := textAreaLineHeight()
 	if n.Kind() == "Code" {
-		box = paint.CodeBox(absoluteRect(n))
+		box = paint.CodeTextRect(f, absoluteRect(n))
 		lh = paint.CodeStyle().LineHeight
 	} else if n.Kind() == "RichTextEditor" {
 		box = paint.RichEditorBox(absoluteRect(n))

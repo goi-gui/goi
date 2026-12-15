@@ -49,6 +49,66 @@ func stringsHas(s, sub string) bool {
 	return false
 }
 
+// TestCodeLineNumbersAndCurrentLine: the gutter shifts the text box right,
+// paints visible line numbers, and highlights the caret's line when enabled.
+func TestCodeLineNumbersAndCurrentLine(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	Column {
+		Code {
+			id:       code
+			editable: true
+			language: text
+			text:     "one\ntwo\nthree"
+			width:    300
+			height:   140
+		}
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 400, 300)
+	n, _ := tr.ByID("code")
+	code := n.(*tree.Code)
+	code.LineNumbers.Set(true)
+	code.HighlightCurrentLine.Set(true)
+	code.Focused = true
+	code.Caret = 5 // second line
+	l := &List{}
+	l.Build(tr, 400, 300)
+	outer := CodeBox(absolute(code))
+	inner := CodeTextRect(code.M3(), absolute(code))
+	if inner.X <= outer.X {
+		t.Fatalf("text box did not move right for the gutter: outer %v inner %v", outer, inner)
+	}
+	st := CodeStyle()
+	wantLineY := inner.Y + st.LineHeight
+	wantHL := withAlpha(m3.Light().Colors.OnSurface, 0.08)
+	hasHighlight, hasNumbers := false, 0
+	for _, op := range l.Ops {
+		if op.Kind == Text {
+			switch op.Text {
+			case "1", "2", "3":
+				hasNumbers++
+			case "two":
+				if float64(op.Rect[0]) < inner.X {
+					t.Fatalf("code text painted inside the gutter: x=%v gutter x=%v", op.Rect[0], inner.X)
+				}
+			}
+		}
+		if op.Kind == Fill && op.Color == wantHL &&
+			math.Abs(float64(op.Rect[1])-wantLineY) < 0.6 {
+			hasHighlight = true
+		}
+	}
+	if hasNumbers != 3 {
+		t.Fatalf("line numbers painted = %d, want 3", hasNumbers)
+	}
+	if !hasHighlight {
+		t.Fatalf("current line highlight missing at y %.2f", wantLineY)
+	}
+}
+
 // TestEditableCodeSelectionMapsRawOffsetsToExpandedLines: the editable
 // selection lives in raw byte offsets while paint draws tab-expanded lines, so
 // a selection on a tab-indented line must still highlight that line.
