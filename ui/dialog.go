@@ -1,4 +1,4 @@
-//go:build !js && !android
+//go:build !js && !android && !linux
 
 package ui
 
@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/ncruces/zenity"
 )
@@ -14,15 +13,6 @@ import (
 // ErrDialogCanceled is what a dialog returns when the user dismisses it. Test
 // with errors.Is so a wrapped error still matches.
 var ErrDialogCanceled = zenity.ErrCanceled
-
-// location is the start path the dialog library expects: a directory, a file
-// name, or both joined.
-func (o dialogOptions) location() string {
-	if o.dir == "" {
-		return o.filename
-	}
-	return filepath.Join(o.dir, o.filename)
-}
 
 // options translates the wrapper's options for the dialog library.
 func (o dialogOptions) options() []zenity.Option {

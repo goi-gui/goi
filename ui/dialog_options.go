@@ -2,7 +2,10 @@
 // or absent (dialog_js.go); these names are the same on both.
 package ui
 
-import "context"
+import (
+	"context"
+	"path/filepath"
+)
 
 // FileFilter narrows a file dialog to the patterns it names:
 //
@@ -56,4 +59,13 @@ func newDialogOptions(opts []DialogOption) dialogOptions {
 		fn(&o)
 	}
 	return o
+}
+
+// location is the start path a dialog library expects: a directory, a file
+// name, or both joined.
+func (o dialogOptions) location() string {
+	if o.dir == "" {
+		return o.filename
+	}
+	return filepath.Join(o.dir, o.filename)
 }
