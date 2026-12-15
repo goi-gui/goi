@@ -373,7 +373,7 @@ func runBackgroundJob(job BackgroundJob) {
 	saveErr := saveBackgroundJobsLocked()
 	cb := backgroundJobCallback
 	backgroundJobMu.Unlock()
-	if next.IsZero() == false {
+	if !next.IsZero() {
 		platform.QueueBackgroundJobRequest("schedule", job.ID, next)
 		armBackgroundJobTimer(job)
 	}

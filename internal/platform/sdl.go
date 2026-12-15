@@ -147,47 +147,6 @@ func sdlWindowID(p unsafe.Pointer) uint32 {
 
 func sdlVideoDriver() string { return sdl.GetCurrentVideoDriver() }
 
-func sdlPollEvent() (rawEvent, bool) {
-	var e sdl.Event
-	for sdl.PollEvent(&e) {
-		if ev, ok := translateSDLEvent(&e); ok {
-			return ev, true
-		}
-	}
-	return rawEvent{}, false
-}
-
-func sdlWaitEvent() (rawEvent, bool) {
-	for {
-		if ev, ok := takeLifecycle(); ok {
-			return ev, true
-		}
-		var e sdl.Event
-		if err := sdl.WaitEvent(&e); err != nil {
-			return rawEvent{}, false
-		}
-		if ev, ok := translateSDLEvent(&e); ok {
-			return ev, true
-		}
-	}
-}
-
-func sdlWaitEventTimeout(ms int) (rawEvent, bool) {
-	for {
-		if ev, ok := takeLifecycle(); ok {
-			return ev, true
-		}
-		var e sdl.Event
-		if !sdl.WaitEventTimeout(&e, int32(ms)) {
-			return rawEvent{}, false
-		}
-		if ev, ok := translateSDLEvent(&e); ok {
-			return ev, true
-		}
-	}
-}
-
-// translateSDLEvent turns one SDL event into the framework's rawEvent.
 func translateSDLEvent(e *sdl.Event) (rawEvent, bool) {
 	ev, ok := translateSDLEventBody(e)
 	if ok {

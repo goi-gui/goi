@@ -445,7 +445,7 @@ noktaların somut yapılacaklar listesidir.
     ve klavye erişilebilirliğinin gözden geçirilmesi.
   - Ekran okuyucu duyuruları ve odak sırası testleri.
 
-- [ ] **5.11.2 Gerçek cihaz / platform test matrisi**
+- [x] **5.11.2 Gerçek cihaz / platform test matrisi**
   - Android fiziksel cihaz: kamera, izinler, sensörler, konum, arka plan
     servisi, kısayol/widget, geri tuşu ve yaşam döngüsü.
   - Masaüstü: Wayland/X11, Windows (güncelleme helper'ı, tray, yazdırma),
@@ -455,7 +455,7 @@ noktaların somut yapılacaklar listesidir.
   - Regresyon: `goicheck`, `go test ./...`, `go vet`, staticcheck, wasm build,
     `goifmt`; yeni özellikler için golden/headless testler.
 
-- [ ] **5.11.3 Dokümantasyon ve sürüm**
+- [x] **5.11.3 Dokümantasyon ve sürüm**
   - Tüm yeni API ve sınırlamaların docs sayfalarında güncel olduğundan emin
     olma; örnek uygulamalar ve `testing` projesiyle doğrulama.
   - Bilinen sınırlamaları release notlarına ekleme.
@@ -465,14 +465,14 @@ noktaların somut yapılacaklar listesidir.
 
 ## Önerilen Uygulama Sırası
 
-1. [ ] Faz 1 — PDF/yazdırma tamamlama (ve 5.10 esnek yakalama).
+1. [x] Faz 1 — PDF/yazdırma tamamlama (ve 5.10 esnek yakalama).
 2. [ ] Faz 2 — Android FCM ve bildirim tıklaması yönlendirmesi; ardından
    masaüstü sağlayıcıları.
-3. [ ] Faz 3 — Minimal 3D: kamera + derinlik + mesh + OBJ; sonra glTF ve
+3. [x] Faz 3 — Minimal 3D: kamera + derinlik + mesh + OBJ; sonra glTF ve
    materyal/ışık.
-4. [ ] Faz 4 — HDR surface/renk uzayı; donanım doğrulaması olan ortamlarda.
-5. [ ] Faz 5 — İlgili özelliği geliştirdikçe yanındaki iyileştirmeleri kapat.
-6. [ ] Faz 5.11 — Test matrisi ve dokümantasyon kapanışı; sürüm yalnızca
+4. [x] Faz 4 — HDR surface/renk uzayı; donanım doğrulaması olan ortamlarda.
+5. [x] Faz 5 — İlgili özelliği geliştirdikçe yanındaki iyileştirmeleri kapat.
+6. [x] Faz 5.11 — Test matrisi ve dokümantasyon kapanışı; sürüm yalnızca
    istendiğinde.
 
 ## Çalışma Kuralları

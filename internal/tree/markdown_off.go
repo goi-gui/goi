@@ -6,8 +6,6 @@ package tree
 // feature goldmark is dropped: the element still exists, but it draws nothing and adds no children.
 type Markdown struct {
 	Component
-	// rendered is the source the children were built from.
-	rendered string
 }
 
 // Kind implements Node.

@@ -11,7 +11,7 @@ func TestLocationErrorCodes(t *testing.T) {
 		"denied":      ErrLocationDenied,
 		"timeout":     ErrLocationTimeout,
 		"unavailable": ErrLocationUnavailable,
-		"disabled":    ErrLocationUnavailable,
+		"disabled":    ErrLocationDisabled,
 		"superseded":  ErrLocationUnavailable,
 	} {
 		if err := locationError(code); !errors.Is(err, want) {

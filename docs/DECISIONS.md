@@ -4255,3 +4255,14 @@ second deadline covers an app that never draws.
   drag selection share the cluster hit map; remaining RTL exceptions are
   documented in guide/i18n.md.
 \n
+
+- **P2 release hardening closes docs and accessibility gaps.** Semantics now map
+  Stepper/Step values, charts (role image, category/series summary),
+  TreeTable cells, Shader/Model3D/CameraView default labels and error hints;
+  tests cover roles/values/keyboard TransferList paths. Documentation pages for
+  every new API/limit are updated, and RELEASE_NOTES.md records the unreleased
+  changes and environment limits (HDR surface, physical devices, WNS/APNs,
+  Web Push E2E, tray host, Windows/macOS update helpers, video recording, RTL
+  exceptions). Android x86_64 APK compile/install/launch was re-verified through
+  goi pack --os android after the Java/JNI additions. No tag/release is created
+  without explicit request.

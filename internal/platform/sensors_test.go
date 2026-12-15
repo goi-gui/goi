@@ -3,6 +3,7 @@ package platform
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 func TestMotionFromData(t *testing.T) {
@@ -14,6 +15,7 @@ func TestMotionFromData(t *testing.T) {
 		t.Errorf("gyroscope = %+v (has=%v)", m.Gyroscope, m.HasGyroscope)
 	}
 	partial := motionFromData([]float32{1, 2}, nil)
+	partial.SampledAt = time.Time{}
 	if partial.HasAccelerometer || partial.HasGyroscope || partial != (Motion{}) {
 		t.Errorf("short data = %+v, want empty Motion", partial)
 	}

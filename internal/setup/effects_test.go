@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -132,17 +131,6 @@ Window {}`)
 		t.Fatalf("after a store write: %v", v)
 	}
 	r.Unmount()
-}
-
-// parseLoose parses a design the validator would report, so the runtime checks
-// can be exercised on their own.
-func parseLoose(t *testing.T, src string) *syntax.File {
-	t.Helper()
-	f, _ := syntax.ParseNamed([]byte(src), "Main.goi")
-	if f == nil {
-		t.Fatal("the design did not parse")
-	}
-	return f
 }
 
 // TestEffectPanicIsReported: a callback that panics is reported, and the frame

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"testing"
 
 	"github.com/goi-gui/goi/internal/layout"
@@ -179,12 +180,12 @@ func TestNumberFieldBlurCommits(t *testing.T) {
 // TestFormatValue: no exponent, no trailing zeros, no negative zero.
 func TestFormatValue(t *testing.T) {
 	cases := map[float64]string{
-		1:         "1",
-		1.5:       "1.5",
-		0.1 + 0.2: "0.3",
-		-0.0:      "0",
-		-2.25:     "-2.25",
-		1000000:   "1000000",
+		1:                    "1",
+		1.5:                  "1.5",
+		0.1 + 0.2:            "0.3",
+		math.Copysign(0, -1): "0",
+		-2.25:                "-2.25",
+		1000000:              "1000000",
 	}
 	for v, want := range cases {
 		if got := tree.FormatValue(v); got != want {

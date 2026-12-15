@@ -104,11 +104,11 @@ func (l *List) paintTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
 		contentW = rows[0].Base().Bounds().W
 	}
 
-	y := rowY
 	selected := make(map[int]bool, len(rows))
 	for _, i := range t.SelectedRows() {
 		selected[i] = true
 	}
+	var y float64
 	var prevRow *tree.TableRow
 	for i, row := range rows {
 		// The layout already resolved the content-driven row height, including
@@ -426,8 +426,6 @@ func (l *List) paintFrozenTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
 		l.fillRect(tree.Rect{X: regionX, Y: headerY, W: total, H: hh},
 			withAlpha(col.OnSurface, 0.04), 0, 0, 0, tableClip)
 		l.hLine(regionX, headerY+hh, total, col.OutlineVariant, tableClip)
-	} else {
-		headerY = r.Y
 	}
 
 	rows := t.TableRows()
@@ -472,7 +470,7 @@ func (l *List) paintFrozenTable(t *tree.Table, r tree.Rect, clip tree.Rect) {
 	if hh > 0 {
 		for i := 0; i < n; i++ {
 			b := cols[i].Base().Bounds()
-			dx := regionX + widths[i]
+			var dx float64
 			if l.RTL {
 				dx = regionX + total
 				for k := 0; k < i; k++ {

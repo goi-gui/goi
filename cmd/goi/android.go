@@ -352,7 +352,7 @@ android/amd64, and goffi has no errno shim there. Build patched copies once and
 point go.mod at them:
     replace github.com/gogpu/wgpu => %s
     replace github.com/go-webgpu/goffi => %s
-The docs' Run page, "x86_64 emulators", lists the few build tags to change.`,
+The docs' Run page, "x86_64 emulators", lists the few build tags to change`,
 		filepath.Join(deps, "wgpu-patched"), filepath.Join(deps, "goffi-patched"))
 }
 
@@ -1455,11 +1455,6 @@ public class GoiAlarmReceiver extends BroadcastReceiver {
 `
 }
 
-// androidActivitySource is the Java the generated project carries without FCM.
-func androidActivitySource(id string) string {
-	return androidActivitySourceFor(id, false)
-}
-
 // androidActivitySourceFor builds the generated activity; when push is true it
 // also asks GoiFirebaseMessagingService for the current FCM token on launch.
 func androidActivitySourceFor(id string, push bool) string {
@@ -2514,7 +2509,7 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 }
                 String widgetReq;
                 while ((widgetReq = goiWidgetRequest()) != null) {
-                    GoiWidgetProvider.applyUpdate(this, widgetReq);
+                    GoiWidgetProvider.applyUpdate(MainActivity.this, widgetReq);
                 }
                 String pick = goiFileRequest();
                 if (pick != null) {

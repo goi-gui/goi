@@ -89,18 +89,3 @@ func scriptOf(s string) language.Script {
 	}
 	return language.Latin
 }
-
-// runeSlice returns the text between two rune indices.
-func runeSlice(s string, start, end int) string {
-	rs := []rune(s)
-	if start < 0 {
-		start = 0
-	}
-	if end > len(rs) {
-		end = len(rs)
-	}
-	if start >= end {
-		return ""
-	}
-	return string(rs[start:end])
-}

@@ -110,11 +110,3 @@ func (e *effects) clear() {
 	}
 	e.list = nil
 }
-
-// count reports the registrations, for tests.
-func (e *effects) count() int {
-	if e == nil {
-		return 0
-	}
-	return len(e.list)
-}

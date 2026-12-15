@@ -41,7 +41,7 @@ func (l *List) paintOTPField(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			l.textIn(string(rune(text[i])), l.style("titleLarge"), ink, cell, AlignCenter, clip)
 		}
 	}
-	if c.Focused && c.CaretBlink && !c.Disabled.Get() && c.ReadOnly.Get() == false {
+	if c.Focused && c.CaretBlink && !c.Disabled.Get() && !c.ReadOnly.Get() {
 		if active < len(cells) && active >= len(text) {
 			cell := cells[active]
 			l.Ops = append(l.Ops, Op{

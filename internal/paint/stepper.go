@@ -100,7 +100,7 @@ func (l *List) paintStep(c *tree.Component, r tree.Rect, clip tree.Rect) {
 
 	fill, border := uint32(0), uint32(0)
 	borderW := 0.0
-	fg := col.OnSurfaceVariant
+	var fg uint32
 	iconName := ""
 	switch {
 	case errState:
