@@ -1233,6 +1233,8 @@ func (i *interactor) pointerAt(hit tree.Node) {
 				return
 			}
 		}
+		i.pointer(platform.CursorText)
+		return
 	}
 	if selectableAt(hit) != nil {
 		i.pointer(platform.CursorText)
@@ -3443,6 +3445,24 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 			return
 		}
 	}
+	if code := codeAt(hit); code != nil && panY != 0 {
+		box := paint.CodeBox(absoluteRect(code))
+		st := paint.CodeStyle()
+		visible := int(box.H / st.LineHeight)
+		if visible < 1 {
+			visible = 1
+		}
+		maxScroll := float64(max(len(paint.CodeLines(code.Text.Get()))-visible, 0)) * st.LineHeight
+		before := code.TextScroll
+		next := min(max(before+panY, 0), maxScroll)
+		if next != before {
+			code.TextScroll = next
+			code.ScrollFree = true
+			code.Base().MarkDirty(tree.DirtyPaint)
+			i.markDirty()
+			return
+		}
+	}
 	start := scrollableAt(hit)
 	if start == nil {
 		return
@@ -3789,6 +3809,17 @@ func terminalAt(n tree.Node) *tree.Terminal {
 	for n != nil {
 		if t, ok := n.(*tree.Terminal); ok {
 			return t
+		}
+		n = n.Base().Parent()
+	}
+	return nil
+}
+
+// codeAt returns the Code block at or above n.
+func codeAt(n tree.Node) *tree.Code {
+	for n != nil {
+		if c, ok := n.(*tree.Code); ok {
+			return c
 		}
 		n = n.Base().Parent()
 	}
@@ -6572,6 +6603,7 @@ func (i *interactor) applyEdit(f *tree.Component, s string, caret int) {
 		of.Value.Set(s)
 	}
 	f.Caret = caret
+	f.ScrollFree = false
 	f.ClearSelection()
 	f.ResetCaretBlink()
 	f.Base().MarkDirty(tree.DirtyPaint)
@@ -7116,6 +7148,7 @@ func (i *interactor) pressText(f *tree.Component, x, y float64, shift bool) {
 	}
 	i.lastClick, i.lastClickX, i.lastClickY, i.lastField = now, x, y, f
 
+	f.ScrollFree = false
 	switch {
 	case multi && (i.clickCount >= 3 || f.Obscured()):
 		// A hidden field has no readable words: a double click selects the whole
@@ -7164,6 +7197,7 @@ func (i *interactor) fireFieldLongPress(f *tree.Component) {
 	idx := i.indexAtXY(f, i.fieldPressX, i.fieldPressY)
 	a, b := wordBounds(f.Text.Get(), idx)
 	f.SelAnchor, f.Caret = a, b
+	f.ScrollFree = false
 	f.ShowSelMenu = true
 	f.ResetCaretBlink()
 	i.selMenu = f

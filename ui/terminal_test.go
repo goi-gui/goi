@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/goi-gui/goi/internal/platform"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -83,5 +84,26 @@ func TestTerminalLinkClickOpens(t *testing.T) {
 	in.MouseUp(b.X+5, b.Y+15, 0)
 	if opened != "https://example.com" {
 		t.Fatalf("opened = %q", opened)
+	}
+}
+
+// TestTerminalCursorIsText: the shell grid reads as text, with the pointing
+// hand only over an OSC 8 link.
+func TestTerminalCursorIsText(t *testing.T) {
+	_, win, in := inputFixture(t, terminalUI, 480, 320)
+	term := MustByID[*Terminal](win, "term")
+	term.SetCellSize(10, 20)
+	term.Fit(40, 10)
+	var got platform.Cursor
+	in.setCursor = func(c platform.Cursor) { got = c }
+	b := absoluteRect(term)
+	in.MouseMove(b.X+5, b.Y+15)
+	if got != platform.CursorText {
+		t.Fatalf("terminal cursor = %v, want CursorText", got)
+	}
+	term.FeedString("\x1b]8;;https://example.com\x1b\\hi\x1b]8;;\x1b\\")
+	in.MouseMove(b.X+6, b.Y+16)
+	if got != platform.CursorPointer {
+		t.Fatalf("terminal link cursor = %v, want CursorPointer", got)
 	}
 }

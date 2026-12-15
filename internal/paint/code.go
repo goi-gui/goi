@@ -113,25 +113,24 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if selA > selB {
 		selA, selB = selB, selA
 	}
-	shift := 0.0
-	if editable && c.Focused {
+	visible := int(box.H / st.LineHeight)
+	if visible < 1 {
+		visible = 1
+	}
+	maxScroll := float64(maxInt(len(lines)-visible, 0)) * st.LineHeight
+	if c.TextScroll > maxScroll {
+		c.TextScroll = maxScroll
+	}
+	if c.TextScroll < 0 {
+		c.TextScroll = 0
+	}
+	if editable && c.Focused && !c.ScrollFree {
 		caretLine := 0
 		for i, ln := range rawLines {
 			if c.Caret >= ln.Start && c.Caret <= ln.End {
 				caretLine = i
 				break
 			}
-		}
-		visible := int(box.H / st.LineHeight)
-		if visible < 1 {
-			visible = 1
-		}
-		maxScroll := float64(maxInt(len(rawLines)-visible, 0)) * st.LineHeight
-		if c.TextScroll > maxScroll {
-			c.TextScroll = maxScroll
-		}
-		if c.TextScroll < 0 {
-			c.TextScroll = 0
 		}
 		first := int(c.TextScroll/st.LineHeight + 0.5)
 		if caretLine < first {
@@ -141,8 +140,8 @@ func (l *List) paintCode(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			first = caretLine - visible + 1
 		}
 		c.TextScroll = float64(first) * st.LineHeight
-		shift = c.TextScroll
 	}
+	shift := c.TextScroll
 	for i, ln := range lines {
 		y := box.Y + float64(i)*st.LineHeight - shift
 		if y+st.LineHeight <= box.Y+1 || y >= box.Bottom() {

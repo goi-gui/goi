@@ -139,6 +139,9 @@ type Component struct {
 	// TextScroll is how far the value text is shifted left so the caret stays
 	// in view. Paint computes it; input reads it to map clicks back to indices.
 	TextScroll float64
+	// ScrollFree marks a Code view scrolled by the wheel away from the caret:
+	// paint keeps the view there until the caret moves or the text is edited.
+	ScrollFree bool
 	// SelAnchor is the fixed end of a text selection; -1 means none.
 	SelAnchor int
 	// SelectedIndex for tab bars and navigation.

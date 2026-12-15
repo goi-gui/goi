@@ -21,6 +21,7 @@ func (c *Component) Selection() (start, end int, ok bool) {
 // SelectAll selects the whole value.
 func (c *Component) SelectAll() {
 	n := len(c.Text.Get())
+	c.ScrollFree = false
 	if n == 0 {
 		c.SelAnchor, c.Caret = -1, 0
 		c.ResetCaretBlink()
@@ -45,6 +46,7 @@ func (c *Component) MoveCaret(to int, extend bool) {
 		c.SelAnchor = -1
 	}
 	c.Caret = to
+	c.ScrollFree = false
 	c.ResetCaretBlink()
 }
 
@@ -89,6 +91,7 @@ func (c *Component) clearText() {
 	c.ClearPreedit()
 	c.ResetCaretBlink()
 	c.TextScroll = 0
+	c.ScrollFree = false
 	c.Base().MarkDirty(DirtyLayout)
 }
 

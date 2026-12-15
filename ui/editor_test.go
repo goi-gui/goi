@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,6 +80,47 @@ func TestCodeClickCaretMatchesGlyphs(t *testing.T) {
 		if code.Caret != want {
 			t.Fatalf("click at x %.2f (stop %d) placed caret at %d, want %d", stop.X, stop.Index, code.Caret, want)
 		}
+	}
+}
+
+// TestCodeWheelScrollsView: the wheel scrolls an editable Code block, the
+// caret staying put does not snap the view back, and moving the caret does.
+func TestCodeWheelScrollsView(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 40; i++ {
+		fmt.Fprintf(&b, "line %02d\n", i)
+	}
+	_, win, in := inputFixture(t, fmt.Sprintf(`Window {
+	Column {
+		Code {
+			id:       code
+			language: text
+			editable: true
+			width:    300
+			height:   120
+			text:     %q
+		}
+	}
+}`, b.String()), 360, 200)
+	code := MustByID[*Code](win, "code")
+	box := paint.CodeBox(absoluteRect(code))
+	clickAt(in, box.X+20, box.Y+20)
+	in.MouseMove(box.X+20, box.Y+20)
+	in.Scroll(0, -1, false)
+	if code.TextScroll <= 0 {
+		t.Fatalf("wheel down over the editor left TextScroll = %v", code.TextScroll)
+	}
+	scrolled := code.TextScroll
+	l := &paint.List{}
+	l.Build(win.tree, 360, 200)
+	if code.TextScroll != scrolled {
+		t.Fatalf("paint pulled the view back from %v to %v", scrolled, code.TextScroll)
+	}
+	code.MoveCaret(len(code.Text.Get()), false)
+	l = &paint.List{}
+	l.Build(win.tree, 360, 200)
+	if code.TextScroll <= scrolled {
+		t.Fatalf("moving the caret did not bring it into view: scroll %v, was %v", code.TextScroll, scrolled)
 	}
 }
 
