@@ -511,3 +511,94 @@ func TestRichTextEditorSetSpans(t *testing.T) {
 		t.Fatalf("spans = %+v", spans)
 	}
 }
+
+func TestCodeLineClipboardShortcuts(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	Column {
+		Code {
+			id:       code
+			language: go
+			editable: true
+			text:     "one\ntwo\nthree"
+			width:    320
+			height:   140
+		}
+	}
+}`, 400, 300)
+	code := MustByID[*Code](win, "code")
+	box := paint.CodeBox(absoluteRect(code))
+	clickAt(in, box.X+200, box.Y+10)
+	var clip string
+	in.setClipboard = func(s string) { clip = s }
+	in.getClipboard = func() string { return clip }
+	code.MoveCaret(len("one\nt"), false)
+	in.key(tree.KeyC, Mods{Ctrl: true})
+	if clip != "two\n" {
+		t.Fatalf("Ctrl+C without selection copied %q, want line", clip)
+	}
+	code.MoveCaret(len("one\nt"), false)
+	in.key(tree.KeyX, Mods{Ctrl: true})
+	if clip != "two\n" || code.Text.Get() != "one\nthree" {
+		t.Fatalf("Ctrl+X without selection clip=%q text=%q", clip, code.Text.Get())
+	}
+}
+
+func TestCodeHoverEvent(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	Code {
+		id:       code
+		language: go
+		editable: true
+		text:     "package main\nfunc main() {}"
+		width:    320
+		height:   140
+	}
+}`, 400, 300)
+	code := MustByID[*Code](win, "code")
+	var events []CodeHoverEvent
+	code.OnHover(func(e CodeHoverEvent) { events = append(events, e) })
+	box := paint.CodeTextRect(code.M3(), absoluteRect(code))
+	in.MouseMove(box.X+8, box.Y+10)
+	if len(events) == 0 {
+		t.Fatal("mouse move over Code did not fire OnHover")
+	}
+	last := events[len(events)-1]
+	if !last.Inside || last.Offset < 0 {
+		t.Fatalf("hover event = %+v, want inside with offset", last)
+	}
+	in.MouseLeave()
+	if len(events) < 2 || events[len(events)-1].Inside {
+		t.Fatalf("MouseLeave did not end Code hover: %+v", events)
+	}
+}
+
+func TestCaptureKeyRunsBeforeField(t *testing.T) {
+	_, win, in := inputFixture(t, `Window {
+	Code {
+		id:       code
+		language: go
+		editable: true
+		text:     "a"
+		width:    320
+		height:   140
+	}
+}`, 400, 300)
+	code := MustByID[*Code](win, "code")
+	box := paint.CodeBox(absoluteRect(code))
+	clickAt(in, box.X+8, box.Y+10)
+	fired := false
+	win.CaptureKey(func(e KeyEvent) bool {
+		if e.Key == tree.KeyEnter {
+			fired = true
+			return true
+		}
+		return false
+	})
+	in.key(tree.KeyEnter, Mods{})
+	if !fired {
+		t.Fatal("CaptureKey handler did not run")
+	}
+	if code.Text.Get() != "a" {
+		t.Fatalf("captured Enter still edited Code: %q", code.Text.Get())
+	}
+}

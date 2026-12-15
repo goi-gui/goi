@@ -12,14 +12,15 @@ import (
 // Window wraps a live node tree. Its methods must only be called from the UI
 // goroutine (inside Bind or via App.Post).
 type Window struct {
-	tree      *tree.Tree
-	app       *App
-	title     string
-	width     int
-	height    int
-	binding   func(*Window) error
-	keys      tree.Event[tree.KeyEvent]
-	shortcuts []shortcutBinding
+	tree       *tree.Tree
+	app        *App
+	title      string
+	width      int
+	height     int
+	binding    func(*Window) error
+	keys       tree.Event[tree.KeyEvent]
+	keyCapture []func(tree.KeyEvent) bool
+	shortcuts  []shortcutBinding
 	// menuMu guards menuHandlers, which native menu item clicks read.
 	menuMu       sync.Mutex
 	menuHandlers map[string]func()
@@ -164,6 +165,19 @@ func (w *Window) OnLifecycle(fn func(paused bool)) { w.lifecycle = fn }
 // OnKey subscribes to key presses in this window, whether or not a text field
 // has focus. A drawer or a dialog uses it to close on Escape.
 func (w *Window) OnKey(fn func(KeyEvent)) (off func()) { return w.keys.On(fn) }
+
+// CaptureKey registers a key handler that runs before shortcuts and field
+// editing and can consume the press by returning true. It is meant for modal
+// editor UI such as an IntelliSense popup; Bind clears it on every run.
+func (w *Window) CaptureKey(fn func(KeyEvent) bool) (off func()) {
+	idx := len(w.keyCapture)
+	w.keyCapture = append(w.keyCapture, fn)
+	return func() {
+		if idx >= 0 && idx < len(w.keyCapture) {
+			w.keyCapture[idx] = nil
+		}
+	}
+}
 
 // OnDropFile subscribes to files the operating system drops on the window
 // outside every DropTarget. A drop inside a DropTarget with an onDropFile

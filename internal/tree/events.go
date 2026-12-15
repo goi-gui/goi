@@ -128,6 +128,18 @@ func (c *Component) OnEdit(fn func(string)) (off func()) { return c.Edit.On(fn) 
 // value is the caret's byte offset in the block's text.
 func (c *Code) OnCaretChange(fn func(int)) (off func()) { return c.CaretChange.On(fn) }
 
+// CodeHoverEvent is a pointer moving over a Code block's text. Offset is the
+// byte offset under the pointer, or -1 when Inside is false.
+type CodeHoverEvent struct {
+	Offset int
+	X, Y   float64
+	Inside bool
+}
+
+// OnHover subscribes to pointer movement over a Code block's text. Handlers
+// run only when the hovered byte offset changes or the pointer enters/leaves.
+func (c *Code) OnHover(fn func(CodeHoverEvent)) (off func()) { return c.Hover.On(fn) }
+
 // OnSubmit subscribes to Enter presses in a text field.
 func (c *Component) OnSubmit(fn func(string)) (off func()) { return c.Submit.On(fn) }
 

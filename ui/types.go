@@ -290,13 +290,14 @@ type (
 
 // Event types.
 type (
-	ClickEvent    = tree.ClickEvent
-	SortOrder     = tree.SortOrder
-	CellEditEvent = tree.CellEditEvent
-	KeyEvent      = tree.KeyEvent
-	Mods          = tree.Mods
-	FocusEvent    = tree.FocusEvent
-	ScrollEvent   = tree.ScrollEvent
+	ClickEvent     = tree.ClickEvent
+	SortOrder      = tree.SortOrder
+	CellEditEvent  = tree.CellEditEvent
+	KeyEvent       = tree.KeyEvent
+	CodeHoverEvent = tree.CodeHoverEvent
+	Mods           = tree.Mods
+	FocusEvent     = tree.FocusEvent
+	ScrollEvent    = tree.ScrollEvent
 )
 
 // Keys.

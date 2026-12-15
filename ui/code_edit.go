@@ -31,6 +31,68 @@ func codeLineBounds(s string, line int) (start, end int, ok bool) {
 
 func codeLineCount(s string) int { return strings.Count(s, "\n") + 1 }
 
+// codeCopyLine returns the line under pos, including its trailing newline when
+// it has one, for Ctrl+C with no selection.
+func codeCopyLine(s string, pos int) string {
+	if s == "" {
+		return ""
+	}
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > len(s) {
+		pos = len(s)
+	}
+	start := strings.LastIndexByte(s[:pos], '\n') + 1
+	if start >= len(s) {
+		return ""
+	}
+	end := len(s)
+	if n := strings.IndexByte(s[start:], '\n'); n >= 0 {
+		end = start + n + 1
+	}
+	return s[start:end]
+}
+
+// codeCutLine removes the line under pos and returns its clipboard text, the
+// new text and the caret offset for Ctrl+X with no selection.
+func codeCutLine(s string, pos int) (line, out string, caret int, ok bool) {
+	if s == "" {
+		return "", s, 0, false
+	}
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > len(s) {
+		pos = len(s)
+	}
+	start := strings.LastIndexByte(s[:pos], '\n') + 1
+	if start >= len(s) {
+		// Caret is on the empty line after a final newline: remove that newline.
+		if start > 0 {
+			return "", s[:start-1], start - 1, true
+		}
+		return "", s, 0, false
+	}
+	end := len(s)
+	hasNL := false
+	if n := strings.IndexByte(s[start:], '\n'); n >= 0 {
+		end = start + n + 1
+		hasNL = true
+	}
+	line = s[start:end]
+	cutStart, cutEnd := start, end
+	if !hasNL && start > 0 {
+		cutStart = start - 1
+	}
+	out = s[:cutStart] + s[cutEnd:]
+	caret = cutStart
+	if caret > len(out) {
+		caret = len(out)
+	}
+	return line, out, caret, true
+}
+
 func codeCaretLineCol(s string, caret, tabs int) (line, col int) {
 	if caret < 0 {
 		caret = 0

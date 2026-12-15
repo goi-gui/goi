@@ -1778,6 +1778,8 @@ type Code struct {
 	// CaretChange fires with the new byte offset whenever the caret moves,
 	// including clicks, keyboard movement and edits.
 	CaretChange Event[int]
+	// Hover fires when the pointer moves onto a different text offset or leaves.
+	Hover Event[CodeHoverEvent]
 	// ExtraCarets are additional byte offsets edited together with the primary
 	// caret, and BoxSelect marks a rectangular column selection between the
 	// anchor and caret cells.

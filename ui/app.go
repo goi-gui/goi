@@ -387,6 +387,7 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 func (w *Window) Bind(fn func(*Window) error) error {
 	w.binding = fn
 	w.shortcuts = nil
+	w.keyCapture = nil
 	w.menuMu.Lock()
 	w.menuHandlers = nil
 	w.menuMu.Unlock()

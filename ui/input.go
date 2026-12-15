@@ -27,6 +27,11 @@ type interactor struct {
 	// mouseNodes are the GestureDetectors under the pointer, innermost first, so
 	// a move can tell which one it entered or left.
 	mouseNodes []*tree.GestureDetector
+	// Code hover state: the block under the pointer and the last text offset
+	// reported to it, so OnHover fires only when the token changes.
+	hoverCode       *tree.Code
+	hoverCodeOffset int
+	hoverCodeInside bool
 	// pressX/Y remember where the button went down, for sliders.
 	pressX, pressY float64
 	// dragging marks a slider drag.
@@ -981,6 +986,7 @@ func (i *interactor) MouseMove(x, y float64) {
 	hit := i.hit(x, y)
 	i.hoverSubmenus(hit)
 	i.trackMouse(hit, x, y)
+	i.updateCodeHover(hit, x, y)
 	if i.seekNode != nil {
 		if m, ok := tree.MediaNode(i.seekNode); ok {
 			i.scrubTo(i.seekNode, m, x)
@@ -2240,6 +2246,46 @@ func chartCategoryAt(c *tree.Chart, r tree.Rect, x, y float64) (int, bool) {
 		}
 	}
 	return best, true
+}
+
+// updateCodeHover reports pointer movement over a Code block's text through its
+// OnHover event, only when the byte offset or inside state changes.
+func (i *interactor) updateCodeHover(hit tree.Node, x, y float64) {
+	var code *tree.Code
+	for n := hit; n != nil; n = n.Base().Parent() {
+		if c, ok := n.(*tree.Code); ok {
+			code = c
+			break
+		}
+	}
+	if code != i.hoverCode {
+		if i.hoverCode != nil {
+			i.hoverCode.Hover.Emit(tree.CodeHoverEvent{Offset: -1, Inside: false})
+		}
+		i.hoverCode = code
+		i.hoverCodeOffset = -1
+		i.hoverCodeInside = false
+	}
+	if code == nil {
+		return
+	}
+	f := &code.Component
+	box := paint.CodeTextRect(f, absoluteRect(code))
+	inside := x >= box.X && x <= box.Right() && y >= box.Y && y <= box.Bottom()
+	if !inside {
+		if i.hoverCodeInside {
+			i.hoverCodeInside = false
+			i.hoverCodeOffset = -1
+			code.Hover.Emit(tree.CodeHoverEvent{Offset: -1, X: x, Y: y, Inside: false})
+		}
+		return
+	}
+	offset := i.areaIndexAt(f, x, y)
+	if !i.hoverCodeInside || offset != i.hoverCodeOffset {
+		i.hoverCodeInside = true
+		i.hoverCodeOffset = offset
+		code.Hover.Emit(tree.CodeHoverEvent{Offset: offset, X: x, Y: y, Inside: true})
+	}
 }
 
 // updateChartHover hands every chart the point under the pointer. It runs on
@@ -4027,6 +4073,7 @@ func (i *interactor) MouseLeave() {
 		i.showScrollbar(i.hoverScroll)
 		i.hoverScroll = nil
 	}
+	i.updateCodeHover(nil, 0, 0)
 	i.hover = nil
 	if len(i.mouseNodes) > 0 {
 		ev := tree.MouseEvent{X: i.cursorX, Y: i.cursorY}
@@ -4118,6 +4165,18 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 	}
 	if i.app.win != nil {
 		i.app.win.keys.Emit(tree.KeyEvent{Key: k, Mods: mods})
+		captured := false
+		for _, fn := range i.app.win.keyCapture {
+			if fn != nil && fn(tree.KeyEvent{Key: k, Mods: mods}) {
+				captured = true
+				break
+			}
+		}
+		if captured {
+			i.syncPaletteFocus()
+			i.markDirty()
+			return
+		}
 		if i.app.win.handleShortcut(k, mods) {
 			i.syncPaletteFocus()
 			i.markDirty()
@@ -4320,12 +4379,25 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		}
 	case tree.KeyC:
 		if ctrl {
-			i.copySelection(f)
+			if !i.copySelection(f) {
+				if code, ok := f.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
+					!code.ReadOnly.Get() && !code.Disabled.Get() {
+					if line := codeCopyLine(f.Text.Get(), f.Caret); line != "" {
+						i.putClipboard(line)
+					}
+				}
+			}
 		}
 	case tree.KeyX:
 		if ctrl {
 			if i.copySelection(f) {
 				i.deleteSelection(f)
+			} else if code, ok := f.Base().Node().(*tree.Code); ok && code.Editable.Get() &&
+				!code.ReadOnly.Get() && !code.Disabled.Get() {
+				if line, out, caret, ok := codeCutLine(f.Text.Get(), f.Caret); ok {
+					i.putClipboard(line)
+					i.applyEdit(f, out, caret)
+				}
 			}
 		}
 	case tree.KeyV:
