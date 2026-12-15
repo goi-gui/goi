@@ -28,7 +28,10 @@ type Window struct {
 	// lifecycle is the app's callback for foreground changes, registered in
 	// Bind. The driver calls it from the UI goroutine.
 	lifecycle func(paused bool)
-	dropFiles tree.Event[tree.DropFileEvent]
+	// shortcutClick handles dynamic/static launcher shortcut taps; nil routes
+	// the URL through Router.
+	shortcutClick func(id, url string)
+	dropFiles     tree.Event[tree.DropFileEvent]
 
 	// customColors holds the names the app defined with SetCustomColor, and
 	// missingColors the names a design used that nobody defined, so the warning

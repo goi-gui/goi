@@ -143,10 +143,13 @@ func ensureAndroidExtras(cfg config, project androidProject) error {
 	}
 
 	widgetFiles := map[string]string{
-		filepath.Join(javaDir, "GoiWidgetProvider.java"):    androidWidgetProviderSource(cfg.ID),
-		filepath.Join(res, "layout", "goi_widget.xml"):      androidWidgetLayoutXML(cfg),
-		filepath.Join(res, "drawable", "goi_widget_bg.xml"): androidWidgetBackgroundXML(),
-		filepath.Join(res, "xml", "goi_widget_info.xml"):    androidWidgetInfoXML(),
+		filepath.Join(javaDir, "GoiWidgetProvider.java"):         androidWidgetProviderSource(cfg.ID),
+		filepath.Join(javaDir, "GoiWidgetConfigActivity.java"):   androidWidgetConfigActivitySource(cfg.ID),
+		filepath.Join(res, "layout", "goi_widget.xml"):           androidWidgetLayoutXML(cfg),
+		filepath.Join(res, "layout", "goi_widget_config.xml"):    androidWidgetConfigLayoutXML(),
+		filepath.Join(res, "drawable", "goi_widget_bg.xml"):      androidWidgetBackgroundXML(),
+		filepath.Join(res, "drawable", "goi_widget_bg_dark.xml"): androidWidgetBackgroundDarkXML(),
+		filepath.Join(res, "xml", "goi_widget_info.xml"):         androidWidgetInfoXML(cfg.ID),
 	}
 	for path, content := range widgetFiles {
 		if err := managedGeneratedFile(path, content, !cfg.Android.Widget); err != nil {
@@ -198,24 +201,211 @@ package ` + id + `;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.net.Uri;
 import android.widget.RemoteViews;
 
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
 public class GoiWidgetProvider extends AppWidgetProvider {
+    static final String PREFS = "goi_widget_state";
+    static final String ACTION_REFRESH = "goi.widget.REFRESH";
+
+    static void applyUpdate(Context context, String raw) {
+        try {
+            JSONObject req = new JSONObject(raw);
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            SharedPreferences.Editor edit = prefs.edit();
+            if ("clear".equals(req.optString("op", ""))) {
+                edit.clear();
+            } else {
+                edit.putString("label", req.optString("label", ""));
+                edit.putString("text", req.optString("text", ""));
+                edit.putString("actionLabel", req.optString("actionLabel", ""));
+                edit.putString("actionURL", req.optString("actionURL", ""));
+                edit.putString("secondaryText", req.optString("secondaryText", ""));
+                edit.putBoolean("dark", req.optBoolean("dark", false));
+                edit.putInt("accent", req.optInt("accentColor", 0));
+            }
+            edit.commit();
+            updateAll(context);
+        } catch (Exception ignored) {
+        }
+    }
+
+    static void updateAll(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        if (manager == null) {
+            return;
+        }
+        ComponentName name = new ComponentName(context, GoiWidgetProvider.class);
+        int[] ids = manager.getAppWidgetIds(name);
+        for (int id : ids) {
+            updateOne(context, manager, id);
+        }
+    }
+
+    static String expandTokens(Context context, String text) {
+        if (text == null) {
+            return "";
+        }
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        int count = prefs.getInt("count", 0);
+        String date = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+        String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
+        return text.replace("{date}", date).replace("{time}", time).replace("{count}", String.valueOf(count));
+    }
+
+    static PendingIntent launchIntent(Context context, String url) {
+        Intent intent;
+        if (url != null && !url.isEmpty()) {
+            intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.setClass(context, MainActivity.class);
+        } else {
+            intent = new Intent(context, MainActivity.class);
+            intent.setAction(Intent.ACTION_MAIN);
+            intent.addCategory(Intent.CATEGORY_LAUNCHER);
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(context, url == null ? 0 : url.hashCode(), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static void updateOne(Context context, AppWidgetManager manager, int widgetId) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String defaultLabel = context.getApplicationInfo().loadLabel(context.getPackageManager()).toString();
+        String label = expandTokens(context, prefs.getString("label", defaultLabel));
+        if (label.isEmpty()) {
+            label = defaultLabel;
+        }
+        String text = expandTokens(context, prefs.getString("text", "Tap to open"));
+        String actionLabel = prefs.getString("actionLabel", "");
+        if (actionLabel.isEmpty()) {
+            actionLabel = "Open";
+        }
+        String actionURL = prefs.getString("actionURL", "");
+        String secondary = expandTokens(context, prefs.getString("secondaryText", ""));
+        boolean dark = prefs.getBoolean("dark", false);
+        int accent = prefs.getInt("accent", 0);
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.goi_widget);
+        views.setTextViewText(R.id.goi_widget_label, label);
+        views.setTextViewText(R.id.goi_widget_text, text);
+        views.setTextViewText(R.id.goi_widget_action, actionLabel);
+        views.setTextViewText(R.id.goi_widget_refresh, "Refresh");
+        views.setInt(R.id.goi_widget_root, "setBackgroundResource",
+                dark ? R.drawable.goi_widget_bg_dark : R.drawable.goi_widget_bg);
+        int titleColor = Color.parseColor(dark ? "#E6E0E9" : "#FFFFFFFF");
+        int bodyColor = Color.parseColor(dark ? "#CAC4D0" : "#CCFFFFFF");
+        views.setTextColor(R.id.goi_widget_label, titleColor);
+        views.setTextColor(R.id.goi_widget_text, bodyColor);
+        views.setTextColor(R.id.goi_widget_secondary, bodyColor);
+        views.setViewVisibility(R.id.goi_widget_secondary, secondary.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
+        if (!secondary.isEmpty()) {
+            views.setTextViewText(R.id.goi_widget_secondary, secondary);
+        }
+        if (accent != 0) {
+            int color = Color.argb((accent >> 24) & 255, (accent >> 16) & 255, (accent >> 8) & 255, accent & 255);
+            views.setTextColor(R.id.goi_widget_action, color);
+        }
+        views.setOnClickPendingIntent(R.id.goi_widget_root, launchIntent(context, ""));
+        views.setOnClickPendingIntent(R.id.goi_widget_action, launchIntent(context, actionURL));
+        Intent refresh = new Intent(context, GoiWidgetProvider.class);
+        refresh.setAction(ACTION_REFRESH);
+        PendingIntent refreshPending = PendingIntent.getBroadcast(context, 2001, refresh,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        views.setOnClickPendingIntent(R.id.goi_widget_refresh, refreshPending);
+        manager.updateAppWidget(widgetId, views);
+    }
+
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] appWidgetIds) {
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.goi_widget);
-        Intent launch = new Intent(context, MainActivity.class);
-        launch.setAction(Intent.ACTION_MAIN);
-        launch.addCategory(Intent.CATEGORY_LAUNCHER);
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent pending = PendingIntent.getActivity(context, 0, launch,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        views.setOnClickPendingIntent(R.id.goi_widget_root, pending);
-        for (int id : appWidgetIds) {
-            manager.updateAppWidget(id, views);
+        updateAll(context);
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent != null && ACTION_REFRESH.equals(intent.getAction())) {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            prefs.edit().putInt("count", prefs.getInt("count", 0) + 1).commit();
+            updateAll(context);
+            return;
         }
+        super.onReceive(context, intent);
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int widgetId, android.os.Bundle newOptions) {
+        updateOne(context, manager, widgetId);
+    }
+}
+`
+}
+
+func androidWidgetConfigActivitySource(id string) string {
+	return `// ` + androidGeneratedMark + `
+package ` + id + `;
+
+import android.app.Activity;
+import android.appwidget.AppWidgetManager;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+
+public class GoiWidgetConfigActivity extends Activity {
+    private int widgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setResult(RESULT_CANCELED);
+        Intent launch = getIntent();
+        if (launch != null) {
+            widgetId = launch.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+        }
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish();
+            return;
+        }
+        setContentView(R.layout.goi_widget_config);
+        SharedPreferences prefs = getSharedPreferences(GoiWidgetProvider.PREFS, MODE_PRIVATE);
+        EditText label = findViewById(R.id.goi_widget_config_label);
+        EditText text = findViewById(R.id.goi_widget_config_text);
+        EditText action = findViewById(R.id.goi_widget_config_action);
+        EditText url = findViewById(R.id.goi_widget_config_url);
+        CheckBox dark = findViewById(R.id.goi_widget_config_dark);
+        label.setText(prefs.getString("label", ""));
+        text.setText(prefs.getString("text", "Tap to open"));
+        action.setText(prefs.getString("actionLabel", "Open"));
+        url.setText(prefs.getString("actionURL", ""));
+        dark.setChecked(prefs.getBoolean("dark", false));
+        Button save = findViewById(R.id.goi_widget_config_save);
+        Button cancel = findViewById(R.id.goi_widget_config_cancel);
+        save.setOnClickListener(v -> {
+            prefs.edit()
+                    .putString("label", label.getText().toString())
+                    .putString("text", text.getText().toString())
+                    .putString("actionLabel", action.getText().toString())
+                    .putString("actionURL", url.getText().toString())
+                    .putBoolean("dark", dark.isChecked())
+                    .apply();
+            GoiWidgetProvider.updateAll(this);
+            Intent result = new Intent();
+            result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
+            setResult(RESULT_OK, result);
+            finish();
+        });
+        cancel.setOnClickListener(v -> finish());
     }
 }
 `
@@ -262,6 +452,95 @@ func androidWidgetLayoutXML(cfg config) string {
         android:text="` + xmlEscape(text) + `"
         android:textColor="#CCFFFFFF"
         android:textSize="12sp" />
+    <TextView
+        android:id="@+id/goi_widget_secondary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:visibility="gone"
+        android:textColor="#CCFFFFFF"
+        android:textSize="11sp" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/goi_widget_action"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:padding="6dp"
+            android:text="Open"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/goi_widget_refresh"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:padding="6dp"
+            android:text="Refresh"
+            android:textColor="#CCFFFFFF"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>
+`
+}
+
+func androidWidgetConfigLayoutXML() string {
+	return `<?xml version="1.0" encoding="utf-8"?>
+<!-- ` + androidGeneratedMark + ` -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+    <EditText
+        android:id="@+id/goi_widget_config_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Title" />
+    <EditText
+        android:id="@+id/goi_widget_config_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Text ({date}, {time}, {count} allowed)" />
+    <EditText
+        android:id="@+id/goi_widget_config_action"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Button label" />
+    <EditText
+        android:id="@+id/goi_widget_config_url"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Button URL (optional)" />
+    <CheckBox
+        android:id="@+id/goi_widget_config_dark"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Dark theme" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <Button
+            android:id="@+id/goi_widget_config_cancel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Cancel" />
+        <Button
+            android:id="@+id/goi_widget_config_save"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Save" />
+    </LinearLayout>
 </LinearLayout>
 `
 }
@@ -277,18 +556,30 @@ func androidWidgetBackgroundXML() string {
 `
 }
 
-func androidWidgetInfoXML() string {
+func androidWidgetBackgroundDarkXML() string {
+	return `<?xml version="1.0" encoding="utf-8"?>
+<!-- ` + androidGeneratedMark + ` -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#1D1B20" />
+    <corners android:radius="16dp" />
+</shape>
+`
+}
+
+func androidWidgetInfoXML(id string) string {
 	return `<?xml version="1.0" encoding="utf-8"?>
 <!-- ` + androidGeneratedMark + ` -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="110dp"
-    android:minHeight="40dp"
+    android:minHeight="60dp"
     android:minResizeWidth="110dp"
-    android:minResizeHeight="40dp"
+    android:minResizeHeight="60dp"
     android:targetCellWidth="2"
-    android:targetCellHeight="1"
-    android:updatePeriodMillis="0"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/goi_widget"
+    android:configure="` + id + `.GoiWidgetConfigActivity"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />
 `
@@ -347,11 +638,20 @@ func patchAndroidExtrasManifest(path string, shortcuts, widget bool) error {
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="goi.widget.REFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/goi_widget_info" />
         </receiver>
+        <activity
+            android:name=".GoiWidgetConfigActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         ` + androidWidgetEnd + "\n"
 		at := strings.Index(text, "</application>")
 		if at < 0 {

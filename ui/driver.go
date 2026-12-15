@@ -258,6 +258,9 @@ func (a *App) frame() {
 	if a.dispatchPush() {
 		a.needsFrame = true
 	}
+	if a.dispatchShortcutClicks() {
+		a.needsFrame = true
+	}
 	d, ok := a.driver.(*gpuDriver)
 	if !ok || d == nil || a.win == nil {
 		return

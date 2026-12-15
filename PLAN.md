@@ -321,13 +321,13 @@ noktaların somut yapılacaklar listesidir.
 
 ### 5.4 Android Kısayolları ve Widget
 
-- [ ] **5.4.1 Dinamik ve derin bağlantılı kısayollar**
+- [x] **5.4.1 Dinamik ve derin bağlantılı kısayollar**
   - Çalışma zamanında dinamik kısayol ekleme/güncelleme (`ShortcutManager`).
   - Her kısayolun URL'sini goi `Router` rotasına bağlama ve başlangıç ekranı
     yerine ilgili ekrana açılma.
   - Kısayol etiket/ikon güncellemelerinde kaynak dosya yenileme.
 
-- [ ] **5.4.2 Canlı widget**
+- [x] **5.4.2 Canlı widget**
   - Widget içeriğini Go tarafından güncelleme (RemoteViews/WorkManager veya
     uygun periyodik mekanizma); tarih/sayaç/son veri gibi dinamik alanlar.
   - Widget tıklama alanları: tek aksiyon yerine birden fazla buton/hedef.

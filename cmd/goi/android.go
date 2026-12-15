@@ -1713,6 +1713,15 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     // goiJobRequest is the next persistent job schedule/cancel request as JSON.
     private static native String goiJobRequest();
 
+    // goiShortcutRequest is the next dynamic ShortcutManager request as JSON.
+    private static native String goiShortcutRequest();
+
+    // goiWidgetRequest is the next live home-screen widget update as JSON.
+    private static native String goiWidgetRequest();
+
+    // goiShortcutClick carries a dynamic shortcut tap (id, url) to Go.
+    private static native void goiShortcutClick(String id, String url);
+
     // goiFileRequest is the picker request, "mime\n1" for several files and
     // "mime\n0" for one, or null.
     private static native String goiFileRequest();
@@ -2240,6 +2249,80 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         systemPollHandler.postDelayed(activeLocationTimeout, 15000);
     }
 
+    // handleDynamicShortcut applies one ShortcutManager operation queued by
+    // ui.SetDynamicShortcuts/AddDynamicShortcut/Remove/Clear.
+    private void handleDynamicShortcut(String raw) {
+        try {
+            JSONObject req = new JSONObject(raw);
+            String op = req.optString("op", "");
+            android.content.pm.ShortcutManager manager =
+                    (android.content.pm.ShortcutManager) getSystemService(SHORTCUT_SERVICE);
+            if (manager == null) {
+                return;
+            }
+            if ("clear".equals(op)) {
+                manager.removeAllDynamicShortcuts();
+                return;
+            }
+            if ("remove".equals(op)) {
+                JSONArray ids = req.optJSONArray("ids");
+                List<String> list = new ArrayList<>();
+                if (ids != null) {
+                    for (int i = 0; i < ids.length(); i++) {
+                        list.add(ids.optString(i));
+                    }
+                }
+                if (!list.isEmpty()) {
+                    manager.removeDynamicShortcuts(list);
+                }
+                return;
+            }
+            JSONArray arr = req.optJSONArray("shortcuts");
+            if (arr == null) {
+                return;
+            }
+            List<android.content.pm.ShortcutInfo> infos = new ArrayList<>();
+            int max = manager.getMaxShortcutCountPerActivity();
+            int iconRes = getApplicationInfo().icon;
+            for (int i = 0; i < arr.length() && infos.size() < max; i++) {
+                JSONObject sc = arr.optJSONObject(i);
+                if (sc == null) continue;
+                String id = sc.optString("id", "");
+                String label = sc.optString("shortLabel", id);
+                String longLabel = sc.optString("longLabel", label);
+                String url = sc.optString("url", "goi://shortcuts/" + id);
+                String iconName = sc.optString("icon", "");
+                int useIcon = iconRes;
+                if (!iconName.isEmpty()) {
+                    int res = getResources().getIdentifier(iconName, "drawable", getPackageName());
+                    if (res == 0) {
+                        res = getResources().getIdentifier(iconName, "mipmap", getPackageName());
+                    }
+                    if (res != 0) {
+                        useIcon = res;
+                    }
+                }
+                Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                intent.setClass(this, MainActivity.class);
+                intent.putExtra("goi_shortcut_id", id);
+                intent.putExtra("goi_shortcut_url", url);
+                android.content.pm.ShortcutInfo.Builder builder =
+                        new android.content.pm.ShortcutInfo.Builder(this, id)
+                                .setShortLabel(label)
+                                .setLongLabel(longLabel)
+                                .setIntent(intent)
+                                .setIcon(android.graphics.drawable.Icon.createWithResource(this, useIcon));
+                infos.add(builder.build());
+            }
+            if ("add".equals(op) && infos.size() == 1) {
+                manager.pushDynamicShortcut(infos.get(0));
+            } else {
+                manager.setDynamicShortcuts(infos);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     // handleBackgroundJobRequest schedules or cancels a persisted job wake-up
     // through JobScheduler. GoiJobService starts the activity so the Go runtime
     // can resume the job when the process was dead.
@@ -2425,6 +2508,14 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 while ((jobReq = goiJobRequest()) != null) {
                     handleBackgroundJobRequest(jobReq);
                 }
+                String shortcutReq;
+                while ((shortcutReq = goiShortcutRequest()) != null) {
+                    handleDynamicShortcut(shortcutReq);
+                }
+                String widgetReq;
+                while ((widgetReq = goiWidgetRequest()) != null) {
+                    GoiWidgetProvider.applyUpdate(this, widgetReq);
+                }
                 String pick = goiFileRequest();
                 if (pick != null) {
                     openFilePicker(pick);
@@ -2467,6 +2558,18 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         }
         if (pushRoute != null && !pushRoute.isEmpty()) {
             goiPushClick(pushRoute);
+        }
+        String shortcutID = intent.getStringExtra("goi_shortcut_id");
+        if (shortcutID != null && !shortcutID.isEmpty()) {
+            String shortcutURL = intent.getStringExtra("goi_shortcut_url");
+            if (shortcutURL == null && intent.getData() != null) {
+                shortcutURL = intent.getData().toString();
+            }
+            if (shortcutURL == null) {
+                shortcutURL = "";
+            }
+            goiShortcutClick(shortcutID, shortcutURL);
+            return;
         }
         String action = intent.getAction();
         if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {

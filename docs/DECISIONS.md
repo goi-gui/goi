@@ -4193,3 +4193,13 @@ second deadline covers an app that never draws.
   JobScheduler requests (goiJobRequest) whose service starts the app; Android
   background activity restrictions mean force-stopped wake resumes on next open.
   Closing the app clears live tasks; desktop/iOS have clear no-service behavior.
+
+- **Dynamic shortcuts and the live widget are generated Android bridges.**
+  ui queues ShortcutManager set/add/remove/clear JSON (goiShortcutRequest) and
+  widget state updates (goiWidgetRequest); GoiWidgetProvider persists state in
+  SharedPreferences, expands {date}/{time}/{count} tokens, renders RemoteViews
+  light/dark with multiple click targets (root, action URL, refresh), and adds
+  GoiWidgetConfigActivity. Dynamic shortcut intents carry an ID/URL extra and
+  call goiShortcutClick; App frame dispatches to Window.OnShortcutClick or
+  automatically Router.OpenURL(url). Static shortcut XML, generated widget
+  provider/config/layouts/drawables and manifest blocks are managed files.
