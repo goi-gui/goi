@@ -4319,3 +4319,11 @@ second deadline covers an app that never draws.
   media-overlay defaults keep their intentional M3 treatment. Chart labels over
   filled tiles, funnel stages and heatmap cells use the same algorithm, and
   children inside a custom-filled container inherit its background context.
+
+- **The terminal light ANSI palette follows the terminal background, not the
+  scheme.** A light theme can still give a Terminal an authored dark
+  `background` (#111318); mapping its ANSI colours to the light palette there
+  darkened bright hues against black, so paint checks the actual resolved
+  background luminance before remapping. The usual xterm colours stay on dark
+  terminals in either scheme, while a default light terminal gets the readable
+  light palette.

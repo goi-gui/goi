@@ -940,12 +940,13 @@ func TestListItemPaddingInsetsContent(t *testing.T) {
 	}
 }
 
-// TestTerminalLightPalette: an ANSI green in a light scheme uses the readable
-// light palette, while the dark scheme keeps the usual xterm colours.
+// TestTerminalLightPalette: an ANSI green on a light terminal background uses
+// the readable light palette, while a dark background keeps the usual xterm
+// colours whichever scheme the window uses.
 func TestTerminalLightPalette(t *testing.T) {
-	build := func(theme *m3.Theme) uint32 {
+	build := func(theme *m3.Theme, extra string) uint32 {
 		tr, diag := tree.BuildSource([]byte(`Window {
-			Terminal { id: t width: 300 height: 100 }
+			Terminal { id: t width: 300 height: 100 `+extra+` }
 		}`), nil)
 		if !diag.Empty() {
 			t.Fatalf("%v", diag)
@@ -964,11 +965,14 @@ func TestTerminalLightPalette(t *testing.T) {
 		t.Fatal("green run was not painted")
 		return 0
 	}
-	if got := build(m3.Light()); got != 0x1a7f37ff {
+	if got := build(m3.Light(), ""); got != 0x1a7f37ff {
 		t.Fatalf("light ANSI green = %08x, want 1a7f37ff", got)
 	}
-	if got := build(m3.Dark()); got != 0x00cd00ff {
+	if got := build(m3.Dark(), ""); got != 0x00cd00ff {
 		t.Fatalf("dark ANSI green = %08x, want 00cd00ff", got)
+	}
+	if got := build(m3.Light(), "background: #111318"); got != 0x00cd00ff {
+		t.Fatalf("ANSI green on an authored dark background = %08x, want 00cd00ff", got)
 	}
 }
 

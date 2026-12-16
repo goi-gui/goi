@@ -112,7 +112,10 @@ func (l *List) paintTerminal(c *tree.Component, r tree.Rect, clip tree.Rect) {
 				run = append(run, []rune(c.Comb)...)
 			}
 			draw := cell
-			if !l.Theme.Dark {
+			// Pick the ANSI palette by the actual terminal background, not
+			// just the scheme: a light theme can still give a terminal a dark
+			// authored background, and its bright palette belongs there.
+			if relativeLuminance(bg) > 0.5 {
 				draw.FG = tree.TerminalThemeColor(cell.FG, false)
 				draw.BG = tree.TerminalThemeColor(cell.BG, false)
 			}
