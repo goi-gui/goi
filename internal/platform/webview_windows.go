@@ -467,12 +467,13 @@ type winWebview struct {
 	message func(string)
 	scale   float32
 
-	ready   bool
-	initHR  int32
-	x, y    float64
-	w, h    float64
-	visible bool
-	closed  bool
+	ready                      bool
+	initHR                     int32
+	x, y                       float64
+	w, h                       float64
+	clipX, clipY, clipW, clipH float64
+	visible                    bool
+	closed                     bool
 }
 
 var putZoom func(unsafe.Pointer, float64) uintptr
@@ -584,7 +585,7 @@ func (w *winWebview) create() error {
 			return 0
 		}))
 	}
-	w.SetBounds(w.x, w.y, w.w, w.h)
+	w.SetBounds(w.x, w.y, w.w, w.h, w.clipX, w.clipY, w.clipW, w.clipH)
 	return nil
 }
 
@@ -710,11 +711,13 @@ func (o *messageArgsObj) tryMessageAsString(out *unsafe.Pointer) int32 {
 
 // --- Webview interface ------------------------------------------------------
 
-func (w *winWebview) SetBounds(x, y, width, height float64) {
+func (w *winWebview) SetBounds(x, y, width, height, clipX, clipY, clipW, clipH float64) {
 	w.x, w.y, w.w, w.h = x, y, width, height
+	w.clipX, w.clipY, w.clipW, w.clipH = clipX, clipY, clipW, clipH
 	if w.ctrl == nil {
 		return
 	}
+	x, y, width, height = clipWebviewRect(x, y, width, height, clipX, clipY, clipW, clipH)
 	if !w.visible || width <= 0 || height <= 0 {
 		w.ctrl.putVisible(0)
 		return
@@ -731,7 +734,7 @@ func (w *winWebview) SetBounds(x, y, width, height float64) {
 
 func (w *winWebview) SetVisible(v bool) {
 	w.visible = v
-	w.SetBounds(w.x, w.y, w.w, w.h)
+	w.SetBounds(w.x, w.y, w.w, w.h, w.clipX, w.clipY, w.clipW, w.clipH)
 }
 
 func (w *winWebview) Load(src string) {

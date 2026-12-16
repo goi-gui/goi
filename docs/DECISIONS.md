@@ -4420,3 +4420,13 @@ second deadline covers an app that never draws.
   indicator edges; Sankey bands pre-blend alpha into opaque overlapping strips
   to avoid vertical seams. The theme wipe uses a 30dp peak radius, 17 taps only
   inside the band (outside it returns one sharp sample), and 24 colour slices.
+
+- **Partially visible WebViews are clipped and follow parent scrolling.**
+  `webviewFrame` now returns both the full layout box and the intersection of
+  every clipping ancestor instead of requiring full containment. On Wayland the
+  GTK subsurface moves with the node and uses `wp_viewporter` to crop the visible
+  source rectangle to the clip; the view keeps its full WebKit layout size, and
+  pointer input is forwarded in full layout coordinates while cropped. The
+  subsurface position is committed with its surface so scrolling updates take
+  effect immediately. Platforms without native crop support fall back to the
+  visible intersection.

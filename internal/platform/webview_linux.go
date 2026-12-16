@@ -4,6 +4,7 @@ package platform
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -74,6 +75,7 @@ var (
 	gdkSeatGetPointer              func(uintptr) uintptr
 	gdkEventPut                    func(unsafe.Pointer)
 	gdkWindowGetOrigin             func(unsafe.Pointer, *int32, *int32) int32
+	gdkWindowGetScaleFactor        func(unsafe.Pointer) int32
 	gdkDisplayGetDefaultSeat       func(uintptr) uintptr
 	gdkWaylandDisplayGetWlDisplay  func(uintptr) unsafe.Pointer
 	gdkWaylandDisplayGetCompositor func(uintptr) uintptr
@@ -243,6 +245,7 @@ func initLinuxWebview() error {
 	purego.RegisterLibFunc(&gdkWaylandWindowSetCustom, gdkLib, "gdk_wayland_window_set_use_custom_surface")
 	purego.RegisterLibFunc(&gdkWaylandWindowGetWlSurface, gdkLib, "gdk_wayland_window_get_wl_surface")
 	purego.RegisterLibFunc(&gdkEventNew, gdkLib, "gdk_event_new")
+	purego.RegisterLibFunc(&gdkWindowGetScaleFactor, gdkLib, "gdk_window_get_scale_factor")
 	purego.RegisterLibFunc(&gdkEventFree, gdkLib, "gdk_event_free")
 	purego.RegisterLibFunc(&gdkEventSetDevice, gdkLib, "gdk_event_set_device")
 	purego.RegisterLibFunc(&gdkUnicodeToKeyval, gdkLib, "gdk_unicode_to_keyval")
@@ -331,6 +334,7 @@ func initLinuxWebview() error {
 	if wlDisplay == 0 || wlCompositor == 0 {
 		return fmt.Errorf("%w: GTK is not using the Wayland backend", ErrWebviewUnavailable)
 	}
+	initViewporterProtocol()
 	if err := bindSubcompositor(); err != nil {
 		return err
 	}
@@ -354,11 +358,19 @@ var regCallbackGlobal, regCallbackRemove uintptr
 func bindSubcompositor() error {
 	if regCallbackGlobal == 0 {
 		regCallbackGlobal = purego.NewCallback(func(_ uintptr, registry uintptr, name uint32, iface unsafe.Pointer, _ uint32) {
-			if iface == nil || goString(iface) != "wl_subcompositor" {
+			if iface == nil {
 				return
 			}
-			wlSubcompositor = wlMarshal(wlRegistryInterface, registry, 0, wlSubcompositorIface, 1, 0,
-				uint64(name), uint64(uintptr(iface)), 1, 0)
+			switch goString(iface) {
+			case "wl_subcompositor":
+				wlSubcompositor = wlMarshal(wlRegistryInterface, registry, 0, wlSubcompositorIface, 1, 0,
+					uint64(name), uint64(uintptr(iface)), 1, 0)
+			case "wp_viewporter":
+				if wpViewporterReady && wlViewporter == 0 {
+					wlViewporter = wlMarshal(wlRegistryInterface, registry, 0, uintptr(unsafe.Pointer(&wpViewporterDesc)), 1, 0,
+						uint64(name), uint64(uintptr(iface)), 1, 0)
+				}
+			}
 		})
 		regCallbackRemove = purego.NewCallback(func(uintptr, uintptr, uint32) {})
 		regListener = registryListener{global: regCallbackGlobal, remove: regCallbackRemove}
@@ -478,11 +490,21 @@ func sendFocus(win unsafe.Pointer, in bool) {
 type linuxWebview struct {
 	win, view, manager uintptr
 	surface, sub       uintptr
+	viewport           uintptr
 	x, y, w, h         float64
+	clipX, clipY       float64
+	clipW, clipH       float64
+	px, py             float64
 	iw, ih             float64
 	rw, rh             float64
+	cropSX, cropSY     int32
+	cropSW, cropSH     int32
+	cropDW, cropDH     int32
 	focusedOnce        bool
 	visible            bool
+	inputCleared       bool
+	offscreen          bool
+	cropped            bool
 	message            func(string)
 	focus              func()
 	handlerID          uintptr
@@ -626,6 +648,7 @@ func NewWebview(parent *Window, onMessage func(string), onFocus func()) (Webview
 	}
 	wlMarshal(0, w.sub, 1, 0, 0, 0, uint64(uint32(0)), uint64(uint32(0)))
 	wlMarshal(0, w.sub, 5, 0, 0, 0)
+	w.viewport = newWaylandViewport(w.surface)
 	if onFocus != nil && w.focusCallback == 0 {
 		w.focusCallback = purego.NewCallback(func(_, _, id uintptr) int32 {
 			focusMu.Lock()
@@ -655,9 +678,10 @@ func NewWebview(parent *Window, onMessage func(string), onFocus func()) (Webview
 	return w, nil
 }
 
-// setInput gives the view the pointer inside its box, so the compositor sends
-// hover, clicks and the wheel to WebKit directly.
-func (w *linuxWebview) setInput(width, height float64) {
+// setInputRegion gives the view the pointer inside its box, so the compositor
+// sends hover, clicks and the wheel to WebKit directly. Callers commit the
+// surface once after applying every request for the frame.
+func (w *linuxWebview) setInputRegion(width, height float64) {
 	if w.surface == 0 {
 		return
 	}
@@ -669,12 +693,12 @@ func (w *linuxWebview) setInput(width, height float64) {
 		uint64(uint32(0)), uint64(uint32(0)), uint64(uint32(width)), uint64(uint32(height)))
 	wlMarshal(0, w.surface, 5, 0, 0, 0, uint64(region))
 	wlMarshal(0, region, 0, 0, 0, 1)
-	wlMarshal(0, w.surface, 6, 0, 0, 0)
 }
 
-// clearInput makes the view input-transparent, for a hidden view and for the
-// gap between the SDL surface and its subsurface.
-func (w *linuxWebview) clearInput() {
+// clearInputRegion makes the view input-transparent. Go forwards pointer
+// events while a cropped view is visible, using the full layout coordinates
+// GTK expects.
+func (w *linuxWebview) clearInputRegion() {
 	if w.surface == 0 {
 		return
 	}
@@ -684,23 +708,151 @@ func (w *linuxWebview) clearInput() {
 	}
 	wlMarshal(0, w.surface, 5, 0, 0, 0, uint64(region))
 	wlMarshal(0, region, 0, 0, 0, 1)
-	wlMarshal(0, w.surface, 6, 0, 0, 0)
 }
 
-func (w *linuxWebview) SetBounds(x, y, width, height float64) {
+func (w *linuxWebview) SetBounds(x, y, width, height, clipX, clipY, clipW, clipH float64) {
 	w.x, w.y, w.w, w.h = x, y, width, height
-	if !w.visible || width <= 0 || height <= 0 {
-		if w.iw != 0 {
-			w.clearInput()
+	w.clipX, w.clipY, w.clipW, w.clipH = clipX, clipY, clipW, clipH
+	w.applyBounds()
+}
+
+func (w *linuxWebview) SetVisible(v bool) {
+	w.visible = v
+	w.applyBounds()
+}
+
+// applyBounds places the full view box and crops it to the visible clip.
+// Wayland subsurfaces are not clipped by their parent, so wp_viewporter maps
+// the visible source rectangle to a smaller surface at the clip origin while
+// the GTK/WebKit widget keeps its full layout size. Without viewporter a
+// smaller intersection is used as a fallback.
+func (w *linuxWebview) applyBounds() {
+	fx, fy, fw, fh := w.x, w.y, w.w, w.h
+	cx, cy, cw, ch := clipWebviewRect(fx, fy, fw, fh, w.clipX, w.clipY, w.clipW, w.clipH)
+	hidden := !w.visible || fw <= 0 || fh <= 0 || cw <= 0 || ch <= 0
+	if hidden {
+		changed := false
+		if !w.inputCleared {
+			w.clearInputRegion()
+			w.inputCleared = true
 			w.iw, w.ih = 0, 0
+			changed = true
 		}
-		if w.sub != 0 {
+		if w.sub != 0 && !w.offscreen {
 			wlMarshal(0, w.sub, 1, 0, 0, 0, uint64(0xffffe000), uint64(0xffffe000))
+			w.offscreen = true
+			changed = true
+		}
+		if w.viewport != 0 && w.cropped {
+			waylandViewportReset(w.viewport)
+			w.cropped = false
+			changed = true
+		}
+		if changed && w.surface != 0 {
+			wlMarshal(0, w.surface, 6, 0, 0, 0)
 		}
 		return
 	}
-	if w.sub != 0 {
-		wlMarshal(0, w.sub, 1, 0, 0, 0, uint64(uint32(int32(x))), uint64(uint32(int32(y))))
+	w.offscreen = false
+
+	partial := math.Abs(cx-fx) > 0.01 || math.Abs(cy-fy) > 0.01 ||
+		math.Abs(cw-fw) > 0.01 || math.Abs(ch-fh) > 0.01
+	scale := int32(1)
+	if gdkwin := gtkWidgetGetWindow(w.win); gdkwin != nil && gdkWindowGetScaleFactor != nil {
+		if s := gdkWindowGetScaleFactor(gdkwin); s > 1 {
+			scale = s
+		}
+	}
+
+	var gx, gy, resizeW, resizeH float64
+	useCrop := partial && w.viewport != 0
+	changed := false
+	if useCrop {
+		gx, gy = cx, cy
+		resizeW, resizeH = fw, fh
+		dw := int32(math.Round(cw))
+		dh := int32(math.Round(ch))
+		if dw < 1 {
+			dw = 1
+		}
+		if dh < 1 {
+			dh = 1
+		}
+		sx := int32(math.Round((cx - fx) * float64(scale) * 256))
+		sy := int32(math.Round((cy - fy) * float64(scale) * 256))
+		sw := int32(math.Round(float64(dw) * float64(scale) * 256))
+		sh := int32(math.Round(float64(dh) * float64(scale) * 256))
+		maxW := int32(math.Round(fw * float64(scale) * 256))
+		maxH := int32(math.Round(fh * float64(scale) * 256))
+		if sx < 0 {
+			sx = 0
+		}
+		if sy < 0 {
+			sy = 0
+		}
+		if sx+sw > maxW {
+			sw = maxW - sx
+		}
+		if sy+sh > maxH {
+			sh = maxH - sy
+		}
+		if sw < 256 || sh < 256 {
+			sw, sh = max(sw, 256), max(sh, 256)
+		}
+		if w.cropSX != sx || w.cropSY != sy || w.cropSW != sw || w.cropSH != sh ||
+			w.cropDW != dw || w.cropDH != dh || !w.cropped {
+			waylandViewportCrop(w.viewport, sx, sy, sw, sh, dw, dh)
+			w.cropSX, w.cropSY, w.cropSW, w.cropSH = sx, sy, sw, sh
+			w.cropDW, w.cropDH = dw, dh
+			w.cropped = true
+			changed = true
+		}
+	} else if partial {
+		// No viewporter: fall back to the visible intersection, which resizes
+		// the web view while cropped.
+		gx, gy = cx, cy
+		resizeW, resizeH = cw, ch
+		if w.cropped && w.viewport != 0 {
+			waylandViewportReset(w.viewport)
+			w.cropped = false
+			changed = true
+		}
+	} else {
+		gx, gy = fx, fy
+		resizeW, resizeH = fw, fh
+		if w.cropped && w.viewport != 0 {
+			waylandViewportReset(w.viewport)
+			w.cropped = false
+			changed = true
+		}
+	}
+
+	if w.sub != 0 && (w.px != gx || w.py != gy || w.offscreen) {
+		wlMarshal(0, w.sub, 1, 0, 0, 0,
+			uint64(uint32(int32(gx))), uint64(uint32(int32(gy))))
+		w.px, w.py = gx, gy
+		changed = true
+	}
+	if w.rw != resizeW || w.rh != resizeH {
+		w.rw, w.rh = resizeW, resizeH
+		gtkWindowResize(w.win, int32(resizeW), int32(resizeH))
+		changed = true
+	}
+	if partial {
+		if !w.inputCleared {
+			w.clearInputRegion()
+			w.inputCleared = true
+			w.iw, w.ih = 0, 0
+			changed = true
+		}
+	} else if w.inputCleared || w.iw != fw || w.ih != fh {
+		w.setInputRegion(fw, fh)
+		w.inputCleared = false
+		w.iw, w.ih = fw, fh
+		changed = true
+	}
+	if changed && w.surface != 0 {
+		wlMarshal(0, w.surface, 6, 0, 0, 0)
 	}
 	if !w.focusedOnce {
 		// The SDL toplevel holds the Wayland keyboard focus, so the engine's
@@ -708,19 +860,6 @@ func (w *linuxWebview) SetBounds(x, y, width, height float64) {
 		w.focusedOnce = true
 		w.focusIn(true)
 	}
-	if w.rw != width || w.rh != height {
-		w.rw, w.rh = width, height
-		gtkWindowResize(w.win, int32(width), int32(height))
-	}
-	if w.iw != width || w.ih != height {
-		w.iw, w.ih = width, height
-		w.setInput(width, height)
-	}
-}
-
-func (w *linuxWebview) SetVisible(v bool) {
-	w.visible = v
-	w.SetBounds(w.x, w.y, w.w, w.h)
 }
 
 func (w *linuxWebview) Load(src string) { webkitWebViewLoadURI(w.view, cstr(src)) }
@@ -1347,6 +1486,10 @@ func (w *linuxWebview) Destroy() {
 	if w.sub != 0 {
 		wlMarshal(0, w.sub, 0, 0, 0, 1)
 		w.sub = 0
+	}
+	if w.viewport != 0 {
+		wlMarshal(0, w.viewport, 0, 0, 0, 1)
+		w.viewport = 0
 	}
 	delete(viewByPtr, w.view)
 	w.closeMenu()

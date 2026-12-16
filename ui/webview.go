@@ -47,7 +47,7 @@ func treeHasWebview(tr *tree.Tree) bool {
 func (a *App) webviewAt(x, y float64) *webviewEntry {
 	for i := len(a.webviews) - 1; i >= 0; i-- {
 		e := a.webviews[i]
-		if r, ok := a.webviewFrame(e.node); ok && hitRect(r, x, y) {
+		if _, clip, ok := a.webviewFrame(e.node); ok && hitRect(clip, x, y) {
 			return e
 		}
 	}
@@ -73,7 +73,7 @@ func (a *App) syncWebviews(pw *platform.Window) {
 		// A hidden view is left for the cleanup below to destroy instead of
 		// being created hidden: a hidden native view is not needed, and a
 		// newly created one can show before its parent window has mapped.
-		r, visible := a.webviewFrame(wv)
+		frame, clip, visible := a.webviewFrame(wv)
 		if !visible {
 			return
 		}
@@ -111,7 +111,7 @@ func (a *App) syncWebviews(pw *platform.Window) {
 		if wv.TakeFocus() {
 			e.Focus()
 		}
-		e.view.SetBounds(r.X, r.Y, r.W, r.H)
+		e.view.SetBounds(frame.X, frame.Y, frame.W, frame.H, clip.X, clip.Y, clip.W, clip.H)
 		e.view.SetVisible(true)
 	})
 	kept := a.webviews[:0]
@@ -273,36 +273,34 @@ func fileURL(path string) string {
 	return (&url.URL{Scheme: "file", Path: slash}).String()
 }
 
-// webviewFrame is the window-space rect a view may occupy. A native view
-// cannot follow a rotation, a scale, a clip or a partial opacity, so a node
-// under any of those is hidden rather than drawn in the wrong place.
-func (a *App) webviewFrame(n tree.Node) (tree.Rect, bool) {
-	r := absoluteRect(n)
-	if r.W <= 0 || r.H <= 0 {
-		return r, false
+// webviewFrame returns the view's full window-space box and the visible clip
+// its ancestors leave. A native view cannot follow a rotation, a scale or a
+// partial opacity, so a node under those is hidden rather than drawn in the
+// wrong place. A partially visible view reports the intersection as its clip
+// so the native layer scrolls with the page and stays inside the viewport.
+func (a *App) webviewFrame(n tree.Node) (frame, clip tree.Rect, ok bool) {
+	frame = absoluteRect(n)
+	if frame.W <= 0 || frame.H <= 0 {
+		return frame, tree.Rect{}, false
 	}
+	clip = frame
 	for p := n; p != nil; p = p.Base().Parent() {
 		b := p.Base()
 		if !b.Visible() || b.Opacity() < 1 {
-			return r, false
+			return frame, tree.Rect{}, false
 		}
 		if !b.Rotation().IsZero() || !b.Scaling().IsIdentity() {
-			return r, false
+			return frame, tree.Rect{}, false
 		}
 		if p != n && b.ClipsChildren() {
 			pr := absoluteRect(p)
-			clip := b.ScrollClip(pr)
-			if !rectInside(clip, r) {
-				return r, false
-			}
+			clip = intersectRect(clip, b.ScrollClip(pr))
 		}
 	}
-	return r, true
-}
-
-func rectInside(outer, inner tree.Rect) bool {
-	return inner.X >= outer.X && inner.Y >= outer.Y &&
-		inner.Right() <= outer.Right() && inner.Bottom() <= outer.Bottom()
+	if clip.W <= 0 || clip.H <= 0 {
+		return frame, tree.Rect{}, false
+	}
+	return frame, clip, true
 }
 
 // Reload is the controller method the node forwards to.

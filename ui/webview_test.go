@@ -86,37 +86,75 @@ func TestWebviewURLExtractsEmbeddedPage(t *testing.T) {
 	}
 }
 
-// TestWebviewFrameHidesUnderNativeLimits: a native view cannot follow a clip,
-// a rotation, a scale or a fade, so the frame reports it as not placeable.
-func TestWebviewFrameHidesUnderNativeLimits(t *testing.T) {
+// TestWebviewFrameClipsAndHidesUnderNativeLimits: a native view cannot follow
+// a rotation, a scale or a fade, so those report not placeable. A clipped view
+// reports its visible intersection instead of disappearing.
+func TestWebviewFrameClipsAndHidesUnderNativeLimits(t *testing.T) {
 	cases := []struct {
-		name string
-		src  string
+		name         string
+		src          string
+		ok           bool
+		clipW, clipH float64
 	}{
 		{"visible", `Window { Stack { width: 300 height: 200
-			WebView { id: view width: 100 height: 100 } } }`},
+			WebView { id: view width: 100 height: 100 } } }`, true, 100, 100},
 		{"clipped", `Window { Stack { width: 300 height: 200
-			WebView { id: view width: 400 height: 100 } } }`},
+			WebView { id: view width: 400 height: 100 } } }`, true, 300, 100},
 		{"rotated", `Window { Stack { width: 300 height: 200 rotate: 45deg
-			WebView { id: view width: 100 height: 100 } } }`},
+			WebView { id: view width: 100 height: 100 } } }`, false, 0, 0},
 		{"scaled", `Window { Stack { width: 300 height: 200 scale: 2
-			WebView { id: view width: 100 height: 100 } } }`},
+			WebView { id: view width: 100 height: 100 } } }`, false, 0, 0},
 		{"half faded", `Window { Stack { width: 300 height: 200 opacity: 0.5
-			WebView { id: view width: 100 height: 100 } } }`},
+			WebView { id: view width: 100 height: 100 } } }`, false, 0, 0},
 		{"faded", `Window { Stack { width: 300 height: 200 opacity: 0
-			WebView { id: view width: 100 height: 100 } } }`},
+			WebView { id: view width: 100 height: 100 } } }`, false, 0, 0},
 		{"hidden", `Window { Stack { width: 300 height: 200
-			WebView { id: view width: 100 height: 100 visible: false } } }`},
+			WebView { id: view width: 100 height: 100 visible: false } } }`, false, 0, 0},
 	}
-	want := map[string]bool{"visible": true}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			a, win, _ := inputFixture(t, tc.src, 500, 400)
 			wv := MustByID[*WebView](win, "view")
-			if _, ok := a.webviewFrame(wv); ok != want[tc.name] {
-				t.Fatalf("webviewFrame ok = %v, want %v", ok, want[tc.name])
+			frame, clip, ok := a.webviewFrame(wv)
+			if ok != tc.ok {
+				t.Fatalf("webviewFrame ok = %v, want %v (frame=%+v clip=%+v)", ok, tc.ok, frame, clip)
+			}
+			if ok && (clip.W != tc.clipW || clip.H != tc.clipH) {
+				t.Fatalf("clip = %+v, want %gx%g", clip, tc.clipW, tc.clipH)
 			}
 		})
+	}
+}
+
+func TestWebviewFrameFollowsScrollAndClips(t *testing.T) {
+	_, win, _ := inputFixture(t, `Window {
+		Column {
+			id:     page
+			width:  300
+			height: 120
+			scroll: true
+			Column {
+				Rectangle { width: 300 height: 100 }
+				WebView { id: view width: 300 height: 80 }
+				Rectangle { width: 300 height: 100 }
+			}
+		}
+	}`, 500, 400)
+	page := MustByID[*Column](win, "page")
+	wv := MustByID[*WebView](win, "view")
+	frame, clip, ok := (&App{}).webviewFrame(wv)
+	if !ok || frame.Y != 100 || clip.Y != 100 || clip.H != 20 {
+		t.Fatalf("initial frame=%+v clip=%+v ok=%v", frame, clip, ok)
+	}
+	page.Base().SetScrollOffset(50)
+	frame, clip, ok = (&App{}).webviewFrame(wv)
+	if !ok || frame.Y != 50 || clip.Y != 50 || clip.H != 70 {
+		t.Fatalf("after 50 scroll frame=%+v clip=%+v ok=%v", frame, clip, ok)
+	}
+	page.Base().SetScrollOffset(160)
+	frame, clip, ok = (&App{}).webviewFrame(wv)
+	if !ok || frame.Y != -60 || clip.Y != 0 || clip.H != 20 {
+		t.Fatalf("after 160 scroll frame=%+v clip=%+v ok=%v", frame, clip, ok)
 	}
 }
 
