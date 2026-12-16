@@ -554,16 +554,16 @@ func runEnv() []string {
 // dist/<os>-<arch>/<name>. The design is copied into the package and embedded,
 // so the binary is self-contained and does not watch files.
 func buildProject(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer) (string, error) {
-	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, true)
+	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, true, true)
 }
 
 // buildProjectForServe builds without writing the production PWA sidecars: the
 // dev server serves its own page and hot-reload stream and must not clobber them.
 func buildProjectForServe(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer) (string, error) {
-	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, false)
+	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, false, false)
 }
 
-func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer, webExport bool) (string, error) {
+func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer, webExport, compileDesigns bool) (string, error) {
 	if targetOS == "" {
 		targetOS = runtime.GOOS
 	}
@@ -596,12 +596,25 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 		return "", err
 	}
 	defer cleanup()
+	designCount := 0
+	if compileDesigns {
+		cleanupDesigns, count, err := prepareDesignCodegen(dir, cfg.Entrypoint, cfg.Assets)
+		if err != nil {
+			return "", err
+		}
+		defer cleanupDesigns()
+		designCount = count
+	}
 	out := buildOutput(dir, targetOS, targetArch, cfg.Name)
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return "", err
 	}
 	pkg := "./" + filepath.ToSlash(cfg.Entrypoint)
-	args := []string{"build", "-tags", strings.Join(buildTags(flags.Tags), ","),
+	tags := buildTags(flags.Tags)
+	if designCount > 0 {
+		tags = appendBuildTag(tags, "goi_compiled")
+	}
+	args := []string{"build", "-tags", strings.Join(tags, ","),
 		"-trimpath", "-ldflags", buildLDFlags(targetOS), "-o", out, pkg}
 	env := envWith(os.Environ(), "CGO_ENABLED", "0")
 	env = envWith(env, "GOOS", targetOS)

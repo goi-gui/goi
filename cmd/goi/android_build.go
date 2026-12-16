@@ -35,6 +35,15 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 		return err
 	}
 	defer cleanup()
+	designCount := 0
+	if !dev {
+		cleanupDesigns, count, err := prepareDesignCodegen(dir, cfg.Entrypoint, cfg.Assets)
+		if err != nil {
+			return err
+		}
+		defer cleanupDesigns()
+		designCount = count
+	}
 	entryCleanup, err := prepareAndroidEntry(dir, cfg, dev)
 	if err != nil {
 		return err
@@ -50,8 +59,12 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 	so := filepath.Join(dir, "android", "app", "src", "main", "jniLibs", target.ABI, "libmain.so")
 	fmt.Fprintln(stdout, "goi: building libmain.so")
 	args := []string{"build"}
-	if tags := strings.Join(flags.Tags, ","); tags != "" {
-		args = append(args, "-tags", tags)
+	tags := flags.Tags
+	if designCount > 0 {
+		tags = appendBuildTag(tags, "goi_compiled")
+	}
+	if tagLine := strings.Join(tags, ","); tagLine != "" {
+		args = append(args, "-tags", tagLine)
 	}
 	if strip {
 		args = append(args, "-trimpath", "-ldflags", "-s -w")

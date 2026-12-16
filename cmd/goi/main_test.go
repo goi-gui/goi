@@ -184,6 +184,12 @@ func TestBuildProject(t *testing.T) {
 		} else if !strings.Contains(string(embed), "ui.RegisterAssets") {
 			t.Errorf("command embed file does not register the design:\n%s", embed)
 		}
+		designGen, err := os.ReadFile(filepath.Join(d, "cmd", "goi_design_gen.go"))
+		if err != nil {
+			t.Errorf("generated design file missing: %v", err)
+		} else if !strings.Contains(string(designGen), "ui.RegisterCompiledDesign") {
+			t.Errorf("generated design file does not register compiled designs:\n%s", designGen)
+		}
 		return nil
 	}, io.Discard, io.Discard)
 	if err != nil {
@@ -196,12 +202,12 @@ func TestBuildProject(t *testing.T) {
 	if gotDir != dir {
 		t.Fatalf("dir = %q, want %q", gotDir, dir)
 	}
-	wantArgs := []string{"build", "-tags", "nofakecgo,emoji",
+	wantArgs := []string{"build", "-tags", "nofakecgo,emoji,goi_compiled",
 		"-trimpath", "-ldflags", "-s -w -H windowsgui", "-o", wantOut, "./cmd"}
 	if strings.Join(gotArgs, " ") != strings.Join(wantArgs, " ") {
 		t.Fatalf("args = %v, want %v", gotArgs, wantArgs)
 	}
-	for _, file := range []string{"assets/goi_embed_gen.go", "cmd/goi_embed_gen.go"} {
+	for _, file := range []string{"assets/goi_embed_gen.go", "cmd/goi_embed_gen.go", "cmd/goi_design_gen.go"} {
 		if _, err := os.Stat(filepath.Join(dir, file)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s was not cleaned up", file)
 		}

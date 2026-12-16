@@ -4266,3 +4266,14 @@ second deadline covers an app that never draws.
   exceptions). Android x86_64 APK compile/install/launch was re-verified through
   goi pack --os android after the Java/JNI additions. No tag/release is created
   without explicit request.
+
+- **Release builds compile designs into generated Go registrations.** `goi build`
+  and release packaging now run the asset loader and schema validation at build
+  time, then write a temporary `goi_design_gen.go` in the entrypoint package.
+  Every Window-rooted design is embedded as a gzip/gob compiled bundle registered
+  through `ui.RegisterCompiledDesign`; the build adds the `goi_compiled` tag so
+  release binaries restore the validated syntax tree without reading, parsing or
+  validating `.goi` source on startup. Development runs, `goi serve`, and dev
+  Android builds keep the interpreter path. Setup blocks still use the runtime
+  setup machinery in this phase; compiling setup declarations to native Go is
+  the next step.
