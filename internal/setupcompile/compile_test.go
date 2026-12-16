@@ -92,7 +92,7 @@ func TestCompileProgramsCompilesStateReadingMethods(t *testing.T) {
 }
 
 func TestCompileProgramsReportsUnsupportedFallback(t *testing.T) {
-	src := "setup {\n\tfunc consume(xs []string) {}\n}\nWindow { Text { text: \"x\" } }\n"
+	src := "setup {\n\tfunc consume(v chan int) {}\n}\nWindow { Text { text: \"x\" } }\n"
 	f, diag := syntax.ParseNamed([]byte(src), "ui/Main.goi")
 	if !diag.Empty() {
 		t.Fatal(diag)

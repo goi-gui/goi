@@ -1194,6 +1194,7 @@ func idsBySrc(f *syntax.File) map[string][]string {
 	if f == nil {
 		return out
 	}
+	seen := map[string]bool{}
 	var walkMembers func([]syntax.Member)
 	var walk func(*syntax.Element)
 	walkMembers = func(members []syntax.Member) {
@@ -1223,7 +1224,9 @@ func idsBySrc(f *syntax.File) map[string][]string {
 			case *syntax.Ident:
 				name = v.Val
 			}
-			if setupcompile.IsGoName(name) {
+			key := e.Src + "\x00" + name
+			if name != "" && !seen[key] && setupcompile.IsGoName(name) {
+				seen[key] = true
 				out[e.Src] = append(out[e.Src], name)
 			}
 		}
