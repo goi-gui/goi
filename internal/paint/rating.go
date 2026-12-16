@@ -21,15 +21,15 @@ func (l *List) paintRating(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if l.RTL {
 			x = r.Right() - float64(i+1)*tree.RatingStar - float64(i)*tree.RatingGap
 		}
-		name := "star_border"
+		name, filled := "star_border", false
 		color := col.OnSurfaceVariant
 		if i < value {
-			name, color = "star", col.Primary
+			name, filled, color = "star", true, col.Primary
 		}
 		if disabled {
 			color = withAlpha(color, m3.DisabledOpacity)
 		}
-		l.leadingIconIn(name, tree.RatingStar, color,
-			x+tree.RatingStar/2, r.Y+tree.RatingStar/2, clip)
+		l.iconInFilled(name, tree.RatingStar, color,
+			x+tree.RatingStar/2, r.Y+tree.RatingStar/2, clip, filled)
 	}
 }

@@ -1246,6 +1246,16 @@ func (i *interactor) pointerAt(hit tree.Node) {
 		i.pointer(platform.CursorText)
 		return
 	}
+	if nf := numberFieldAt(hit); nf != nil {
+		if !nf.Disabled.Get() && !nf.ReadOnly.Get() {
+			r := paint.TextFieldBox(absoluteRect(nf), nf.Supporting.Get() != "")
+			up, down := nf.SteppersDir(r, i.windowRTL())
+			if up.Contains(i.cursorX, i.cursorY) || down.Contains(i.cursorX, i.cursorY) {
+				i.pointer(platform.CursorPointer)
+				return
+			}
+		}
+	}
 	if f := fieldAt(hit); f != nil {
 		if !f.Disabled.Get() {
 			i.pointer(platform.CursorText)

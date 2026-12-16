@@ -39,6 +39,8 @@ type Select struct {
 	Indices ListProp[float64]
 	// Shown is the `open` property: whether the list is showing.
 	Shown Prop[bool]
+	// pinnedOpen is the state the pinned paint flags were last built from.
+	pinnedOpen bool
 	// Active is the row the keyboard is on while the list is open.
 	Active int
 	// Scroll is the first row the open list shows, for a list longer than the
@@ -265,6 +267,12 @@ func (s *Select) PickActive() bool {
 	s.SelectIndex(s.Active)
 	return true
 }
+
+// PinnedOpen reports the state the pinned paint flags were last built from.
+func (s *Select) PinnedOpen() bool { return s.pinnedOpen }
+
+// SetPinnedOpen records the state the pinned flags were just built from.
+func (s *Select) SetPinnedOpen(open bool) { s.pinnedOpen = open }
 
 // SetOpen opens or closes the list.
 func (s *Select) SetOpen(on bool) {

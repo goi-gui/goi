@@ -131,7 +131,10 @@ func TestThemeWipeSoftEdge(t *testing.T) {
 			op.Color != old.Colors.Surface && op.Color != next.Colors.Surface {
 			blended = true
 		}
-		if op.Kind == paint.Wipe && op.Blur > 0 {
+		if op.Kind == paint.Wipe {
+			if op.Blur != 30 {
+				t.Fatalf("wipe blur = %v, want 30", op.Blur)
+			}
 			blurred = true
 		}
 	}

@@ -48,15 +48,20 @@ func (l *List) paintStepper(c *tree.Component, r tree.Rect, clip tree.Rect) {
 			}
 			ax, ay := stepperIndicatorCenter(prevRect, vertical, l.RTL)
 			bx, by := stepperIndicatorCenter(curRect, vertical, l.RTL)
+			// Stop the connector at each disc edge so a transparent future
+			// indicator never shows the line through its circle.
+			r := tree.StepperIndicator / 2
 			if vertical {
-				if by > ay {
-					l.fillRect(tree.Rect{X: ax - 1, Y: ay, W: 2, H: by - ay}, color, 0, 0, 0, clip)
+				lo, hi := ay+r, by-r
+				if hi > lo {
+					l.fillRect(tree.Rect{X: ax - 1, Y: lo, W: 2, H: hi - lo}, color, 0, 0, 0, clip)
 				}
 			} else {
 				lo, hi := ax, bx
 				if lo > hi {
 					lo, hi = hi, lo
 				}
+				lo, hi = lo+r, hi-r
 				if hi > lo {
 					l.fillRect(tree.Rect{X: lo, Y: ay - 1, W: hi - lo, H: 2}, color, 0, 0, 0, clip)
 				}

@@ -14,9 +14,9 @@ import (
 // a fraction of the window and wipeSteps how many slices it is made of.
 const (
 	wipeBand  = 0.4
-	wipeSteps = 48
-	// wipeBlur is the peak blur radius of the edge, as a fraction of its band.
-	wipeBlur = 0.05
+	wipeSteps = 24
+	// wipeBlur is the peak blur radius of the edge in logical pixels.
+	wipeBlur = 30.0
 )
 
 // buildWipeList paints the new scheme above the moving edge, the old one below
@@ -96,7 +96,7 @@ func (a *App) buildWipeList(l *paint.List, tr *tree.Tree, w, h float64) {
 		Kind: paint.Wipe,
 		Rect: wipeRect(tree.Rect{Y: softTop, W: w, H: band}),
 		Clip: wipeRect(tree.Rect{W: w, H: h}),
-		Blur: float32(band * wipeBlur),
+		Blur: float32(wipeBlur),
 	})
 
 	l.Ops = ops

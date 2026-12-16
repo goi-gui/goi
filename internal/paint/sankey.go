@@ -265,8 +265,10 @@ func sankeyLinkAt(lk SankeyLinkBox, t float64) (top, bottom float64) {
 	return sankeyBezierY(lk.Y1Top, lk.Y2Top, t), sankeyBezierY(lk.Y1Bot, lk.Y2Bot, t)
 }
 
-// fillSankeyBand paints one link band as vertical strips sampled along its two
-// cubic edges.
+// fillSankeyBand paints one link band as overlapping opaque vertical strips
+// sampled along its two cubic edges. The strips overlap slightly to avoid gaps;
+// the caller pre-blends the band's alpha against the background so the overlap
+// cannot show as darker vertical seams.
 func (l *List) fillSankeyBand(lk SankeyLinkBox, color uint32, clip tree.Rect) {
 	dx := lk.X2 - lk.X1
 	if dx <= 0 || color&0xFF == 0 {
@@ -319,6 +321,10 @@ func (l *List) paintSankey(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	pal := seriesPalette(*l.Theme)
 	cl := intersect(clip, lay.Box)
 
+	bg := l.bg
+	if own := sk.Background(); own != 0 {
+		bg = own
+	}
 	for _, lk := range lay.Links {
 		color := pal[lk.Source%len(pal)]
 		alpha := 0.28
@@ -327,7 +333,11 @@ func (l *List) paintSankey(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		} else if sk.HoverLink == lk.Index {
 			alpha = 0.45
 		}
-		l.fillSankeyBand(lk, withAlpha(color, alpha), cl)
+		bandColor := blend(bg, color, alpha)
+		if bg&0xFF != 0xFF {
+			bandColor = withAlpha(color, alpha)
+		}
+		l.fillSankeyBand(lk, bandColor, cl)
 	}
 	style := l.style("labelSmall")
 	textFg := col.OnSurface
