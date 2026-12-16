@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 
@@ -62,9 +61,8 @@ func (p iosProject) appPath(platform iosPlatform) string {
 // An existing ios/ directory belongs to the project and is left alone; missing
 // resource files are filled in by ensureIOSResources.
 func ensureIOSProject(dir string, cfg config) (iosProject, error) {
-	if runtime.GOOS != "darwin" {
-		return iosProject{}, errors.New("an iOS project needs macOS with Xcode")
-	}
+	// Pure project generation also runs in tests on any host; run/pack check
+	// for macOS and Xcode before calling it.
 	name := strings.TrimSpace(cfg.Name)
 	if name == "" {
 		name = "App"
