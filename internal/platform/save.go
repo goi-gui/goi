@@ -21,6 +21,9 @@ var (
 // SaveTempFile shows the phone's create-document dialog for name, filled with
 // the bytes in path, and reports whether the user saved. The caller owns path.
 func SaveTempFile(name, mime, path string) bool {
+	if saveNative != nil {
+		return saveNative(name, mime, path)
+	}
 	ch := make(chan bool, 1)
 	// A newline separates the three parts, so a name with one would cut the
 	// request in the wrong places.
@@ -38,6 +41,9 @@ func SaveTempFile(name, mime, path string) bool {
 		return false
 	}
 }
+
+// saveNative takes over the save dialog on platforms that present it directly.
+var saveNative func(name, mime, path string) bool
 
 // TakeSaveRequest returns the pending request as "name\nmime\npath", or "" when
 // there is none.

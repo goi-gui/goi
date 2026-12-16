@@ -29,7 +29,14 @@ func EnableNativePush() {
 	pushMu.Lock()
 	nativePush = true
 	pushMu.Unlock()
+	if enableNativePush != nil {
+		enableNativePush()
+	}
 }
+
+// enableNativePush starts APNs registration on platforms that register
+// directly instead of waiting for an Android activity poll.
+var enableNativePush func()
 
 // NativePushSupported reports whether FCM was enabled for this Android build.
 func NativePushSupported() bool {

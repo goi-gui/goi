@@ -20,7 +20,14 @@ var (
 // SDL drives the phone's vibrator, so this is the same call a game controller
 // gets on a desktop. It does nothing when the platform has no haptic device, and
 // it must run on the UI goroutine, which is where an event handler runs.
+// platformHaptic presents a phone's own vibration. Android uses SDL's haptic
+// device; iOS uses UIKit feedback and sets this hook.
+var platformHaptic func(strength float32, length uint32) bool
+
 func Haptic(strength float32, length uint32) {
+	if platformHaptic != nil && platformHaptic(strength, length) {
+		return
+	}
 	hapticMu.Lock()
 	defer hapticMu.Unlock()
 	if !hapticReady {

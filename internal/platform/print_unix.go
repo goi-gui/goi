@@ -1,4 +1,4 @@
-//go:build (linux || darwin || freebsd || openbsd || netbsd) && !android
+//go:build (linux || darwin || freebsd || openbsd || netbsd) && !android && !ios
 
 package platform
 

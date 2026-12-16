@@ -429,7 +429,7 @@ func watchAndroidProject(dir string, cfg config, stdout, stderr io.Writer, chang
 // androidSnapshot stamps the files a rebuild or a design reload depends on.
 func androidSnapshot(dir string, cfg config) map[string]fileStamp {
 	out := map[string]fileStamp{}
-	skip := map[string]bool{".git": true, "android": true, "dist": true, "node_modules": true, ".idea": true, ".vscode": true}
+	skip := map[string]bool{".git": true, "android": true, "ios": true, "dist": true, "node_modules": true, ".idea": true, ".vscode": true}
 	_ = filepath.WalkDir(dir, func(p string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -441,7 +441,7 @@ func androidSnapshot(dir string, cfg config) map[string]fileStamp {
 			return nil
 		}
 		switch entry.Name() {
-		case "goi_embed_gen.go", "goi_android_gen.go":
+		case "goi_embed_gen.go", "goi_android_gen.go", "goi_ios_gen.go":
 			return nil
 		}
 		info, err := entry.Info()

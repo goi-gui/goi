@@ -1,3 +1,5 @@
+//go:build !ios
+
 // Package media decodes audio and video with the ffmpeg command line tool.
 //
 // ffmpeg is the only decoder the framework needs: it covers every container and

@@ -5,7 +5,7 @@
 <h1 align="center">goi</h1>
 
 <p align="center">
-  A declarative GUI framework for Go, rendered with WebGPU on Linux, Windows, macOS, Android and the web.
+  A declarative GUI framework for Go, rendered with WebGPU on Linux, Windows, macOS, Android, iOS and the web.
 </p>
 
 <p align="center">
@@ -24,9 +24,9 @@
 
 goi describes a window in `.goi` files: elements, properties, ids, `if`/`else`
 and `for … range`. Go supplies the state and the handlers through typed,
-named stores. One design runs on Linux (Wayland and X11), Windows, macOS, Android
+named stores. One design runs on Linux (Wayland and X11), Windows, macOS, Android, iOS
 and the browser (WebAssembly), drawn with WebGPU and hot-reloaded while you edit.
-iOS support is coming soon. The component set follows
+The component set follows
 [Material 3 Expressive](https://m3.material.io/blog/building-with-m3-expressive):
 expressive colour, type, shape and motion, with light and dark schemes built
 from a seed colour.
@@ -129,8 +129,10 @@ it needs by id. Hot reload updates the open window as the file changes; the
   wire the language server into the editor.
 - **Packaging.** `goi pack` writes a Linux AppImage, macOS `.app`, Windows
   installer or Android APK/AAB with the `goi.yaml` identity and icon and the
-  SDL3 runtime bundled; `goi doctor` reports the packagers a machine still
-  needs. `goi build --os js --arch wasm` produces the browser target.
+  SDL3 runtime bundled, or an iOS Simulator `.app` / device `.ipa`; `goi doctor`
+  reports the packagers a machine still needs. `goi build --os js --arch wasm`
+  produces the browser target. `goi run -d ios` builds, installs and runs on the
+  iOS Simulator with the same hot reload as the desktop targets.
 
 ## Requirements
 
@@ -139,7 +141,28 @@ SDL3 at run time, so there is no C toolchain, SDL development package or
 `pkg-config` to install. Linux, Windows and macOS need the SDL3 runtime library;
 the browser target needs a WebGPU-capable browser. Android development and
 packaging use the Android SDK, NDK, Gradle and a JDK; the generated package
-bundles SDL3. iOS support is coming soon. The supported library build is:
+bundles SDL3.
+
+iOS builds use **Xcode** on macOS: the Go side is compiled as a c-archive with
+cgo (Go's iOS port requires it), the generated `ios/` Xcode project links an
+embedded `SDL3.framework`, and Xcode's iOS SDK builds the app. Install Xcode,
+select it with `xcode-select`, install the iOS platform/runtime and Xcode's
+Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`). No physical
+device is needed for the default Simulator target:
+
+```sh
+goi run -d ios      # build, install and hot reload on the iOS Simulator
+goi pack --os ios   # write dist/ios-arm64/<name>.app for the Simulator
+```
+
+A physical-device run or `.ipa` additionally needs an Apple Developer team
+(`ios.team` in `goi.yaml`) and a connected, trusted iPhone. Push notifications
+use APNs (`ios.push: true`) and cannot receive a device token on the Simulator;
+local notifications and `simctl`-injected payloads still work there. iOS has no
+home-screen widget equivalent to Android's; Dynamic Shortcuts use
+`UIApplicationShortcutItem`, and a share target would be a separate Share
+Extension target. The supported library build and desktop commands remain
+cgo-free:
 
 ```sh
 CGO_ENABLED=0 go build -tags "nofakecgo all" ./...

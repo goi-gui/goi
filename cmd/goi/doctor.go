@@ -59,6 +59,7 @@ func printDoctorWith(w io.Writer, latest func(context.Context) (string, error)) 
 		sdlCheck(),
 		vulkanCheck(),
 		androidCheck(),
+		iosCheck(),
 		appImagePackCheck(),
 		nsisCheck(),
 		sevenZipCheck(),
@@ -209,6 +210,66 @@ func sevenZipCheck() doctorCheck {
 		}
 	}
 	return doctorCheck{Name: "7-Zip", Status: "optional", Detail: "unpacks the macOS SDL3 dmg on this host"}
+}
+
+// iosCheck reports Xcode, the iOS SDKs, the simulators and the cached
+// SDL3.framework. iOS is optional on a project without an ios/ directory or
+// goi.yaml ios block, so a missing Xcode explains what installing it buys.
+func iosCheck() doctorCheck {
+	tools, err := detectIOSTools()
+	if err != nil {
+		return doctorCheck{Name: "ios", Status: "missing", Detail: strings.TrimPrefix(err.Error(), "goi run -d ios needs ") + " (optional; needed for iOS builds)"}
+	}
+	sims, simErr := listIOSToolsSimulators()
+	ready := 0
+	booted := 0
+	for _, sim := range sims {
+		ready++
+		if sim.State == "Booted" {
+			booted++
+		}
+	}
+	detail := tools.version + " · iOS SDK ready"
+	if simErr != nil {
+		detail += " · simulators unavailable"
+	} else if ready == 0 {
+		detail += " · no simulators installed"
+	} else if booted > 0 {
+		detail = fmt.Sprintf("%s · %d simulator(s), %d booted", tools.version, ready, booted)
+	} else {
+		detail = fmt.Sprintf("%s · %d simulator(s) ready", tools.version, ready)
+	}
+	cached := 0
+	for _, platform := range []iosPlatform{iosPlatformSimulator, iosPlatformDevice} {
+		fw := filepath.Join(toolCacheDir(), "sdl3-"+sdl3Version, "ios-"+string(platform), "SDL3.framework", "SDL3")
+		if isFile(fw) {
+			cached++
+		}
+	}
+	detail += fmt.Sprintf(" · SDL3.framework %d/2 cached", cached)
+	identities := 0
+	if out, err := exec.Command("security", "find-identity", "-v", "-p", "codesigning").Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.Contains(line, "valid identities found") || strings.Contains(line, "matching identity") {
+				fields := strings.Fields(line)
+				if len(fields) > 0 {
+					if n, err := strconv.Atoi(fields[0]); err == nil {
+						identities = n
+					}
+				}
+			}
+		}
+	}
+	if identities > 0 {
+		detail += fmt.Sprintf(" · %d signing identity(ies)", identities)
+	} else {
+		detail += " · simulator signing only (no Apple signing identity)"
+	}
+	status := "ok"
+	if ready == 0 {
+		status = "available"
+	}
+	return doctorCheck{Name: "ios", Status: status, Detail: detail}
 }
 
 // sdlPackCheck reports the SDL3 build a package ships.

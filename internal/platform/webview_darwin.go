@@ -1,4 +1,4 @@
-//go:build darwin && !js && (webview || all)
+//go:build darwin && !ios && !js && (webview || all)
 
 package platform
 

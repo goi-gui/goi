@@ -174,8 +174,87 @@ type config struct {
 	BuildFlags []string `yaml:"buildFlags"`
 	// Version is the release version a phone package carries: the Android
 	// versionName and the file name goi pack writes.
-	Version string  `yaml:"version"`
-	Android android `yaml:"android"`
+	Version string    `yaml:"version"`
+	Android android   `yaml:"android"`
+	IOS     iosConfig `yaml:"ios"`
+}
+
+// iosConfig is the iOS side of a project: what the generated Xcode project
+// asks the system for and which team signs a device build.
+type iosConfig struct {
+	// DeploymentTarget is the minimum iOS version, 15.0 by default. Xcode 27
+	// refuses anything older.
+	DeploymentTarget string `yaml:"deploymentTarget"`
+	// Team is the Apple Developer team id used by Xcode's automatic signing.
+	// Empty lets Xcode pick the personal team for a device run.
+	Team string `yaml:"team"`
+	// Orientation pins the app's supported orientations: portrait, landscape,
+	// portraitUpsideDown or all. Empty allows every orientation on iPad and
+	// portrait/landscape on iPhone.
+	Orientation string `yaml:"orientation"`
+	// Scheme is the URL scheme the app answers links on, without ://. Empty
+	// uses the last part of the app id, like Android.
+	Scheme string `yaml:"scheme"`
+	// Permissions are Info.plist usage keys, either short names ("camera",
+	// "microphone", "photos", "location", "notifications", "contacts",
+	// "calendar", "motion") or full keys such as NSCameraUsageDescription.
+	Permissions []iosPermission `yaml:"permissions"`
+	// BackgroundModes maps to UIBackgroundModes: audio, location, fetch,
+	// processing, remote-notification and bluetooth-central are accepted.
+	BackgroundModes []string `yaml:"backgroundModes"`
+	// Push enables APNs registration and the aps-environment entitlement.
+	Push bool `yaml:"push"`
+	// Entitlements adds raw entitlements to the generated plist file.
+	Entitlements map[string]any `yaml:"entitlements"`
+	// AssociatedDomains lists web credentials / universal-link domains.
+	AssociatedDomains []string `yaml:"associatedDomains"`
+	// KeychainGroups lists keychain access group suffixes added to the
+	// keychain-access-groups entitlement.
+	KeychainGroups []string `yaml:"keychainGroups"`
+	// BundleVersion is CFBundleVersion; zero falls back to 1.
+	BundleVersion int `yaml:"bundleVersion"`
+}
+
+// iosPermission is one usage description. A bare string is shorthand for a
+// short name with goi's default explanation.
+type iosPermission struct {
+	Name  string `yaml:"name"`
+	Text  string `yaml:"text"`
+	Short string `yaml:"-"`
+}
+
+func (p *iosPermission) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.ScalarNode {
+		p.Short = strings.TrimSpace(value.Value)
+		p.Name = p.Short
+		return nil
+	}
+	var raw struct {
+		Name string `yaml:"name"`
+		Text string `yaml:"text"`
+	}
+	if err := value.Decode(&raw); err != nil {
+		return err
+	}
+	p.Name, p.Text = strings.TrimSpace(raw.Name), strings.TrimSpace(raw.Text)
+	return nil
+}
+
+// effectiveIOS fills the defaults a generated project relies on.
+func effectiveIOS(cfg config) iosConfig {
+	c := cfg.IOS
+	if strings.TrimSpace(c.DeploymentTarget) == "" {
+		c.DeploymentTarget = "15.0"
+	}
+	if strings.TrimSpace(c.Scheme) == "" {
+		if i := strings.LastIndex(cfg.ID, "."); i >= 0 && i+1 < len(cfg.ID) {
+			c.Scheme = cfg.ID[i+1:]
+		}
+	}
+	if c.BundleVersion <= 0 {
+		c.BundleVersion = 1
+	}
+	return c
 }
 
 // android is the phone side of a project: what the generated Android project
@@ -299,24 +378,34 @@ func newInitCmd(goCmd commandRunner) *cobra.Command {
 
 func newRunCmd(goRun runFunc) *cobra.Command {
 	var device string
+	var iosDevice string
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "run the entrypoint package with hot reload",
-		Long: "Run the entrypoint package here, or with -d android on a phone plugged in over USB. A phone run builds the\n" +
-			"app as the shared library SDLActivity loads, installs it, and then keeps it in step with the project: a\n" +
-			"design edit is pushed to the device and reloaded there, a Go edit is rebuilt and installed again.",
+		Long: "Run the entrypoint package here, or with -d android or -d ios on a phone. A phone run builds the\n" +
+			"app, installs it, and then keeps it in step with the project: a design edit is pushed to the device and\n" +
+			"reloaded there, a Go edit is rebuilt and installed again. ios defaults to the simulator.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if device != "" {
-				if device != "android" {
-					return fmt.Errorf("goi run -d %s: only android is supported", device)
+				switch device {
+				case "android":
+					return runAndroidProject(".", cmd.OutOrStdout(), cmd.ErrOrStderr())
+				case "ios", "iossim", "iossimulator":
+					opts := iosRunOptions{Device: iosDevice}
+					if strings.EqualFold(iosDevice, "device") {
+						opts.Device, opts.DeviceRun = "", true
+					}
+					return runIOSProject(".", opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
+				default:
+					return fmt.Errorf("goi run -d %s: only android and ios are supported", device)
 				}
-				return runAndroidProject(".", cmd.OutOrStdout(), cmd.ErrOrStderr())
 			}
 			return runProject(".", goRun, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
-	cmd.Flags().StringVarP(&device, "device", "d", "", "run on a device instead of here (android)")
+	cmd.Flags().StringVarP(&device, "device", "d", "", "run on a device instead of here (android, ios)")
+	cmd.Flags().StringVar(&iosDevice, "ios-device", "", "iOS Simulator name or UDID (default first iPhone), or \"device\" for a connected iPhone")
 	return cmd
 }
 
@@ -569,6 +658,9 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 	}
 	if targetOS == "android" {
 		return "", errors.New("an Android app is an APK; use goi pack --os android for a release build, or goi run -d android to run it on a phone")
+	}
+	if targetOS == "ios" {
+		return "", errors.New("an iOS app is an .app/.ipa; use goi pack --os ios for a release build, or goi run -d ios to run it in the simulator")
 	}
 	if targetArch == "" {
 		targetArch = runtime.GOARCH

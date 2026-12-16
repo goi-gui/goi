@@ -27,6 +27,17 @@ func sdlLibraryPath() string {
 		}
 	}
 	switch runtime.GOOS {
+	case "ios":
+		// The app bundle carries SDL3.framework in Frameworks/. Look it up next
+		// to the executable so the loader does not depend on the framework's
+		// install name or on a system-wide SDL3.
+		if exe, err := os.Executable(); err == nil {
+			fw := filepath.Join(filepath.Dir(exe), "Frameworks", "SDL3.framework", "SDL3")
+			if isSDLFile(fw) {
+				return fw
+			}
+		}
+		return "Frameworks/SDL3.framework/SDL3"
 	case "android":
 		// The Java SDLActivity has already loaded libSDL3.so from the APK.
 		// Ask the dynamic linker for that same soname; a bare path would open

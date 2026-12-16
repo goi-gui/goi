@@ -47,7 +47,14 @@ func QueueAnnouncement(text string) {
 	announceMu.Lock()
 	announcement = text
 	announceMu.Unlock()
+	if deliverAnnouncement != nil {
+		deliverAnnouncement(text)
+	}
 }
+
+// deliverAnnouncement lets a platform speak immediately instead of waiting
+// for the Android activity poll.
+var deliverAnnouncement func(string)
 
 // TakeAnnouncement returns the queued line once, or "".
 func TakeAnnouncement() string {

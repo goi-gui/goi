@@ -50,13 +50,17 @@ var (
 // platforms keep the state only so the API is uniform.
 func StartBackgroundTask(id int, title, body string) {
 	backgroundMu.Lock()
-	defer backgroundMu.Unlock()
 	if _, ok := backgroundTasks[id]; !ok {
 		backgroundOrder = append(backgroundOrder, id)
 	}
 	backgroundTasks[id] = backgroundTask{title: title, body: body, progress: -1}
 	moveTaskToEndLocked(id)
+	backgroundMu.Unlock()
+	applyBackgroundTasks()
 }
+
+// applyBackgroundTasks notifies the platform that the active task set changed.
+var applyBackgroundTasks = func() {}
 
 // UpdateBackgroundTask replaces the notification text of an active task. An
 // update for an unknown or stopped task is ignored.
@@ -113,8 +117,8 @@ func SetBackgroundTaskSilent(id int, silent bool) {
 // task is a no-op.
 func StopBackgroundTask(id int) {
 	backgroundMu.Lock()
-	defer backgroundMu.Unlock()
 	if _, ok := backgroundTasks[id]; !ok {
+		backgroundMu.Unlock()
 		return
 	}
 	delete(backgroundTasks, id)
@@ -124,14 +128,20 @@ func StopBackgroundTask(id int) {
 			break
 		}
 	}
+	backgroundMu.Unlock()
+	applyBackgroundTasks()
 }
 
 // StopAllBackgroundTasks removes every active task, used when the app closes.
 func StopAllBackgroundTasks() {
 	backgroundMu.Lock()
+	had := len(backgroundTasks) > 0
 	clear(backgroundTasks)
 	backgroundOrder = nil
 	backgroundMu.Unlock()
+	if had {
+		applyBackgroundTasks()
+	}
 }
 
 func moveTaskToEndLocked(id int) {

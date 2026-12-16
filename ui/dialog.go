@@ -1,4 +1,4 @@
-//go:build !js && !android && !linux
+//go:build !js && !android && !linux && !ios
 
 package ui
 

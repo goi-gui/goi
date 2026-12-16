@@ -30,6 +30,7 @@ func noteFocusedWindow(p *Window) {
 	activeMu.Unlock()
 }
 
+//lint:ignore U1000 used by Linux portal parent and iOS inset sync
 func activeWindowRef() *Window {
 	activeMu.Lock()
 	defer activeMu.Unlock()
@@ -95,6 +96,7 @@ func pumpSDLEvents() {
 		enqueueEvent(ev)
 	}
 	updateSensors()
+	syncPlatformState()
 }
 
 // WaitAny blocks up to timeout for one SDL event (forever when timeout <= 0)

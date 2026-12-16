@@ -536,6 +536,9 @@ func (a *App) frame() {
 	if d.input != nil {
 		d.input.applyAutoFocus()
 	}
+	// Screen readers read the laid-out semantic tree; publishing after layout
+	// gives VoiceOver the bounds the frame is about to paint.
+	syncPlatformAccessibility(a.win)
 	// A native web view follows its node's laid-out box. The sync runs before
 	// the display list is built, so the placeholder and the view agree.
 	if a.hasWebviews || treeHasWebview(a.win.tree) {

@@ -76,6 +76,23 @@ jobs:
       - name: Test
         run: CGO_ENABLED=0 go test -tags "nofakecgo all" ./...
 
+      - name: iOS compile check
+        run: |
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          cat > "$RUNNER_TEMP/ios-cc" <<EOF
+          #!/bin/sh
+          exec xcrun --sdk iphonesimulator clang -arch arm64 -mios-simulator-version-min=15.0 -isysroot "$SDK" "\$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/ios-cc"
+          CGO_ENABLED=1 GOOS=ios GOARCH=arm64 CC="$RUNNER_TEMP/ios-cc" \
+            go build -tags "all" ./ui ./internal/platform
+
+      - name: iOS Simulator smoke
+        run: |
+          xcodebuild -downloadPlatform iOS >/dev/null 2>&1 || true
+          xcodebuild -downloadComponent MetalToolchain >/dev/null 2>&1 || true
+          ./scripts/ios-smoke.sh
+
   # A plain Windows runner: the purego build needs no MSYS2, gcc or pkg-config.
   windows:
     runs-on: windows-latest
