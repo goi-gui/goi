@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/goi-gui/goi/internal/gosetup"
+	"github.com/goi-gui/goi/internal/setupcompile"
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
 	"github.com/traefik/yaegi/interp"
@@ -223,9 +224,9 @@ func newRegistry(setups []syntax.Setup, stores []syntax.DataStore, shapes []synt
 			r.programs[st.Src] = p
 			continue
 		}
-		values, _ := valueNames(st.Code)
-		funcs, _ := functionNames(st.Code)
-		funcValues, _ := functionValues(st.Code)
+		values, _ := setupcompile.ValueNames(st.Code)
+		funcs, _ := setupcompile.FunctionNames(st.Code)
+		funcValues, _ := setupcompile.FunctionValues(st.Code)
 		r.templates[st.Src] = &template{setup: st, stores: stores, shapes: shapes, values: values, funcs: funcs, funcValues: funcValues, inlines: inlines[st.Src], ids: ids[st.Src]}
 	}
 	return r, nil
@@ -284,7 +285,7 @@ func (r *Registry) CompileAll() error {
 func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape, inlines []*syntax.FuncLit, ids []string) (*Scope, error) {
 	vis := storesVisible(stores, st.Src)
 	body, imports := gosetup.PrepareImports(st.Code)
-	imports = inlineImports(inlines, imports)
+	imports = setupcompile.InlineImports(inlines, imports)
 	i := interp.New(interp.Options{})
 	if err := useImports(i, imports, map[string]bool{}); err != nil {
 		return nil, evalError(st, err)
@@ -358,10 +359,10 @@ func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataSh
 		}
 	}
 	s.names, _ = declaredNames(body)
-	s.dataNames, _ = valueNames(body)
-	s.writesStore = storeWrites(body)
+	s.dataNames, _ = setupcompile.ValueNames(body)
+	s.writesStore = setupcompile.StoreWrites(body)
 	s.stateful, _ = statefulFuncs(body)
-	s.funcValues, _ = functionValues(body)
+	s.funcValues, _ = setupcompile.FunctionValues(body)
 	return s, nil
 }
 
@@ -1193,6 +1194,7 @@ func idsBySrc(f *syntax.File) map[string][]string {
 	if f == nil {
 		return out
 	}
+	seen := map[string]bool{}
 	var walkMembers func([]syntax.Member)
 	var walk func(*syntax.Element)
 	walkMembers = func(members []syntax.Member) {
@@ -1222,7 +1224,9 @@ func idsBySrc(f *syntax.File) map[string][]string {
 			case *syntax.Ident:
 				name = v.Val
 			}
-			if isGoName(name) {
+			key := e.Src + "\x00" + name
+			if name != "" && !seen[key] && setupcompile.IsGoName(name) {
+				seen[key] = true
 				out[e.Src] = append(out[e.Src], name)
 			}
 		}

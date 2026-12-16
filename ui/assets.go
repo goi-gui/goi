@@ -10,8 +10,6 @@ import (
 
 	"github.com/goi-gui/goi/internal/asset"
 	"github.com/goi-gui/goi/internal/i18n"
-	"github.com/goi-gui/goi/internal/schema"
-	"github.com/goi-gui/goi/internal/syntax"
 )
 
 var (
@@ -50,34 +48,6 @@ func (d dirFS) Open(name string) (fs.File, error) { return os.DirFS(string(d)).O
 
 // Dir returns the directory path, for the watcher.
 func (d dirFS) Dir() string { return string(d) }
-
-// loadBundle reads the design and returns the expanded bundle. The error carries
-// diagnostics formatted against the file each problem came from.
-func loadBundle(fsys fs.FS, name string) (*asset.Bundle, error) {
-	b, diag := asset.Load(fsys, name)
-	if !diag.Empty() {
-		return nil, &loadError{diag: diag, sources: b.Sources, name: name}
-	}
-	if _, diag := schema.ValidateEntry(b.File); !diag.Empty() {
-		return nil, &loadError{diag: diag, sources: b.Sources, name: name}
-	}
-	if diag := schema.InlineDiagnostics(b.File); !diag.Empty() {
-		return nil, &loadError{diag: diag, sources: b.Sources, name: name}
-	}
-	return b, nil
-}
-
-// loadError carries diagnostics so the caller can render them with snippets from
-// every file that took part.
-type loadError struct {
-	diag    syntax.Diagnostics
-	sources map[string][]byte
-	name    string
-}
-
-func (e *loadError) Error() string {
-	return e.diag.FormatFiles(e.name, e.sources[e.name], e.sources)
-}
 
 // sourceDirs lists the directories that hold the files of a bundle, so the
 // watcher can cover all of them.

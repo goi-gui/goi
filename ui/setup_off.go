@@ -1,4 +1,4 @@
-//go:build !setup && !all
+//go:build !setup && !all && !goi_compiled_setup
 
 package ui
 

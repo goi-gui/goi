@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/goi-gui/goi/internal/gosetup"
+	"github.com/goi-gui/goi/internal/setupcompile"
 	"github.com/goi-gui/goi/internal/syntax"
 )
 
@@ -34,10 +35,10 @@ func inlineSource(st syntax.Setup, body string, stores []syntax.DataStore, shape
 		b.WriteString(convDecl)
 		b.WriteString("\n")
 	}
-	writeNodeProxies(&b, "goisetup")
-	writeProxyVars(&b, taken, "")
+	setupcompile.WriteNodeProxies(&b, "goisetup")
+	setupcompile.WriteProxyVars(&b, taken, "")
 	for _, id := range ids {
-		if !taken[id] && !generatedLocal(id) && isGoName(id) {
+		if !taken[id] && !setupcompile.GeneratedLocal(id) && setupcompile.IsGoName(id) {
 			fmt.Fprintf(&b, "var %s = goiNode(%q)\n", id, id)
 		}
 	}

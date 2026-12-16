@@ -2338,12 +2338,16 @@ func setupDecls(f *syntax.File) (funcs map[string]setupSig, values map[string]*s
 					fixed += n
 				}
 			}
-			sig := setupSig{result: result, args: goSetupFuncType(fn.Type).Args, min: fixed, max: fixed}
+			ft := goSetupFuncType(fn.Type)
+			if ft == nil {
+				ft = &syntax.Type{Kind: syntax.TypeFunc}
+			}
+			sig := setupSig{result: result, args: ft.Args, min: fixed, max: fixed}
 			if variadic {
 				sig.max = -1
 			}
 			funcs[fn.Name.Name] = sig
-			funcTypes[fn.Name.Name] = goSetupFuncType(fn.Type)
+			funcTypes[fn.Name.Name] = ft
 		}
 		for _, d := range pf.Decls {
 			gd, ok := d.(*ast.GenDecl)

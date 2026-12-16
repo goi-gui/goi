@@ -4266,3 +4266,44 @@ second deadline covers an app that never draws.
   exceptions). Android x86_64 APK compile/install/launch was re-verified through
   goi pack --os android after the Java/JNI additions. No tag/release is created
   without explicit request.
+
+- **Release builds compile designs into generated Go registrations.** `goi build`
+  and release packaging now run the asset loader and schema validation at build
+  time, then write a temporary `goi_design_gen.go` in the entrypoint package.
+  Every Window-rooted design is embedded as a gzip/gob compiled bundle registered
+  through `ui.RegisterCompiledDesign`; the build adds the `goi_compiled` tag so
+  release binaries restore the validated syntax tree without reading, parsing or
+  validating `.goi` source on startup. Release embeds list only runtime assets
+  and skip `.goi` files, and the compiled bundle omits diagnostic sources, so
+  the built binary carries no raw design text. Development runs, `goi serve`,
+  and dev Android builds keep the full asset container and interpreter path.
+
+- **Supported setup and inline blocks compile to native Go packages.** `goi build`
+  now asks `internal/setup.CompilePrograms` for native packages for every setup
+  program that `programSource` can express, including store/props access,
+  inline functions, lifecycle hooks and effects. The generated packages live
+  temporarily under `goi_gen_setup/`, import the public `setupgen` bridge and
+  register their factory by source path in `init`; the entrypoint blank-imports
+  them. Function-valued setup variables and initializers that call setup
+  functions are ordered by dependency inside the generated factory. Setup
+  methods that read setup state are compiled as thin dispatchers that call a
+  per-instance closure table, so methods stay isolated per fragment instance.
+  At runtime `newProgram` chooses the registered native factory and attaches
+  its runtime callbacks instead of compiling with Yaegi. Programs using
+  unsupported patterns (such as a setup function taking a non-primitive
+  parameter) make `goi build` fail with a clear native-setup error instead of
+  shipping an interpreted fallback. Release builds add the
+  `goi_compiled_setup` tag, which selects `internal/setupnative` and excludes
+  `internal/setup` / Yaegi entirely; `goi run` still has the Yaegi interpreter
+  for development.
+
+- **The build-time setup generator is Yaegi-free, and release bundles omit Go
+  bodies.** Shared source generation and declaration metadata live in
+  `internal/setupcompile`, so `cmd/goi` does not link Yaegi; only the dev
+  runtime packages do. Each generated setup package registers a
+  `setupgen.Meta` (values, functions, hooks) alongside its factory, letting
+  `internal/setupnative` stop reparsing setup Go source at runtime.
+  `asset.EncodeCompiledBundle` temporarily blanks setup `Code` and inline
+  `FuncLit.Body` while encoding (restoring them for the build's compile pass),
+  so release binaries carry neither raw `.goi` text nor the Go bodies of
+  compiled setup/inline blocks.
