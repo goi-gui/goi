@@ -598,12 +598,15 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 	defer cleanup()
 	designCount := 0
 	if compileDesigns {
-		cleanupDesigns, count, err := prepareDesignCodegen(dir, cfg.Entrypoint, cfg.Assets)
+		cleanupDesigns, count, skipped, err := prepareDesignCodegenDetailed(dir, cfg.Entrypoint, cfg.Assets)
 		if err != nil {
 			return "", err
 		}
 		defer cleanupDesigns()
 		designCount = count
+		for _, msg := range skipped {
+			fmt.Fprintf(stdout, "goi: setup stays interpreted: %s\n", msg)
+		}
 	}
 	out := buildOutput(dir, targetOS, targetArch, cfg.Name)
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {

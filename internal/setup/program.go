@@ -15,6 +15,7 @@ import (
 	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
+	"github.com/goi-gui/goi/setupgen"
 	"github.com/traefik/yaegi/interp"
 )
 
@@ -37,9 +38,11 @@ type program struct {
 	// files pay to compare and publish the values after a call.
 	writesStore bool
 
-	newFn      reflect.Value
-	compiled   bool
-	compileErr error
+	newFn       reflect.Value
+	compiledNew func(func() map[string]any) any
+	bridge      *setupgen.Bridge
+	compiled    bool
+	compileErr  error
 	// inline maps a source position to the factory index inside the generated
 	// setup program.
 	inline map[string]int
@@ -97,18 +100,29 @@ func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.Data
 	storePkg := fmt.Sprintf("goisetup%d", index)
 	body, imports := gosetup.PrepareImports(st.Code)
 	imports = inlineImports(inlines, imports)
-	src, err := programSource(st, body, imports, stores, shapes, inlines, ids, storePkg)
-	if err != nil {
-		return nil, err
+	var src string
+	compiledNew := (func(func() map[string]any) any)(nil)
+	var bridge *setupgen.Bridge
+	if fac, ok := setupgen.LookupCompiled(st.Src); ok {
+		compiledNew = fac.New
+		bridge = fac.Bridge
+	} else {
+		var err error
+		src, err = programSource(st, body, imports, stores, shapes, inlines, ids, storePkg)
+		if err != nil {
+			return nil, err
+		}
 	}
 	p := &program{
-		m:        m,
-		st:       st,
-		code:     body,
-		src:      src,
-		imports:  imports,
-		pkg:      fmt.Sprintf("goi%d", index),
-		storePkg: storePkg,
+		m:           m,
+		st:          st,
+		code:        body,
+		src:         src,
+		imports:     imports,
+		pkg:         fmt.Sprintf("goi%d", index),
+		storePkg:    storePkg,
+		compiledNew: compiledNew,
+		bridge:      bridge,
 	}
 	p.funcs, _ = functionNames(st.Code)
 	p.values, _ = valueNames(body)
@@ -132,6 +146,34 @@ func (p *program) compile() error {
 		return p.compileErr
 	}
 	p.compiled = true
+	if p.compiledNew != nil && p.bridge != nil {
+		p.bridge.Attach(setupgen.Runtime{
+			Data:    p.storeData,
+			Call:    func(name string, args []any) (any, error) { return p.handlerCall(name, args...) },
+			Set:     p.setStore,
+			Version: p.dataVersion,
+			Effect:  p.effect,
+			Props:   func() any { return p.curProps },
+			Store:   func() any { return p.curStore },
+			Enter:   func(props, store any) { p.curProps, p.curStore = props, store },
+			NodeCall: func(id, method string, args []any) {
+				if p.m.node != nil {
+					p.m.node(id, method, args)
+				}
+			},
+			WindowCall: func(method string, args []any) {
+				if p.m.window != nil {
+					p.m.window(method, args)
+				}
+			},
+			RouterCall: func(method string, args []any) {
+				if p.m.router != nil {
+					p.m.router(method, args)
+				}
+			},
+		})
+		return nil
+	}
 	if err := useImports(p.m.i, p.imports, p.m.registered); err != nil {
 		p.compileErr = evalError(p.st, err)
 		return p.compileErr
@@ -189,14 +231,29 @@ func (p *program) compile() error {
 }
 
 func (p *program) newInstance(get func() map[string]any) *programInstance {
-	if p == nil || !p.newFn.IsValid() {
+	if p == nil {
 		return nil
 	}
-	out := p.newFn.Call([]reflect.Value{reflect.ValueOf(get)})
-	if len(out) != 1 || !out[0].IsValid() {
-		return nil
+	var state reflect.Value
+	if p.compiledNew != nil {
+		raw := p.compiledNew(get)
+		if raw == nil {
+			return nil
+		}
+		state = reflect.ValueOf(raw)
+	} else {
+		if !p.newFn.IsValid() {
+			return nil
+		}
+		out := p.newFn.Call([]reflect.Value{reflect.ValueOf(get)})
+		if len(out) != 1 || !out[0].IsValid() {
+			return nil
+		}
+		state = out[0]
 	}
-	state := out[0]
+	if state.Kind() == reflect.Interface {
+		state = state.Elem()
+	}
 	if state.Kind() == reflect.Pointer {
 		state = state.Elem()
 	}
@@ -564,7 +621,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	for _, name := range taken {
 		// The factory below uses these names for its own locals.
 		switch name {
-		case "goiSetup", "goiNewSetup", "value", "call", "goiName", "goiArgs", "goiRest", "goiArg",
+		case "goiSetup", "goiNewSetup", "goiBridge", "GoiNewSetup", "value", "call", "goiName", "goiArgs", "goiRest", "goiArg",
 			"goiBeforeMount", "goiMount", "goiUnmount", "goiFlush", "goiSetProps", "goiSyncStore":
 			return "", fmt.Errorf("setup name %s collides with the generated program", name)
 		}

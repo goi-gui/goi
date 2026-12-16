@@ -37,12 +37,15 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 	defer cleanup()
 	designCount := 0
 	if !dev {
-		cleanupDesigns, count, err := prepareDesignCodegen(dir, cfg.Entrypoint, cfg.Assets)
+		cleanupDesigns, count, skipped, err := prepareDesignCodegenDetailed(dir, cfg.Entrypoint, cfg.Assets)
 		if err != nil {
 			return err
 		}
 		defer cleanupDesigns()
 		designCount = count
+		for _, msg := range skipped {
+			fmt.Fprintf(stdout, "goi: setup stays interpreted: %s\n", msg)
+		}
 	}
 	entryCleanup, err := prepareAndroidEntry(dir, cfg, dev)
 	if err != nil {

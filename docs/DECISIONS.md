@@ -4274,6 +4274,17 @@ second deadline covers an app that never draws.
   through `ui.RegisterCompiledDesign`; the build adds the `goi_compiled` tag so
   release binaries restore the validated syntax tree without reading, parsing or
   validating `.goi` source on startup. Development runs, `goi serve`, and dev
-  Android builds keep the interpreter path. Setup blocks still use the runtime
-  setup machinery in this phase; compiling setup declarations to native Go is
-  the next step.
+  Android builds keep the interpreter path.
+
+- **Supported setup and inline blocks compile to native Go packages.** `goi build`
+  now asks `internal/setup.CompilePrograms` for native packages for every setup
+  program that `programSource` can express, including store/props access,
+  inline functions, lifecycle hooks and effects. The generated packages live
+  temporarily under `goi_gen_setup/`, import the public `setupgen` bridge and
+  register their factory by source path in `init`; the entrypoint blank-imports
+  them. At runtime `newProgram` chooses the registered native factory and
+  attaches its runtime callbacks instead of compiling with Yaegi. Programs
+  using unsupported patterns (such as a setup variable holding a closure) are
+  reported by `goi build` as staying interpreted and use the existing Yaegi
+  fallback. Yaegi is still linked in release binaries as that fallback; removing
+  it with a compiled-only build tag is the next step.
