@@ -15,7 +15,6 @@ import (
 	"github.com/goi-gui/goi/internal/schema"
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
-	"github.com/goi-gui/goi/setupgen"
 	"github.com/traefik/yaegi/interp"
 )
 
@@ -38,11 +37,9 @@ type program struct {
 	// files pay to compare and publish the values after a call.
 	writesStore bool
 
-	newFn       reflect.Value
-	compiledNew func(func() map[string]any) any
-	bridge      *setupgen.Bridge
-	compiled    bool
-	compileErr  error
+	newFn      reflect.Value
+	compiled   bool
+	compileErr error
 	// inline maps a source position to the factory index inside the generated
 	// setup program.
 	inline map[string]int
@@ -100,31 +97,25 @@ func newProgram(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.Data
 	storePkg := fmt.Sprintf("goisetup%d", index)
 	body, imports := gosetup.PrepareImports(st.Code)
 	imports = inlineImports(inlines, imports)
-	var src string
-	compiledNew := (func(func() map[string]any) any)(nil)
-	var bridge *setupgen.Bridge
-	if fac, ok := setupgen.LookupCompiled(st.Src); ok {
-		compiledNew = fac.New
-		bridge = fac.Bridge
-	} else {
-		var err error
-		src, err = programSource(st, body, imports, stores, shapes, inlines, ids, storePkg)
-		if err != nil {
-			return nil, err
-		}
+	src, err := programSource(st, body, imports, stores, shapes, inlines, ids, storePkg)
+	if err != nil {
+		return nil, err
 	}
 	p := &program{
-		m:           m,
-		st:          st,
-		code:        body,
-		src:         src,
-		imports:     imports,
-		pkg:         fmt.Sprintf("goi%d", index),
-		storePkg:    storePkg,
-		compiledNew: compiledNew,
-		bridge:      bridge,
+		m:        m,
+		st:       st,
+		code:     body,
+		src:      src,
+		imports:  imports,
+		pkg:      fmt.Sprintf("goi%d", index),
+		storePkg: storePkg,
 	}
 	p.funcs, _ = functionNames(st.Code)
+	if fv, err := functionValues(body); err == nil {
+		for fname := range fv {
+			p.funcs[fname] = true
+		}
+	}
 	p.values, _ = valueNames(body)
 	p.writesStore = storeWrites(body)
 	if len(inlines) > 0 {
@@ -146,34 +137,6 @@ func (p *program) compile() error {
 		return p.compileErr
 	}
 	p.compiled = true
-	if p.compiledNew != nil && p.bridge != nil {
-		p.bridge.Attach(setupgen.Runtime{
-			Data:    p.storeData,
-			Call:    func(name string, args []any) (any, error) { return p.handlerCall(name, args...) },
-			Set:     p.setStore,
-			Version: p.dataVersion,
-			Effect:  p.effect,
-			Props:   func() any { return p.curProps },
-			Store:   func() any { return p.curStore },
-			Enter:   func(props, store any) { p.curProps, p.curStore = props, store },
-			NodeCall: func(id, method string, args []any) {
-				if p.m.node != nil {
-					p.m.node(id, method, args)
-				}
-			},
-			WindowCall: func(method string, args []any) {
-				if p.m.window != nil {
-					p.m.window(method, args)
-				}
-			},
-			RouterCall: func(method string, args []any) {
-				if p.m.router != nil {
-					p.m.router(method, args)
-				}
-			},
-		})
-		return nil
-	}
 	if err := useImports(p.m.i, p.imports, p.m.registered); err != nil {
 		p.compileErr = evalError(p.st, err)
 		return p.compileErr
@@ -234,24 +197,15 @@ func (p *program) newInstance(get func() map[string]any) *programInstance {
 	if p == nil {
 		return nil
 	}
-	var state reflect.Value
-	if p.compiledNew != nil {
-		raw := p.compiledNew(get)
-		if raw == nil {
-			return nil
-		}
-		state = reflect.ValueOf(raw)
-	} else {
-		if !p.newFn.IsValid() {
-			return nil
-		}
-		out := p.newFn.Call([]reflect.Value{reflect.ValueOf(get)})
-		if len(out) != 1 || !out[0].IsValid() {
-			return nil
-		}
-		state = out[0]
+	if !p.newFn.IsValid() {
+		return nil
 	}
-	if state.Kind() == reflect.Interface {
+	out := p.newFn.Call([]reflect.Value{reflect.ValueOf(get)})
+	if len(out) != 1 || !out[0].IsValid() {
+		return nil
+	}
+	state := out[0]
+	if state.Kind() == reflect.Pointer {
 		state = state.Elem()
 	}
 	if state.Kind() == reflect.Pointer {
@@ -546,12 +500,22 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 					values = append(values, name)
 				}
 			case token.VAR:
-				varDecls = append(varDecls, block)
 				varNodes = append(varNodes, d)
-				for _, spec := range d.Specs {
-					for _, name := range spec.(*ast.ValueSpec).Names {
-						values = append(values, name.Name)
+				for _, rawSpec := range d.Specs {
+					spec := rawSpec.(*ast.ValueSpec)
+					text, err := nodeText(fset, spec)
+					if err != nil {
+						return "", err
 					}
+					var names []string
+					for _, n := range spec.Names {
+						names = append(names, n.Name)
+						values = append(values, n.Name)
+					}
+					varDecls = append(varDecls, programDecl{
+						text: "var " + text, line: fset.Position(spec.Pos()).Line,
+						names: names, spec: spec,
+					})
 				}
 			}
 		}
@@ -563,9 +527,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		taken = append(taken, fn.Name.Name)
 		isFunc[fn.Name.Name] = true
 	}
-	if name := funcVarName(varNodes, funcs); name != "" {
-		return "", fmt.Errorf("setup variable %s holds a function", name)
-	}
+	funcVars := functionVarTypes(varNodes, funcs)
 	for _, m := range methods {
 		taken = append(taken, m.Name.Name)
 	}
@@ -772,7 +734,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 			}
 		}
 	}
-	for _, decl := range varDecls {
+	for _, decl := range sortVarDecls(varDecls) {
 		writeLine(&b, st, decl.line)
 		b.WriteString(decl.text)
 		b.WriteString("\n")
@@ -829,6 +791,13 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	b.WriteString("rawCall := func(goiName string, goiArgs []any) (any, error) {\nswitch goiName {\n")
 	for _, fn := range funcs {
 		call, err := callCase(fn, storePkg)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(call)
+	}
+	for _, fv := range funcVars {
+		call, err := callCaseType(fv.name, fv.ft, storePkg)
 		if err != nil {
 			return "", err
 		}
@@ -1007,8 +976,59 @@ func rewriteStateRefs(n ast.Node, props, store bool, locals map[string]bool) {
 }
 
 type programDecl struct {
-	text string
-	line int
+	text  string
+	line  int
+	names []string
+	spec  *ast.ValueSpec
+}
+
+// sortVarDecls orders setup variable specs so closures see variables they
+// reference declared earlier in the generated factory. Package-level Go does
+// this automatically; local declarations follow source order instead.
+func sortVarDecls(decls []programDecl) []programDecl {
+	if len(decls) < 2 {
+		return decls
+	}
+	byName := map[string]int{}
+	for i, d := range decls {
+		for _, n := range d.names {
+			byName[n] = i
+		}
+	}
+	state := make([]int, len(decls))
+	out := make([]programDecl, 0, len(decls))
+	var visit func(int)
+	visit = func(i int) {
+		if state[i] != 0 {
+			return
+		}
+		state[i] = 1
+		d := decls[i]
+		if d.spec != nil {
+			own := map[string]bool{}
+			for _, n := range d.names {
+				own[n] = true
+			}
+			ast.Inspect(d.spec, func(n ast.Node) bool {
+				id, ok := n.(*ast.Ident)
+				if !ok || own[id.Name] {
+					return true
+				}
+				if j, ok := byName[id.Name]; ok && j != i && state[j] == 0 {
+					visit(j)
+				}
+				return true
+			})
+		}
+		state[i] = 2
+		out = append(out, d)
+	}
+	for i := range decls {
+		if state[i] == 0 {
+			visit(i)
+		}
+	}
+	return out
 }
 
 // writeLine pins the next generated line to its line in the design file, so a
@@ -1021,15 +1041,21 @@ func writeLine(b *strings.Builder, st syntax.Setup, parseLine int) {
 	fmt.Fprintf(b, "//line %s:%d\n", st.Src, line)
 }
 
-// funcVarName reports a setup variable that holds a function. The generated
-// call switch only carries declared functions, so such a file uses the
-// interpreter, where `f(args)` calls the variable like Go does.
-func funcVarName(decls []*ast.GenDecl, funcs []*ast.FuncDecl) string {
-	known := map[string]bool{}
+type funcVarType struct {
+	name string
+	ft   *ast.FuncType
+}
+
+// functionVarTypes resolves setup variables that hold functions, including
+// explicit func types, func literals and aliases of earlier functions. They
+// receive generated call cases like declared setup functions.
+func functionVarTypes(decls []*ast.GenDecl, funcs []*ast.FuncDecl) []funcVarType {
+	known := map[string]*ast.FuncType{}
 	for _, fn := range funcs {
-		known[fn.Name.Name] = true
+		known[fn.Name.Name] = fn.Type
 	}
-	first := ""
+	var out []funcVarType
+	seen := map[string]bool{}
 	for pass := 0; pass < 2; pass++ {
 		for _, d := range decls {
 			for _, spec := range d.Specs {
@@ -1037,33 +1063,31 @@ func funcVarName(decls []*ast.GenDecl, funcs []*ast.FuncDecl) string {
 				if !ok {
 					continue
 				}
-				funcValue := false
-				if _, ok := vs.Type.(*ast.FuncType); ok {
-					funcValue = true
-				}
-				for _, v := range vs.Values {
-					switch x := v.(type) {
-					case *ast.FuncLit:
-						funcValue = true
-					case *ast.Ident:
-						if known[x.Name] {
-							funcValue = true
+				for i, n := range vs.Names {
+					var ft *ast.FuncType
+					if t, ok := vs.Type.(*ast.FuncType); ok {
+						ft = t
+					} else if len(vs.Values) == len(vs.Names) {
+						switch x := vs.Values[i].(type) {
+						case *ast.FuncLit:
+							ft = x.Type
+						case *ast.Ident:
+							ft = known[x.Name]
 						}
 					}
-				}
-				if !funcValue {
-					continue
-				}
-				for _, n := range vs.Names {
-					if first == "" {
-						first = n.Name
+					if ft == nil {
+						continue
 					}
-					known[n.Name] = true
+					if !seen[n.Name] {
+						seen[n.Name] = true
+						out = append(out, funcVarType{name: n.Name, ft: ft})
+					}
+					known[n.Name] = ft
 				}
 			}
 		}
 	}
-	return first
+	return out
 }
 
 // functionValues lists setup variables that hold a function, so the
@@ -1228,7 +1252,7 @@ func nodeText(fset *token.FileSet, n ast.Node) (string, error) {
 }
 
 func checkResults(fn *ast.FuncDecl) error {
-	n, secondError := resultShape(fn)
+	n, secondError := resultShapeType(fn.Type)
 	switch {
 	case n > 2:
 		return fmt.Errorf("setup function %s returns more than one value and an optional error", fn.Name.Name)
@@ -1241,12 +1265,12 @@ func checkResults(fn *ast.FuncDecl) error {
 // resultShape counts a function's results and reports whether the second one
 // is the error interface. A grouped declaration such as (a, b int) names two
 // results even though the AST has one field.
-func resultShape(fn *ast.FuncDecl) (n int, secondError bool) {
-	if fn == nil || fn.Type.Results == nil {
+func resultShapeType(typ *ast.FuncType) (n int, secondError bool) {
+	if typ == nil || typ.Results == nil {
 		return 0, false
 	}
 	var types []ast.Expr
-	for _, field := range fn.Type.Results.List {
+	for _, field := range typ.Results.List {
 		count := len(field.Names)
 		if count == 0 {
 			count = 1
@@ -1264,9 +1288,13 @@ func resultShape(fn *ast.FuncDecl) (n int, secondError bool) {
 }
 
 func callCase(fn *ast.FuncDecl, storePkg string) (string, error) {
+	return callCaseType(fn.Name.Name, fn.Type, storePkg)
+}
+
+func callCaseType(name string, typ *ast.FuncType, storePkg string) (string, error) {
 	var params []*ast.Field
-	if fn.Type.Params != nil {
-		params = fn.Type.Params.List
+	if typ.Params != nil {
+		params = typ.Params.List
 	}
 	var setup strings.Builder
 	var args []string
@@ -1274,15 +1302,15 @@ func callCase(fn *ast.FuncDecl, storePkg string) (string, error) {
 	for i, field := range params {
 		if ell, ok := field.Type.(*ast.Ellipsis); ok {
 			if i != len(params)-1 {
-				return "", fmt.Errorf("setup function %s has a variadic parameter before the end", fn.Name.Name)
+				return "", fmt.Errorf("setup function %s has a variadic parameter before the end", name)
 			}
 			typ, ok := ell.Elt.(*ast.Ident)
 			if !ok {
-				return "", fmt.Errorf("setup function %s has a non-primitive variadic parameter", fn.Name.Name)
+				return "", fmt.Errorf("setup function %s has a non-primitive variadic parameter", name)
 			}
 			conv, ok := argConversion(typ.Name, "goiArg", storePkg)
 			if !ok {
-				return "", fmt.Errorf("setup function %s has an unsupported variadic parameter %s", fn.Name.Name, typ.Name)
+				return "", fmt.Errorf("setup function %s has an unsupported variadic parameter %s", name, typ.Name)
 			}
 			fmt.Fprintf(&setup, "var goiRest []%s\nfor _, goiArg := range goiArgs[%d:] {\ngoiRest = append(goiRest, %s)\n}\n", typ.Name, index, conv)
 			args = append(args, "goiRest...")
@@ -1290,7 +1318,7 @@ func callCase(fn *ast.FuncDecl, storePkg string) (string, error) {
 		}
 		typ, ok := field.Type.(*ast.Ident)
 		if !ok {
-			return "", fmt.Errorf("setup function %s has a non-primitive parameter", fn.Name.Name)
+			return "", fmt.Errorf("setup function %s has a non-primitive parameter", name)
 		}
 		n := len(field.Names)
 		if n == 0 {
@@ -1301,28 +1329,28 @@ func callCase(fn *ast.FuncDecl, storePkg string) (string, error) {
 		for j := 0; j < n; j++ {
 			conv, ok := argConversion(typ.Name, fmt.Sprintf("goiArgs[%d]", index), storePkg)
 			if !ok {
-				return "", fmt.Errorf("setup function %s has an unsupported parameter %s", fn.Name.Name, typ.Name)
+				return "", fmt.Errorf("setup function %s has an unsupported parameter %s", name, typ.Name)
 			}
 			args = append(args, conv)
 			index++
 		}
 	}
-	call := fn.Name.Name + "(" + strings.Join(args, ", ") + ")"
+	call := name + "(" + strings.Join(args, ", ") + ")"
 	var b strings.Builder
-	fmt.Fprintf(&b, "case %q:\n", fn.Name.Name)
+	fmt.Fprintf(&b, "case %q:\n", name)
 	b.WriteString(setup.String())
-	n, secondError := resultShape(fn)
+	n, secondError := resultShapeType(typ)
 	switch {
 	case n == 0:
 		fmt.Fprintf(&b, "%s\nreturn nil, nil\n", call)
-	case n == 1 && isErrorType(fn.Type.Results.List[0].Type):
+	case n == 1 && isErrorType(typ.Results.List[0].Type):
 		fmt.Fprintf(&b, "if goiErr := %s; goiErr != nil { return nil, goiErr }\nreturn nil, nil\n", call)
 	case n == 1:
 		fmt.Fprintf(&b, "return %s, nil\n", call)
 	case n == 2 && secondError:
 		fmt.Fprintf(&b, "goiV, goiErr := %s\nif goiErr != nil { return nil, goiErr }\nreturn goiV, nil\n", call)
 	default:
-		return "", fmt.Errorf("setup function %s returns an unsupported result list", fn.Name.Name)
+		return "", fmt.Errorf("setup function %s returns an unsupported result list", name)
 	}
 	return b.String(), nil
 }

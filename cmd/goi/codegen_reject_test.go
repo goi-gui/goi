@@ -13,7 +13,7 @@ import (
 
 func TestBuildProjectRejectsUnsupportedSetup(t *testing.T) {
 	dir := buildProjectDir(t, "name: myapp\nbuildFlags: [auto]\n")
-	design := "setup {\n\tvar f = func() {}\n}\nWindow { Button { onClick: f } }\n"
+	design := "setup {\n\tvar n = 0\n\ttype T struct{ n int }\n\tfunc (t T) M() int { return n }\n}\nWindow { Text { text: \"x\" } }\n"
 	if err := os.WriteFile(filepath.Join(dir, "assets", "ui", "Main.goi"), []byte(design), 0o644); err != nil {
 		t.Fatal(err)
 	}

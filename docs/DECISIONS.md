@@ -4286,7 +4286,7 @@ second deadline covers an app that never draws.
   register their factory by source path in `init`; the entrypoint blank-imports
   them. At runtime `newProgram` chooses the registered native factory and
   attaches its runtime callbacks instead of compiling with Yaegi. Programs
-  using unsupported patterns (such as a setup variable holding a closure) make
+  using unsupported patterns (such as a setup method that reads setup state or a variable initializer that calls a setup function) make
   `goi build` fail with a clear native-setup error instead of shipping an
   interpreted fallback. Release builds add the `goi_compiled_setup` tag, which
   selects `internal/setupnative` and excludes `internal/setup` / Yaegi entirely;

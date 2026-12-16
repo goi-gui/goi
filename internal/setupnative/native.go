@@ -114,16 +114,54 @@ func functionNames(code string) map[string]bool {
 	if err != nil || f == nil {
 		return out
 	}
+	var decls []*ast.GenDecl
 	for _, d := range f.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil {
-			continue
+		switch x := d.(type) {
+		case *ast.FuncDecl:
+			if x.Recv != nil {
+				continue
+			}
+			switch x.Name.Name {
+			case "onBeforeMount", "onMount", "onUnmount":
+				continue
+			}
+			out[x.Name.Name] = true
+		case *ast.GenDecl:
+			if x.Tok == token.VAR {
+				decls = append(decls, x)
+			}
 		}
-		switch fn.Name.Name {
-		case "onBeforeMount", "onMount", "onUnmount":
-			continue
+	}
+	// A setup variable may hold a function; the generated rawCall switch has
+	// a case for it too, so the expression engine must see it as a function.
+	for pass := 0; pass < 2; pass++ {
+		for _, d := range decls {
+			for _, spec := range d.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				funcValue := false
+				if _, ok := vs.Type.(*ast.FuncType); ok {
+					funcValue = true
+				}
+				for _, v := range vs.Values {
+					switch id := v.(type) {
+					case *ast.FuncLit:
+						funcValue = true
+					case *ast.Ident:
+						if out[id.Name] {
+							funcValue = true
+						}
+					}
+				}
+				if funcValue {
+					for _, name := range vs.Names {
+						out[name.Name] = true
+					}
+				}
+			}
 		}
-		out[fn.Name.Name] = true
 	}
 	return out
 }
