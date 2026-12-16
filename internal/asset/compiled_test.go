@@ -69,7 +69,10 @@ Window {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, b) {
-		t.Fatalf("round-trip differs:\n got: %#v\nwant: %#v", got.File, b.File)
+	if len(got.Sources) != 0 {
+		t.Fatalf("compiled bundle retained source files: %v", got.Sources)
+	}
+	if !reflect.DeepEqual(got.File, b.File) || !reflect.DeepEqual(got.Files, b.Files) {
+		t.Fatalf("round-trip differs: got=%#v want=%#v", got, b)
 	}
 }

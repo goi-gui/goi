@@ -4273,8 +4273,10 @@ second deadline covers an app that never draws.
   Every Window-rooted design is embedded as a gzip/gob compiled bundle registered
   through `ui.RegisterCompiledDesign`; the build adds the `goi_compiled` tag so
   release binaries restore the validated syntax tree without reading, parsing or
-  validating `.goi` source on startup. Development runs, `goi serve`, and dev
-  Android builds keep the interpreter path.
+  validating `.goi` source on startup. Release embeds list only runtime assets
+  and skip `.goi` files, and the compiled bundle omits diagnostic sources, so
+  the built binary carries no raw design text. Development runs, `goi serve`,
+  and dev Android builds keep the full asset container and interpreter path.
 
 - **Supported setup and inline blocks compile to native Go packages.** `goi build`
   now asks `internal/setup.CompilePrograms` for native packages for every setup

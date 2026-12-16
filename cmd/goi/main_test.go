@@ -175,8 +175,8 @@ func TestBuildProject(t *testing.T) {
 		assets, err := os.ReadFile(filepath.Join(d, "assets", "goi_embed_gen.go"))
 		if err != nil {
 			t.Errorf("assets embed file missing: %v", err)
-		} else if !strings.Contains(string(assets), "//go:embed all:*") {
-			t.Errorf("assets embed file has no go:embed:\n%s", assets)
+		} else if !strings.Contains(string(assets), "//go:embed cover.png") || strings.Contains(string(assets), "Main.goi") {
+			t.Errorf("assets embed file should embed runtime assets but not .goi sources:\n%s", assets)
 		}
 		embed, err := os.ReadFile(filepath.Join(d, "cmd", "goi_embed_gen.go"))
 		if err != nil {

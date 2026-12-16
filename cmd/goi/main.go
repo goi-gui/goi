@@ -591,7 +591,7 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 		return "", err
 	}
 	logTags(stdout, "build", flags)
-	cleanup, err := prepareEmbed(dir, cfg.Entrypoint, cfg.Assets)
+	cleanup, err := prepareEmbed(dir, cfg.Entrypoint, cfg.Assets, compileDesigns)
 	if err != nil {
 		return "", err
 	}

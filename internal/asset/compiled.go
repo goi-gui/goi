@@ -39,8 +39,12 @@ func EncodeCompiledBundle(b *Bundle) ([]byte, error) {
 		return nil, fmt.Errorf("asset: cannot compile an empty bundle")
 	}
 	registerGobTypes()
+	// Sources are only for diagnostics against the original .goi files, which
+	// release builds no longer embed. The validated syntax tree carries every
+	// runtime detail.
+	compiled := &Bundle{File: b.File, Files: append([]string(nil), b.Files...)}
 	var raw bytes.Buffer
-	if err := gob.NewEncoder(&raw).Encode(b); err != nil {
+	if err := gob.NewEncoder(&raw).Encode(compiled); err != nil {
 		return nil, err
 	}
 	var out bytes.Buffer

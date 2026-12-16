@@ -30,7 +30,7 @@ func buildAndroidLibrary(dir string, cfg config, flags resolvedFlags, tools andr
 // release one that keeps the embedded design and carries no log. strip drops
 // the symbol table for the package.
 func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools androidTools, target androidTarget, dev, strip bool, stdout, stderr io.Writer) error {
-	cleanup, err := prepareEmbed(dir, cfg.Entrypoint, cfg.Assets)
+	cleanup, err := prepareEmbed(dir, cfg.Entrypoint, cfg.Assets, !dev)
 	if err != nil {
 		return err
 	}
