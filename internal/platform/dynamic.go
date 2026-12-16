@@ -38,10 +38,18 @@ type shortcutClick struct {
 // QueueDynamicShortcutRequest appends a ShortcutManager operation.
 func QueueDynamicShortcutRequest(req DynamicShortcutRequest) {
 	b, _ := json.Marshal(req)
+	raw := string(b)
 	shortcutReqMu.Lock()
-	shortcutReqs = append(shortcutReqs, string(b))
+	shortcutReqs = append(shortcutReqs, raw)
 	shortcutReqMu.Unlock()
+	if applyDynamicShortcuts != nil {
+		applyDynamicShortcuts(raw)
+	}
 }
+
+// applyDynamicShortcuts presents shortcuts directly where the platform does
+// not wait for an activity poll; Android leaves it nil.
+var applyDynamicShortcuts func(string)
 
 // TakeDynamicShortcutRequest returns the next queued operation once, or "".
 func TakeDynamicShortcutRequest() string {

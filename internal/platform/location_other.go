@@ -1,4 +1,4 @@
-//go:build !android && !js
+//go:build !android && !js && !ios
 
 package platform
 

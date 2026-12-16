@@ -67,6 +67,8 @@ func installLifecycleWatch() {
 			lifecycleTarget.Store(1)
 		case sdl.EVENT_WILL_ENTER_FOREGROUND, sdl.EVENT_DID_ENTER_FOREGROUND:
 			lifecycleTarget.Store(0)
+		case sdl.EVENT_TERMINATING:
+			lifecycleTarget.Store(2)
 		}
 		return true
 	})
@@ -80,6 +82,11 @@ func takeLifecycle() (rawEvent, bool) {
 		return rawEvent{}, false
 	}
 	lifecycleSeen.Store(want)
+	if want == 2 {
+		// SDL sends TERMINATING only to event watchers. Turn it into a quit so
+		// the loop closes windows and releases media before the process exits.
+		return rawEvent{kind: evQuit}, true
+	}
 	return rawEvent{kind: evLifecycle, paused: want == 1}, true
 }
 
@@ -239,6 +246,9 @@ func translateSDLEventBody(e *sdl.Event) (rawEvent, bool) {
 		return rawEvent{kind: evDropPosition, x: float64(d.X), y: float64(d.Y)}, true
 	case sdl.EVENT_DROP_FILE:
 		d := e.DropEvent()
+		if handlePlatformOpenURL(d.Data) {
+			return rawEvent{}, false
+		}
 		return rawEvent{kind: evDropFile, x: float64(d.X), y: float64(d.Y), text: d.Data}, true
 	case sdl.EVENT_DROP_TEXT:
 		d := e.DropEvent()

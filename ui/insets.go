@@ -2,6 +2,10 @@ package ui
 
 import "github.com/goi-gui/goi/internal/platform"
 
+func init() {
+	platform.SetImeHiddenHook(NotifyImeHidden)
+}
+
 // SetSystemInsets hands the system bar and keyboard heights the activity
 // measured, in device pixels, to the framework. A design reads the bars in
 // logical pixels as `app.statusBarHeight`, `app.navigationBarHeight`,

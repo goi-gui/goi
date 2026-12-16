@@ -81,6 +81,26 @@ func SetBarIconStyle(lightStatus, lightNav bool) {
 		bits |= 2
 	}
 	barIconBits.Store(bits)
+	applyBarIconStyle(lightStatus, lightNav)
+}
+
+// applyBarIconStyle is the platform's hook for the status bar. Platforms with
+// no settable bar icons leave it as a no-op.
+var applyBarIconStyle = func(lightStatus, lightNav bool) {}
+
+// imeHiddenHooks let the frame layer hear that the system took the keyboard
+// away on its own, which on a phone is a back gesture or a keyboard dismissal.
+var imeHiddenHooks []func()
+
+// SetImeHiddenHook installs the callback the event pump calls when the
+// platform reports the keyboard was dismissed by the system.
+func SetImeHiddenHook(fn func()) { imeHiddenHooks = append(imeHiddenHooks, fn) }
+
+//lint:ignore U1000 called by ios_state.go's native inset sync
+func notifyImeHidden() {
+	for _, fn := range imeHiddenHooks {
+		fn()
+	}
 }
 
 // BarIconBits reports the icon style an app entry hands to Java: -1 until the

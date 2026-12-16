@@ -4327,3 +4327,74 @@ second deadline covers an app that never draws.
   background luminance before remapping. The usual xterm colours stay on dark
   terminals in either scheme, while a default light terminal gets the readable
   light palette.
+
+## iOS target (`feat-ios-support`)
+
+- **cgo is mandatory for iOS, and only for iOS.** Go's iOS port has no
+  cgo-free mode (`purego` itself refuses `GOOS=ios CGO_ENABLED=0`), so the app
+  is built as a `c-archive` with `CGO_ENABLED=1` and Xcode's simulator/device
+  clang. Desktop builds keep the existing `CGO_ENABLED=0`/purego rule.
+- **SDL3 is linked and embedded as a dynamic `SDL3.framework`.** SDL publishes
+  no iOS binary in its release assets, so goi downloads the pinned source
+  (`3.4.20`, hash pinned) and builds `SDL3.framework` with `xcodebuild` once per
+  SDK into its tool cache. A framework keeps `purego.Dlopen` unchanged and lets
+  the app load it from `Frameworks/` via `@executable_path`; static linking
+  would need exported symbols or a cgo shim for the whole SDL API. Requires
+  Xcode's Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`).
+- **Entry is `main.m` → `SDL_RunApp` → exported `goiStart` → user `main()`.**
+  SDL's UIKit backend owns `UIApplicationMain` and its scene/app delegate; the
+  generated `goi_ios_gen.go` (`//go:build ios`) registers a dev design when
+  `GOI_DEV_ASSETS` is set and runs the project's own `main()`. `main()` is not
+  auto-run in a c-archive. Native Swift/ObjC code is not required for the app
+  shell.
+- **Native APIs are implemented with cgo Objective-C in `internal/platform`.**
+  `ios_bridge.m` holds the UIKit/Security/CoreLocation/UserNotifications/
+  CoreMotion/WebKit/MediaPlayer/BackgroundTasks calls and Go calls them from
+  `ios_*.go`. Android queues requests for a Java activity poll; iOS presents
+  them directly and blocks with the main run loop pumped
+  (`CFRunLoopRunInMode`) for modal answers. The root view controller is found
+  via `UIApplication.connectedScenes`, never a global keyWindow.
+- **UIKit touch input is already converted to mouse events by SDL.**
+  SDL sends touch events, and `SDL_HINT_TOUCH_MOUSE_EVENTS` is on by default on
+  iOS, so its native touch handler already produces synthetic mouse events; the
+  Go platform layer keeps translating `SDL_EVENT_MOUSE_*` and tested synthetic
+  events through to button clicks and text input. No separate finger-event
+  translation was added.
+- **Insets/keyboard follow the existing Android contract.** Safe-area and
+  keyboard-overlap heights are read from the SDL `UIWindow` in device
+  pixels and fed to `platform.SetSystemInsets`/`ImeInset`; keyboard hide sends
+  the one-shot hidden signal. `app.statusBarHeight`, `app.safeAreaLeft/Right`,
+  `app.keyboardHeight` and `app.textScale` (fixed 1: iOS has no app-wide font
+  scale) read the same cells as Android. Text scale is 1.
+- **Generated `Info.plist`/entitlements carry a marker and refresh from
+  `goi.yaml` while present.** Deleting the marker opts out, matching Android's
+  “a directory a user tuned is never rewritten” rule. Build settings carry
+  version/build number; icon is written as a single 1024×1024 `AppIcon`; a
+  minimal `PrivacyInfo.xcprivacy` and `BGTaskSchedulerPermittedIdentifiers`
+  (`<bundleid>.refresh`) are always emitted so background refresh registration
+  cannot crash at launch.
+- **Simulator builds are ad-hoc signed; device signing is Xcode automatic.**
+  Keychain (`SecItemAdd`) returns `errSecMissingEntitlement (-34018)` on an
+  unsigned simulator bundle, so `CODE_SIGN_IDENTITY=-` is passed for
+  simulator builds. A physical device additionally needs
+  `ios.team`; no device is available, so device packaging is implemented but
+  marked unverified in `IOS_PLANS.md`.
+- **Media playback on iOS uses AVFoundation, not ffmpeg.** An iOS app cannot
+  spawn an `ffmpeg` executable, so `internal/media/media_ios.go` +
+  `media_ios.m` provide the same decoder API through `AVURLAsset` and
+  `AVAssetReader`: video frames are decoded to BGRA, scaled with Accelerate
+  (`vImageScale_ARGB8888`) and swapped to RGBA; audio is decoded to 16-bit
+  interleaved PCM for the existing SDL audio device. The player loop in
+  `ui/media.go` stays unchanged (probing, looping, seek, track switching,
+  pacing, buffering). Camera capture (`AVCaptureSession`) still needs a
+  physical camera and is skipped in `IOS_PLANS.md`.
+- **Physical-device-only features are skipped, not claimed.** APNs token
+  registration, camera, real sensors/biometrics, device run/`goi run -d ios
+  --ios-device device` and device `.ipa` verification are implemented behind
+  the simulator path or marked skipped with the reason recorded in the plan.
+
+- **iOS platform boundaries kept explicit.** A share target is a separate iOS
+  Share Extension target (out of scope; apps use `ui.Share`'s
+  `UIActivityViewController`), and iOS has no home-screen widget equivalent to
+  Android's `AppWidgetProvider`; Dynamic Shortcuts map to
+  `UIApplicationShortcutItem`. Push uses APNs, not FCM.

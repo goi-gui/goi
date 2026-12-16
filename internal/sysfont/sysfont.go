@@ -224,9 +224,11 @@ func Dirs() []string {
 		if home != "" {
 			dirs = append(dirs, filepath.Join(home, "AppData", "Local", "Microsoft", "Windows", "Fonts"))
 		}
-	case "darwin":
+	case "darwin", "ios":
 		dirs = append(dirs,
 			"/System/Library/Fonts",
+			"/System/Library/Fonts/Core",
+			"/System/Library/Fonts/CoreAddition",
 			"/System/Library/Fonts/Supplemental",
 			"/Library/Fonts",
 		)
@@ -584,7 +586,7 @@ func genericFamily(goos, family string) string {
 		case "monospace", "mono", "code":
 			return "DejaVu Sans Mono"
 		}
-	case "darwin":
+	case "darwin", "ios":
 		switch key {
 		case "sans-serif", "sans", "system-ui", "ui":
 			return "Helvetica"

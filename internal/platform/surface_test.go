@@ -17,6 +17,7 @@ func TestSurfaceKindFor(t *testing.T) {
 		{"windows", SurfaceWin32, true},
 		{"cocoa", SurfaceMetal, true},
 		{"android", SurfaceAndroid, true},
+		{"uikit", SurfaceMetal, true},
 		{"dummy", 0, false},
 		{"", 0, false},
 	}

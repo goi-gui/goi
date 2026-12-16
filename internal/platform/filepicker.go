@@ -28,6 +28,9 @@ type pickResult struct {
 // document into the app's cache before answering. canceled is true when the user
 // dismissed the picker or the activity went away under it.
 func PickFiles(mime string, multiple bool) (paths []string, canceled bool) {
+	if pickNative != nil {
+		return pickNative(mime, multiple)
+	}
 	ch := make(chan pickResult, 1)
 	pickMu.Lock()
 	pendingMime = mime
@@ -74,6 +77,10 @@ func CompleteFiles(paths []string) {
 	}
 	ch <- pickResult{paths: paths, canceled: len(paths) == 0}
 }
+
+// pickNative takes over the picker on platforms that present it directly
+// instead of handing the request to a generated activity.
+var pickNative func(mime string, multiple bool) ([]string, bool)
 
 // FilePickerSupported reports whether the platform has a file picker to show.
 func FilePickerSupported() bool { return supportedPicker }

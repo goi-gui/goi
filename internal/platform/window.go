@@ -14,7 +14,7 @@ import (
 // MultiWindowSupported reports whether the platform can open more than one
 // native window in this process. Desktop does; a phone activity or a browser
 // page has one surface.
-func MultiWindowSupported() bool { return runtime.GOOS != "android" }
+func MultiWindowSupported() bool { return runtime.GOOS != "android" && runtime.GOOS != "ios" }
 
 // Window is a native window with no graphics context of its own: WebGPU draws
 // into it through the handles below.
@@ -240,6 +240,7 @@ func Init() error {
 			sdlTrapBackButton()
 		}
 		startThemeWatcher()
+		platformStartup()
 	})
 	return initErr
 }

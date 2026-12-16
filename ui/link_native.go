@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/goi-gui/goi/internal/platform"
 )
 
 // OpenLink opens a link the way the desktop would. A URL or a deep link goes to
@@ -24,6 +26,9 @@ func OpenLink(target string) error {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return errors.New("ui: OpenLink: empty target")
+	}
+	if runtime.GOOS == "ios" {
+		return platform.IOSOpenURL(target)
 	}
 	path, ok := localPath(target)
 	if !ok {

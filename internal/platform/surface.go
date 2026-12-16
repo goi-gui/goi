@@ -19,6 +19,8 @@ func surfaceKindFor(driver string) (SurfaceKind, bool) {
 		return SurfaceWin32, true
 	case "cocoa":
 		return SurfaceMetal, true
+	case "uikit":
+		return SurfaceMetal, true
 	case "android":
 		return SurfaceAndroid, true
 	}

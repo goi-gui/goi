@@ -53,7 +53,8 @@ func newPackCmd(goRun runFunc) *cobra.Command {
 			"  linux    dist/linux-<arch>/<name>-<x86_64|aarch64>.AppImage\n" +
 			"  darwin   dist/darwin-<arch>/<name>.app\n" +
 			"  windows  dist/windows-<arch>/<name>-<arch>-setup.exe\n" +
-			"  android  dist/android-arm64/<name>-<version>.apk and .aab\n\n" +
+			"  android  dist/android-arm64/<name>-<version>.apk and .aab\n" +
+			"  ios      dist/ios-arm64/<name>-<version>.ipa (simulator: <name>.app)\n\n" +
 			"The package holds the binary, the SDL3 runtime, and the icon and identity from\n" +
 			"goi.yaml. SDL3 is a pinned release for the target, downloaded once, so the\n" +
 			"app never needs it installed. Other packagers come from this machine: the\n" +
@@ -101,10 +102,12 @@ func packProject(dir string, opts packOptions, goRun runFunc, runTool packExecFu
 	case "linux", "darwin", "windows":
 	case "android":
 		return packAndroidProject(dir, opts, stdout, stderr)
+	case "ios":
+		return packIOSProject(dir, opts, stdout, stderr)
 	case "js", "wasip1":
 		return "", errors.New("a browser build is not a desktop package; use goi build --os js --arch wasm")
 	default:
-		return "", fmt.Errorf("packaging for %s is not supported; use linux, darwin, windows or android", opts.OS)
+		return "", fmt.Errorf("packaging for %s is not supported; use linux, darwin, windows, android or ios", opts.OS)
 	}
 	cfg, err := loadConfig(dir)
 	if err != nil {

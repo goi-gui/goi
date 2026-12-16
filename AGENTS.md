@@ -166,3 +166,44 @@ Never create a tag or a release on your own.
 There is no screenshot test. `../examples/gallery` is the manual test bed for
 every component and page; `goicheck -layout` catches nodes that collapse to zero size,
 which is the failure a syntax check cannot see.
+
+## iOS target
+
+- iOS is the one target that is **not** cgo-free: Go's iOS port requires
+  `CGO_ENABLED=1 GOOS=ios GOARCH=arm64` with Xcode's clang, built as
+  `-buildmode=c-archive`. Desktop build commands above still use `CGO_ENABLED=0`
+  and must keep passing; never add `nofakecgo` to an iOS build.
+- Tooling: `goi run -d ios` builds the Go archive + generated `ios/` Xcode
+  project and installs on the iOS Simulator (default; `--ios-device <name|udid>`
+  picks another). `goi pack --os ios` writes `dist/ios-arm64/<name>.app` for the
+  Simulator; device run/`.ipa` needs a team and a physical iPhone, neither
+  available in this checkout — treat those paths as unverified.
+- SDL3 is not shipped as an iOS binary by SDL. `cmd/goi/ios_build.go` downloads
+  the pinned source tarball once and builds `SDL3.framework` per SDK into goi's
+  tool cache (`xcodebuild`, needs the Metal toolchain:
+  `xcodebuild -downloadComponent MetalToolchain`). The app links and embeds the
+  framework under `Frameworks/`; `sdlLibraryPath` loads it via purego `dlopen`.
+- `GOOS=ios` also matches Go's `darwin` build tag, so desktop-darwin files are
+  excluded with `darwin && !ios`, and desktop `!android` files that must not
+  run on iOS use `!android && !ios`. Go's filename suffix rule (`_ios.go`) also
+  applies.
+- Native iOS APIs live in `internal/platform/ios_bridge.m` (UIKit, Security,
+  CoreLocation, UserNotifications, CoreMotion, WebKit, MediaPlayer,
+  BackgroundTasks, ...) and are called from `ios_*.go` files in the same
+  package via cgo. Go callbacks from Objective-C use `//export goiIos*` in
+  `ios_exports.go`. The app's only Xcode source is `Sources/main.m`, which calls
+  `goi_ios_install_launch_watch()` and then `SDL_RunApp` into
+  `cmd/goi_ios_gen.go`'s exported `goiStart`, which calls the user's `main()`.
+- `ios/Info.plist` and `ios/Goi.entitlements` are generated from `goi.yaml`'s
+  `ios:` block when they carry the generated marker; deleting the marker makes
+  them hand-edited and goi leaves them alone. `ios/` itself is never overwritten
+  once created.
+- Simulator builds are **ad-hoc signed** (`CODE_SIGN_IDENTITY=-`): keychain
+  access fails with `errSecMissingEntitlement (-34018)` on an unsigned bundle.
+  Device builds use Xcode automatic signing with `ios.team`.
+- Visual/API verification is simulator-first: `scripts/ios-smoke.sh` is the CI
+  smoke, `goi doctor` reports Xcode/simulators/SDL cache, and unit tests named
+  `TestIOS*` in `cmd/goi` cover project/plist/entitlement generation. Hardware
+  features (camera, APNs token, real sensors, biometrics, device-only signing)
+  cannot be verified without a physical iPhone and are marked skipped in
+  `IOS_PLANS.md`.
