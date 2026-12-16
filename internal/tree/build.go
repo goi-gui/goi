@@ -1386,6 +1386,7 @@ func newM3Component(name string) Node {
 			Component: newComponent(),
 			Zoom:      newProp(nil, "zoom", DirtyPaint, 1.0),
 			Devtools:  newProp(nil, "devtools", DirtyPaint, false),
+			KeepAlive: newProp(nil, "keepAlive", DirtyPaint, false),
 			Hint:      hint,
 		}
 	case "Markdown":

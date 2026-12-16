@@ -75,6 +75,15 @@ func (a *App) syncWebviews(pw *platform.Window) {
 		// newly created one can show before its parent window has mapped.
 		frame, clip, visible := a.webviewFrame(wv)
 		if !visible {
+			// keepAlive keeps an existing native view offscreen instead of
+			// destroying it when it scrolls out of the viewport.
+			if e := index[wv]; e != nil && wv.KeepAlive.Get() {
+				seen[wv] = true
+				e.view.SetVisible(false)
+				if a.focusedWebview == e {
+					a.focusedWebview = nil
+				}
+			}
 			return
 		}
 		seen[wv] = true
@@ -303,8 +312,16 @@ func (a *App) webviewFrame(n tree.Node) (frame, clip tree.Rect, ok bool) {
 	return frame, clip, true
 }
 
-// Reload is the controller method the node forwards to.
-func (e *webviewEntry) Reload()         { e.view.Reload() }
+// Reload is the controller method the node forwards to. Inline HTML has no
+// reloadable URL, so reloading it loads the source again; engine reload would
+// drop it to a blank page.
+func (e *webviewEntry) Reload() {
+	if e.html != "" {
+		e.view.LoadHTML(e.html, e.base)
+		return
+	}
+	e.view.Reload()
+}
 func (e *webviewEntry) GoBack() bool    { return e.view.GoBack() }
 func (e *webviewEntry) GoForward() bool { return e.view.GoForward() }
 func (e *webviewEntry) Eval(js string)  { e.view.Eval(js) }

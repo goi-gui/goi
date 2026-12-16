@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/goi-gui/goi/internal/platform"
 )
 
 // TestWebviewURLExtractsEmbeddedPage: a goi:// page keeps its sibling CSS and
@@ -179,5 +181,70 @@ func TestWebviewMessageReachesTheNode(t *testing.T) {
 	wv.DeliverMessage("world")
 	if len(got) != 2 || got[0] != "hello" || got[1] != "world" {
 		t.Fatalf("messages = %v", got)
+	}
+}
+
+// fakeWebview records only the calls the headless sync test needs.
+type fakeWebview struct {
+	platform.Webview
+	visible    bool
+	destroyed  bool
+	html, base string
+	loaded     int
+}
+
+func (f *fakeWebview) SetBounds(_, _, _, _, _, _, _, _ float64) {}
+func (f *fakeWebview) SetVisible(v bool)                        { f.visible = v }
+func (f *fakeWebview) Destroy()                                 { f.destroyed = true }
+func (f *fakeWebview) LoadHTML(html, base string) {
+	f.html, f.base = html, base
+	f.loaded++
+}
+
+func TestWebviewKeepAliveSurvivesLeavingViewport(t *testing.T) {
+	a, win, _ := inputFixture(t, `Window {
+		Column {
+			id:     page
+			width:  300
+			height: 120
+			scroll: true
+			Column {
+				Rectangle { width: 300 height: 100 }
+				WebView { id: view width: 300 height: 80 keepAlive: true }
+				Rectangle { width: 300 height: 300 }
+			}
+		}
+	}`, 500, 400)
+	page := MustByID[*Column](win, "page")
+	wv := MustByID[*WebView](win, "view")
+	if !wv.KeepAlive.Get() {
+		t.Fatal("keepAlive did not parse as true")
+	}
+	fake := &fakeWebview{}
+	e := &webviewEntry{node: wv, view: fake, zoom: 1}
+	wv.SetController(e)
+	a.webviews = []*webviewEntry{e}
+	a.syncWebviews(&platform.Window{})
+	if fake.destroyed || !fake.visible {
+		t.Fatalf("visible sync destroyed=%v visible=%v", fake.destroyed, fake.visible)
+	}
+	page.Base().SetScrollOffset(260)
+	a.syncWebviews(&platform.Window{})
+	if fake.destroyed || fake.visible || len(a.webviews) != 1 {
+		t.Fatalf("offscreen keepAlive destroyed=%v visible=%v views=%d", fake.destroyed, fake.visible, len(a.webviews))
+	}
+	page.Base().SetScrollOffset(0)
+	a.syncWebviews(&platform.Window{})
+	if fake.destroyed || !fake.visible {
+		t.Fatalf("returned sync destroyed=%v visible=%v", fake.destroyed, fake.visible)
+	}
+}
+
+func TestWebviewReloadReloadsInlineHTML(t *testing.T) {
+	fake := &fakeWebview{}
+	e := &webviewEntry{view: fake, html: "<p>hi</p>", base: "https://example.com/"}
+	e.Reload()
+	if fake.loaded != 1 || fake.html != e.html || fake.base != e.base {
+		t.Fatalf("reload loaded=%d html=%q base=%q", fake.loaded, fake.html, fake.base)
 	}
 }

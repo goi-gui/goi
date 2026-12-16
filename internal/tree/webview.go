@@ -11,6 +11,7 @@ type WebView struct {
 	UserAgent Prop[string]
 	Zoom      Prop[float64]
 	Devtools  Prop[bool]
+	KeepAlive Prop[bool]
 
 	// ctrl is installed by the ui layer once the native view exists. A design
 	// can call the methods below from Go before then; they are no-ops until the
@@ -49,13 +50,14 @@ func (*WebView) Kind() string { return "WebView" }
 func (c *WebView) namedProps() []NamedProp {
 	b := &c.NodeBase
 	return append(c.propsExcept("WebView",
-		"src", "html", "baseURL", "userAgent", "zoom", "devtools"),
+		"src", "html", "baseURL", "userAgent", "zoom", "devtools", "keepAlive"),
 		LayoutStringProp(b, "src", &c.Src),
 		LayoutStringProp(b, "html", &c.HTML),
 		LayoutStringProp(b, "baseURL", &c.BaseURL),
 		StringProp(b, "userAgent", &c.UserAgent),
 		NumberProp(b, "zoom", DirtyPaint, &c.Zoom),
 		BoolProp(b, "devtools", DirtyPaint, &c.Devtools),
+		BoolProp(b, "keepAlive", DirtyPaint, &c.KeepAlive),
 	)
 }
 

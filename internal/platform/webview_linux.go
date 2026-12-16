@@ -518,6 +518,7 @@ type linuxWebview struct {
 	menuAt     int64
 	ctxItems   map[uintptr]ctxAction
 	ctxButtons []uintptr
+	html, base string
 }
 
 // ctxAction is one context-menu row: the GAction to run and its parameter.
@@ -862,9 +863,13 @@ func (w *linuxWebview) applyBounds() {
 	}
 }
 
-func (w *linuxWebview) Load(src string) { webkitWebViewLoadURI(w.view, cstr(src)) }
+func (w *linuxWebview) Load(src string) {
+	w.html, w.base = "", ""
+	webkitWebViewLoadURI(w.view, cstr(src))
+}
 
 func (w *linuxWebview) LoadHTML(html, base string) {
+	w.html, w.base = html, base
 	var b *byte
 	if base != "" {
 		b = cstr(base)
@@ -872,7 +877,13 @@ func (w *linuxWebview) LoadHTML(html, base string) {
 	webkitWebViewLoadHTML(w.view, cstr(html), b)
 }
 
-func (w *linuxWebview) Reload() { webkitWebViewReload(w.view) }
+func (w *linuxWebview) Reload() {
+	if w.html != "" {
+		w.LoadHTML(w.html, w.base)
+		return
+	}
+	webkitWebViewReload(w.view)
+}
 
 func (w *linuxWebview) GoBack() bool {
 	if webkitWebViewCanGoBack(w.view) == 0 {
@@ -1346,7 +1357,9 @@ func (a ctxAction) run() {
 	case 12:
 		webkitStopLoading(a.view)
 	case 13:
-		webkitWebViewReload(a.view)
+		if w := viewByPtr[a.view]; w != nil {
+			w.Reload()
+		}
 	case 14:
 		webkitExecuteEditingCommand(a.view, cstr("Copy"))
 	case 15:

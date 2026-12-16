@@ -208,7 +208,7 @@ var props = map[string][]string{
 	"TransferList":     {"options", "selectedIndices", "sourceLabel", "targetLabel"},
 	"Code":             {"text", "language", "variant", "showCopy", "editable", "lineNumbers", "highlightCurrentLine", "tabSize", "insertSpaces", "wordWrap", "fontSize"},
 	"Terminal":         {"fontSize", "scrollback", "foreground"},
-	"WebView":          {"src", "html", "baseURL", "userAgent", "zoom", "devtools"},
+	"WebView":          {"src", "html", "baseURL", "userAgent", "zoom", "devtools", "keepAlive"},
 	"Markdown":         {"text"},
 	"QRCode":           {"data", "errorCorrection", "foreground"},
 	"Barcode":          {"data", "foreground"},
@@ -443,7 +443,7 @@ func TypeOf(name string) PropType {
 		"filledIcon", "filledLeadingIcon", "filledTrailingIcon", "linear", "zoomable", "brushable",
 		"sortable", "numeric", "striped", "showHeader", "stickyHeader", "sortAscending",
 		"grid", "axis", "legend", "values", "stacked", "horizontal", "smooth", "points",
-		"disablePan", "disableZoom", "reverseTileColors":
+		"disablePan", "disableZoom", "reverseTileColors", "keepAlive":
 		return Bool
 	case "value", "end", "center", "min", "max", "step", "length", "spacing", "gap", "size", "hourFormat", "separatorSize",
 		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink", "frozenColumns", "active",

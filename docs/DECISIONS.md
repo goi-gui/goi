@@ -4430,3 +4430,11 @@ second deadline covers an app that never draws.
   subsurface position is committed with its surface so scrolling updates take
   effect immediately. Platforms without native crop support fall back to the
   visible intersection.
+
+- **Inline HTML reloads its source; WebView `keepAlive` keeps views mounted.**
+  WebKit's native reload drops a page loaded with `webkit_web_view_load_html`
+  to a blank page, so an inline-HTML `WebView` reloads its stored HTML and base
+  URL instead (including from the Linux context menu). `keepAlive: true` keeps
+  an existing native view mounted and moves it offscreen while its node is
+  outside the viewport or hidden, rather than destroying and recreating it on
+  every scroll; removed nodes still destroy their view.
