@@ -4182,6 +4182,12 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 			i.markDirty()
 			return
 		}
+		if mods.Control() && mods.Shift && !mods.Alt && k == tree.KeyI {
+			i.app.ShowInspector(!i.app.Inspector())
+			i.syncPaletteFocus()
+			i.markDirty()
+			return
+		}
 	}
 	i.syncPaletteFocus()
 	if cp := tree.OpenCommandPalette(i.tree); cp != nil {

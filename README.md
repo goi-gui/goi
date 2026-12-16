@@ -117,15 +117,18 @@ it needs by id. Hot reload updates the open window as the file changes; the
   notifications, tray and menus, secure credential storage, camera, sensors,
   location, background jobs, push and desktop updates, and an ANSI terminal
   component that takes a tty from Go. The WebGPU renderer uses Vulkan,
-  Direct3D 12, Metal or browser WebGPU with no cgo or GPU SDK.
+  Direct3D 12, Metal or browser WebGPU; desktop and browser builds stay cgo-free
+  with no GPU SDK.
 - **Accessibility and localisation.** Semantic roles, names and states from
   every control, `ui.AccessibilityTree`, screen-reader announcements,
   high-contrast and reduced-motion themes, keyboard focus and JSON translation
   catalogues.
 - **Tooling.** `goipls` adds diagnostics, completion, hover docs, an outline and
   formatting on save; `goifmt` formats from the CLI; `goicheck -layout` catches
-  collapsed nodes. The [Zed extension](https://github.com/goi-gui/zed-goi) and
-  the [VS Code extension](https://marketplace.visualstudio.com/items?itemName=ksckaan1.goi)
+  collapsed nodes. Press `Ctrl+Shift+I` on Windows/Linux or `Cmd+Shift+I` on
+  macOS to toggle the visual inspector overlay. The
+  [Zed extension](https://github.com/goi-gui/zed-goi) and the
+  [VS Code extension](https://marketplace.visualstudio.com/items?itemName=ksckaan1.goi)
   wire the language server into the editor.
 - **Packaging.** `goi pack` writes a Linux AppImage, macOS `.app`, Windows
   installer or Android APK/AAB with the `goi.yaml` identity and icon and the
@@ -158,11 +161,12 @@ goi pack --os ios   # write dist/ios-arm64/<name>.app for the Simulator
 A physical-device run or `.ipa` additionally needs an Apple Developer team
 (`ios.team` in `goi.yaml`) and a connected, trusted iPhone. Push notifications
 use APNs (`ios.push: true`) and cannot receive a device token on the Simulator;
-local notifications and `simctl`-injected payloads still work there. iOS has no
-home-screen widget equivalent to Android's; Dynamic Shortcuts use
-`UIApplicationShortcutItem`, and a share target would be a separate Share
-Extension target. The supported library build and desktop commands remain
-cgo-free:
+local notifications and `simctl`-injected payloads still work there. `goi
+doctor` reports Xcode, the iOS SDK, available simulators, cached
+`SDL3.framework` builds and signing identities. iOS has no home-screen widget
+equivalent to Android's; Dynamic Shortcuts use `UIApplicationShortcutItem`, and
+a share target would be a separate Share Extension target. The supported
+library build and desktop commands remain cgo-free:
 
 ```sh
 CGO_ENABLED=0 go build -tags "nofakecgo all" ./...
@@ -172,8 +176,10 @@ Optional features (`emoji`, `svg`, `markdown`, `code`, `mermaid`, `net`,
 `terminal`, `webview`, `setup`) are opt-in; `all` enables every one.
 `setup` adds the development interpreter used by `goi run`; supported setup
 blocks compile natively into release builds. File dialogs and `Notify` need no
-tag. See [Building](https://goi.kaanksc.com/guide/build/) for the SDL3 package
-names per platform, the tag table and the memory knobs.
+tag. See [Requirements](https://goi.kaanksc.com/guide/requirements/) for each
+platform's development and build prerequisites, and
+[Building](https://goi.kaanksc.com/guide/build/) for the SDL3 package names per
+platform, the tag table and the memory knobs.
 
 ## Built with
 
