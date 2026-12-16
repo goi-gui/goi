@@ -273,9 +273,10 @@ func ProgramSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString(parts.PropSet)
 		b.WriteString("}\n")
 	}
-	b.WriteString("syncProps := func() {}\n")
 	if len(st.Props) > 0 {
-		b.WriteString("syncProps = func() { setProps(goiGet()) }\n")
+		b.WriteString("syncProps := func() { setProps(goiGet()) }\n")
+	} else {
+		b.WriteString("syncProps := func() {}\n")
 	}
 	if len(vis) > 0 {
 		b.WriteString("store := goiStore{}\n")
@@ -460,9 +461,15 @@ func ProgramSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		fields += "Inline: inline, "
 	}
 	if len(vis) > 0 {
-		b.WriteString("if goiBeforeMount != nil { raw := goiBeforeMount; goiBeforeMount = func() { raw(); flushLocal() } }\n")
-		b.WriteString("if goiMount != nil { raw := goiMount; goiMount = func() { raw(); flushLocal() } }\n")
-		b.WriteString("if goiUnmount != nil { raw := goiUnmount; goiUnmount = func() { raw(); flushLocal() } }\n")
+		for _, h := range []struct{ name, local string }{
+			{"onBeforeMount", "goiBeforeMount"},
+			{"onMount", "goiMount"},
+			{"onUnmount", "goiUnmount"},
+		} {
+			if hooks[h.name] != nil {
+				fmt.Fprintf(&b, "{ raw := %s; %s = func() { raw(); flushLocal() } }\n", h.local, h.local)
+			}
+		}
 	}
 	b.WriteString("return &goiSetup{" + fields + "BeforeMount: goiBeforeMount, Mount: goiMount, Unmount: goiUnmount, SyncProps: syncProps, SyncStore: syncStore}\n}\n")
 

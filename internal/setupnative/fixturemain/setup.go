@@ -167,15 +167,11 @@ func goiNewSetup(goiGet func() map[string]any) *goiSetup {
 		flushLocal()
 		return v, err
 	}
-	if goiBeforeMount != nil {
-		raw := goiBeforeMount
-		goiBeforeMount = func() { raw(); flushLocal() }
-	}
-	if goiMount != nil {
+	{
 		raw := goiMount
 		goiMount = func() { raw(); flushLocal() }
 	}
-	if goiUnmount != nil {
+	{
 		raw := goiUnmount
 		goiUnmount = func() { raw(); flushLocal() }
 	}

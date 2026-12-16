@@ -25,15 +25,6 @@ type compiledDesign struct {
 	file *syntax.File
 }
 
-// prepareDesignCodegen compiles every Window-rooted design under the asset tree
-// into one temporary Go file in the entrypoint package, and compiles supported
-// setup blocks into native Go packages. The generated files are removed after
-// the build command completes.
-func prepareDesignCodegen(moduleDir, entrypoint, assetsDir string) (func(), int, error) {
-	cleanup, designs, _, err := prepareDesignCodegenDetailed(moduleDir, entrypoint, assetsDir)
-	return cleanup, designs, err
-}
-
 func prepareDesignCodegenDetailed(moduleDir, entrypoint, assetsDir string) (func(), int, []string, error) {
 	assetsAbs := resolvePath(moduleDir, assetsDir)
 	designs, err := compileDesignAssets(assetsAbs)

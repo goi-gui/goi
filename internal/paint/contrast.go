@@ -71,15 +71,6 @@ func contrastInk(bg uint32) uint32 {
 	return white
 }
 
-// ensureContrast keeps an explicitly chosen foreground, but replaces a default
-// one with black or white when its ratio against bg is below min.
-func ensureContrast(fg, bg uint32, min float64) uint32 {
-	if contrastRatio(overColor(bg, fg), bg) >= min {
-		return fg
-	}
-	return contrastInk(bg)
-}
-
 // explicitForeground colors are the foreground values the design or Go wrote.
 // Ops using one of them are left exactly as chosen; default roles in the same
 // node can still be adjusted.

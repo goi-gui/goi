@@ -133,8 +133,7 @@ func goiNewSetup(goiGet func() map[string]any) *goiSetup {
 	setProps := func(m map[string]any) {
 		props.title = goiBridge.AsString(goiBridge.Field(m, "title"))
 	}
-	syncProps := func() {}
-	syncProps = func() { setProps(goiGet()) }
+	syncProps := func() { setProps(goiGet()) }
 	store := goiStore{}
 	flush := func() map[string]any {
 		m := make(map[string]any, 0)
@@ -255,15 +254,15 @@ func goiNewSetup(goiGet func() map[string]any) *goiSetup {
 		}
 		return nil, nil
 	}
-	if goiBeforeMount != nil {
+	{
 		raw := goiBeforeMount
 		goiBeforeMount = func() { raw(); flushLocal() }
 	}
-	if goiMount != nil {
+	{
 		raw := goiMount
 		goiMount = func() { raw(); flushLocal() }
 	}
-	if goiUnmount != nil {
+	{
 		raw := goiUnmount
 		goiUnmount = func() { raw(); flushLocal() }
 	}
