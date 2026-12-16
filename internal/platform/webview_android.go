@@ -62,7 +62,8 @@ func queueWebviewCommand(kind string, id int, payload string) {
 
 func (w *androidWebview) command(kind, payload string) { queueWebviewCommand(kind, w.id, payload) }
 
-func (w *androidWebview) SetBounds(x, y, width, height float64) {
+func (w *androidWebview) SetBounds(x, y, width, height, clipX, clipY, clipW, clipH float64) {
+	x, y, width, height = clipWebviewRect(x, y, width, height, clipX, clipY, clipW, clipH)
 	w.command("rect", fmt.Sprintf("%v\n%v\n%v\n%v", x, y, width, height))
 }
 

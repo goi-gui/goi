@@ -876,8 +876,8 @@ func (i *interactor) MouseMove(x, y float64) {
 		return
 	}
 	if e := i.app.webviewAt(x, y); e != nil {
-		if r, ok := i.app.webviewFrame(e.node); ok {
-			e.view.ForwardPointer(platform.PointerMove, x-r.X, y-r.Y, 0, 0, 0, false)
+		if frame, _, ok := i.app.webviewFrame(e.node); ok {
+			e.view.ForwardPointer(platform.PointerMove, x-frame.X, y-frame.Y, 0, 0, 0, false)
 		}
 		return
 	}
@@ -1277,12 +1277,12 @@ func (i *interactor) pointerAt(hit tree.Node) {
 
 func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	if e := i.app.webviewAt(x, y); e != nil {
-		if r, ok := i.app.webviewFrame(e.node); ok {
+		if frame, _, ok := i.app.webviewFrame(e.node); ok {
 			// focusWebview also turns SDL's text input on; assigning the field
 			// directly would leave committed text undelivered.
 			i.app.focusWebview(e)
 			i.app.pressWebview = e
-			e.view.ForwardPointer(platform.PointerDown, x-r.X, y-r.Y, button, 0, 0, shift)
+			e.view.ForwardPointer(platform.PointerDown, x-frame.X, y-frame.Y, button, 0, 0, shift)
 			// The press focuses the field in the page; ask for text input again
 			// in case GTK took it during that focus change.
 			i.app.reassertTextInput()
@@ -1691,8 +1691,8 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 		return
 	}
 	if e := i.app.pressWebview; e != nil {
-		if r, ok := i.app.webviewFrame(e.node); ok {
-			e.view.ForwardPointer(platform.PointerUp, x-r.X, y-r.Y, button, 0, 0, false)
+		if frame, _, ok := i.app.webviewFrame(e.node); ok {
+			e.view.ForwardPointer(platform.PointerUp, x-frame.X, y-frame.Y, button, 0, 0, false)
 		}
 		// The engine focuses the clicked field between the press and the
 		// release, and asking for text input again after it keeps it here.
@@ -3283,8 +3283,8 @@ const scrollStep = 48
 // must not swallow the wheel, or the pointer looks stuck over that component.
 func (i *interactor) Scroll(dx, dy float64, shift bool) {
 	if e := i.app.webviewAt(i.cursorX, i.cursorY); e != nil {
-		if r, ok := i.app.webviewFrame(e.node); ok {
-			e.view.ForwardPointer(platform.PointerScroll, i.cursorX-r.X, i.cursorY-r.Y, 0, dx, dy, shift)
+		if frame, _, ok := i.app.webviewFrame(e.node); ok {
+			e.view.ForwardPointer(platform.PointerScroll, i.cursorX-frame.X, i.cursorY-frame.Y, 0, dx, dy, shift)
 		}
 		return
 	}

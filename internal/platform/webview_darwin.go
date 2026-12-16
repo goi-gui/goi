@@ -209,11 +209,12 @@ type darwinWebview struct {
 	handler  objc.ID
 	message  func(string)
 
-	x, y    float64
-	w, h    float64
-	visible bool
-	closed  bool
-	zoom    float64
+	x, y                       float64
+	w, h                       float64
+	clipX, clipY, clipW, clipH float64
+	visible                    bool
+	closed                     bool
+	zoom                       float64
 }
 
 var (
@@ -307,15 +308,17 @@ func NewWebview(parent *Window, onMessage func(string), _ func()) (Webview, erro
 	}
 	sendVoid1ID(content, selAddSubview, w.view)
 	webViews[w.view] = w
-	w.SetBounds(w.x, w.y, w.w, w.h)
+	w.SetBounds(w.x, w.y, w.w, w.h, w.clipX, w.clipY, w.clipW, w.clipH)
 	return w, nil
 }
 
-func (w *darwinWebview) SetBounds(x, y, width, height float64) {
+func (w *darwinWebview) SetBounds(x, y, width, height, clipX, clipY, clipW, clipH float64) {
 	w.x, w.y, w.w, w.h = x, y, width, height
+	w.clipX, w.clipY, w.clipW, w.clipH = clipX, clipY, clipW, clipH
 	if w.view == 0 {
 		return
 	}
+	x, y, width, height = clipWebviewRect(x, y, width, height, clipX, clipY, clipW, clipH)
 	if !w.visible || width <= 0 || height <= 0 {
 		sendVoid1Bool(w.view, selSetHidden, true)
 		return
@@ -328,7 +331,7 @@ func (w *darwinWebview) SetBounds(x, y, width, height float64) {
 
 func (w *darwinWebview) SetVisible(v bool) {
 	w.visible = v
-	w.SetBounds(w.x, w.y, w.w, w.h)
+	w.SetBounds(w.x, w.y, w.w, w.h, w.clipX, w.clipY, w.clipW, w.clipH)
 }
 
 func (w *darwinWebview) Load(src string) {

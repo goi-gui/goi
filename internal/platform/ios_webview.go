@@ -83,8 +83,9 @@ func SetWebviewFocus(bool) {}
 // WebviewsLoading is false because WKWebView renders independently.
 func WebviewsLoading() bool { return false }
 
-func (w *iosWebview) SetBounds(x, y, width, height float64) {
+func (w *iosWebview) SetBounds(x, y, width, height, clipX, clipY, clipW, clipH float64) {
 	w.bounds = [4]float64{x, y, width, height}
+	x, y, width, height = clipWebviewRect(x, y, width, height, clipX, clipY, clipW, clipH)
 	iosWebviewSetBounds(w.ptr, x, y, width, height)
 }
 func (w *iosWebview) SetVisible(visible bool) {
