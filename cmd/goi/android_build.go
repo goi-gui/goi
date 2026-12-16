@@ -65,6 +65,9 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 	fmt.Fprintln(stdout, "goi: building libmain.so")
 	args := []string{"build"}
 	tags := flags.Tags
+	if dev {
+		tags = appendBuildTag(tags, "goi_dev")
+	}
 	if designCount > 0 {
 		tags = appendBuildTag(tags, "goi_compiled")
 		if compiledSetup {

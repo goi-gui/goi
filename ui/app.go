@@ -411,8 +411,9 @@ func (w *Window) Bind(fn func(*Window) error) error {
 // size; the frame loop keeps painting so the highlight follows the pointer. It
 // is a debugging aid, not a design element: call it from the UI goroutine, such
 // as inside Window.Bind. Press Ctrl+Shift+I on Windows/Linux or Cmd+Shift+I on
-// macOS to toggle the same switch from the keyboard. Use Window.InspectAt for
-// the same hit test from code.
+// macOS to toggle the same switch from the keyboard in development builds made
+// by goi run or goi serve; release builds omit the shortcut. Use
+// Window.InspectAt for the same hit test from code.
 func (a *App) ShowInspector(show bool) {
 	if a == nil {
 		return

@@ -125,8 +125,9 @@ it needs by id. Hot reload updates the open window as the file changes; the
   catalogues.
 - **Tooling.** `goipls` adds diagnostics, completion, hover docs, an outline and
   formatting on save; `goifmt` formats from the CLI; `goicheck -layout` catches
-  collapsed nodes. Press `Ctrl+Shift+I` on Windows/Linux or `Cmd+Shift+I` on
-  macOS to toggle the visual inspector overlay. The
+  collapsed nodes. In a development build (`goi run`), press `Ctrl+Shift+I` on
+  Windows/Linux or `Cmd+Shift+I` on macOS to toggle the visual inspector
+  overlay; release builds omit the shortcut. The
   [Zed extension](https://github.com/goi-gui/zed-goi) and the
   [VS Code extension](https://marketplace.visualstudio.com/items?itemName=ksckaan1.goi)
   wire the language server into the editor.
