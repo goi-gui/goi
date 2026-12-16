@@ -1,6 +1,7 @@
 package paint
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -83,6 +84,18 @@ func TestSankeyChartLayoutHitAndPaint(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Errorf("sankey text %q missing from %v", want, texts)
 		}
+	}
+	bands := 0
+	for _, op := range l.Ops {
+		if op.Kind == Fill && math.Abs(float64(op.Rect[2])-1.15) < 0.01 {
+			bands++
+			if op.Color&0xFF != 0xFF {
+				t.Fatalf("sankey band strip is translucent (#%08x), overlapping strips will seam", op.Color)
+			}
+		}
+	}
+	if bands == 0 {
+		t.Fatal("no sankey band strips were painted")
 	}
 	sk.HoverNode = 0
 	l2 := &List{}

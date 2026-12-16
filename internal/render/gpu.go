@@ -309,14 +309,33 @@ fn fs_main(in: VSOut) -> @location(0) vec4f {
 		// a Gaussian-weighted 9-tap kernel at the cost of two draws. A wipe sets
 		// misc.y and carries the band in params.zw: the radius follows a half
 		// sine, so it peaks in the band and vanishes at its edges.
-		var radius = max(in.params.y, 0.001);
+		let uv0 = in.pos2 / viewport.size.xy;
 		if (in.misc.y > 0.5) {
+			// The wipe band is the only blurred part: outside it one sharp sample
+			// returns the scene unchanged. Inside, 17 taps keep a 30dp radius
+			// smooth instead of blocky while costing less than the full-frame pass.
 			let top = in.params.z;
 			let span = max(in.params.w - top, 0.001);
+			if (in.pos2.y <= top || in.pos2.y >= top + span) {
+				return textureSampleLevel(images, imgSamp, uv0, 0.0);
+			}
 			let t = clamp((in.pos2.y - top) / span, 0.0, 1.0);
-			radius = radius * sin(t * 3.141592653589793);
+			let radius = max(in.params.y, 0.001) * sin(t * 3.141592653589793);
+			var sum = vec4f(0.0);
+			var weights = 0.0;
+			for (var i = -8; i <= 8; i = i + 1) {
+				let f = f32(i);
+				let o = f * 0.125 * radius;
+				let w = exp(-0.5 * (f / 4.0) * (f / 4.0));
+				var uv = uv0;
+				if (in.misc.x < 1.5) { uv.x = uv.x + o / viewport.size.x; }
+				else { uv.y = uv.y + o / viewport.size.y; }
+				sum = sum + textureSampleLevel(images, imgSamp, uv, 0.0) * w;
+				weights = weights + w;
+			}
+			return sum / weights;
 		}
-		let uv0 = in.pos2 / viewport.size.xy;
+		let radius = max(in.params.y, 0.001);
 		var sum = vec4f(0.0);
 		var weights = 0.0;
 		for (var i = -4; i <= 4; i = i + 1) {

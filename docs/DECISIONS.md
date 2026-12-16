@@ -2684,7 +2684,7 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
 
 - **A theme wipe is a stack of themed paint passes behind a gradient.** The new
   scheme paints above the moving edge and the old one below it; between them the
-  window height times `0.4` is split into 48 slices, each painted with its own
+  window height times `0.4` is split into 24 slices, each painted with its own
   blend of the two schemes, and the page background is a single CSS gradient
   with the same stops. Role colours live in cells, so a soft edge means
   repainting the tree per slice instead of masking one frame; slices are culled
@@ -4412,3 +4412,11 @@ second deadline covers an app that never draws.
   surface that kept the window from painting (a WebView inside another hidden
   gallery page hid the whole gallery window), and recreating on show also
   refreshes bounds and clipping.
+
+- **Open Select lists pin their branch above later siblings.** Layout syncs a
+  Select's pinned flag with `Shown`, sharing the paint-order path open menus use
+  so a later select field cannot paint over an earlier open list. Active rating
+  stars use the filled icon face; stepper and timeline connectors stop at their
+  indicator edges; Sankey bands pre-blend alpha into opaque overlapping strips
+  to avoid vertical seams. The theme wipe uses a 30dp peak radius, 17 taps only
+  inside the band (outside it returns one sharp sample), and 24 colour slices.

@@ -31,11 +31,17 @@ func TestRatingPaintsStars(t *testing.T) {
 		switch op.Text {
 		case "star":
 			stars++
+			if !op.FilledIcon {
+				t.Error("an active star is drawn outlined, want filled")
+			}
 			if op.Color != l.Theme.Colors.Primary {
 				t.Errorf("filled star colour = %#x, want primary", op.Color)
 			}
 		case "star_border":
 			outlines++
+			if op.FilledIcon {
+				t.Error("an inactive star is drawn filled, want outline")
+			}
 		}
 	}
 	if stars != 2 || outlines != 3 {

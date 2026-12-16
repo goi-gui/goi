@@ -109,6 +109,8 @@ func (t *Tree) syncPinned() {
 			open = p.Open.Get()
 		case *ContextMenu:
 			open = p.Open.Get()
+		case *Select:
+			open = p.Shown.Get()
 		}
 		if !open {
 			return

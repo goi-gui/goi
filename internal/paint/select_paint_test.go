@@ -130,3 +130,40 @@ func TestSelectWithoutAChoice(t *testing.T) {
 		t.Fatalf("Selected() = %q, want none", got)
 	}
 }
+
+// TestSelectOpenListPaintsAboveLaterSelect: two selects on one page both float,
+// so the open list must be pinned above the closed sibling below it.
+func TestSelectOpenListPaintsAboveLaterSelect(t *testing.T) {
+	l := list(t, `Window {
+	Column {
+		Select {
+			id:      first
+			label:   "First"
+			options: ["One", "Two"]
+			open:    true
+			width:   300
+		}
+		Select {
+			id:      second
+			label:   "Second"
+			options: ["Three", "Four"]
+			width:   300
+		}
+	}
+}`, 400, 600)
+	index := func(text string) int {
+		for i := range l.Ops {
+			if l.Ops[i].Kind == Text && l.Ops[i].Text == text && !l.Ops[i].Icon {
+				return i
+			}
+		}
+		return -1
+	}
+	one, second := index("One"), index("Second")
+	if one < 0 || second < 0 {
+		t.Fatalf("missing texts: One=%d Second=%d ops=%v", one, second, selectTextOps(l))
+	}
+	if second > one {
+		t.Fatalf("the later select painted at %d after the open list option at %d", second, one)
+	}
+}

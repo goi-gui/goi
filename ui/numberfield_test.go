@@ -6,6 +6,7 @@ import (
 
 	"github.com/goi-gui/goi/internal/layout"
 	"github.com/goi-gui/goi/internal/paint"
+	"github.com/goi-gui/goi/internal/platform"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -143,6 +144,26 @@ func TestNumberFieldSteppers(t *testing.T) {
 	clickAt(in2, ru.X+ru.W/2, ru.Y+ru.H/2)
 	if got := ro.Value.Get(); got != 1 {
 		t.Fatalf("read-only value = %v, want 1", got)
+	}
+}
+
+func TestNumberFieldSteppersShowPointer(t *testing.T) {
+	in, nf := numberFixture(t, "value: 2 min: 0 max: 10")
+	var got platform.Cursor
+	in.setCursor = func(c platform.Cursor) { got = c }
+	r := paint.TextFieldBox(absoluteRect(nf), false)
+	up, down := nf.Steppers(r)
+	for name, box := range map[string]tree.Rect{"up": up, "down": down} {
+		got = -1
+		in.MouseMove(box.X+box.W/2, box.Y+box.H/2)
+		if got != platform.CursorPointer {
+			t.Errorf("%s stepper cursor = %v, want pointer", name, got)
+		}
+	}
+	got = -1
+	in.MouseMove(r.X+24, r.Y+r.H/2)
+	if got != platform.CursorText {
+		t.Errorf("field body cursor = %v, want text", got)
 	}
 }
 

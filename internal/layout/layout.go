@@ -262,6 +262,14 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 		}
 		return
 	}
+	if sel, ok := b.Node().(*tree.Select); ok {
+		isOpen := sel.Shown.Get()
+		if isOpen != sel.PinnedOpen() {
+			sel.SetPinnedOpen(isOpen)
+			b.TreeRef().SyncPinned()
+		}
+		return
+	}
 	if len(kids) == 0 {
 		return
 	}
