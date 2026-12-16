@@ -4284,7 +4284,8 @@ second deadline covers an app that never draws.
   register their factory by source path in `init`; the entrypoint blank-imports
   them. At runtime `newProgram` chooses the registered native factory and
   attaches its runtime callbacks instead of compiling with Yaegi. Programs
-  using unsupported patterns (such as a setup variable holding a closure) are
-  reported by `goi build` as staying interpreted and use the existing Yaegi
-  fallback. Yaegi is still linked in release binaries as that fallback; removing
-  it with a compiled-only build tag is the next step.
+  using unsupported patterns (such as a setup variable holding a closure) make
+  `goi build` fail with a clear native-setup error instead of shipping an
+  interpreted fallback. Release builds add the `goi_compiled_setup` tag, which
+  selects `internal/setupnative` and excludes `internal/setup` / Yaegi entirely;
+  `goi run` still has the Yaegi interpreter for development.

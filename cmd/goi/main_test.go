@@ -202,7 +202,7 @@ func TestBuildProject(t *testing.T) {
 	if gotDir != dir {
 		t.Fatalf("dir = %q, want %q", gotDir, dir)
 	}
-	wantArgs := []string{"build", "-tags", "nofakecgo,emoji,goi_compiled",
+	wantArgs := []string{"build", "-tags", "nofakecgo,emoji,goi_compiled,goi_compiled_setup",
 		"-trimpath", "-ldflags", "-s -w -H windowsgui", "-o", wantOut, "./cmd"}
 	if strings.Join(gotArgs, " ") != strings.Join(wantArgs, " ") {
 		t.Fatalf("args = %v, want %v", gotArgs, wantArgs)

@@ -246,6 +246,10 @@ func (b *Bridge) AsUint32(v any) uint32 {
 	return 0
 }
 
+// NormalizeData turns a Go store value into the map/slice rows generated store
+// converters expect.
+func NormalizeData(v any) any { return storeDataValue(v) }
+
 func storeDataValue(v any) any {
 	if v == nil {
 		return nil

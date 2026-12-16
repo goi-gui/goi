@@ -597,6 +597,7 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 	}
 	defer cleanup()
 	designCount := 0
+	compiledSetup := false
 	if compileDesigns {
 		cleanupDesigns, count, skipped, err := prepareDesignCodegenDetailed(dir, cfg.Entrypoint, cfg.Assets)
 		if err != nil {
@@ -604,9 +605,10 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 		}
 		defer cleanupDesigns()
 		designCount = count
-		for _, msg := range skipped {
-			fmt.Fprintf(stdout, "goi: setup stays interpreted: %s\n", msg)
+		if len(skipped) > 0 {
+			return "", fmt.Errorf("goi: setup cannot be compiled natively: %s", strings.Join(skipped, "; "))
 		}
+		compiledSetup = true
 	}
 	out := buildOutput(dir, targetOS, targetArch, cfg.Name)
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
@@ -616,6 +618,9 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 	tags := buildTags(flags.Tags)
 	if designCount > 0 {
 		tags = appendBuildTag(tags, "goi_compiled")
+		if compiledSetup {
+			tags = appendBuildTag(tags, "goi_compiled_setup")
+		}
 	}
 	args := []string{"build", "-tags", strings.Join(tags, ","),
 		"-trimpath", "-ldflags", buildLDFlags(targetOS), "-o", out, pkg}

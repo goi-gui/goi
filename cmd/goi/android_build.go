@@ -36,6 +36,7 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 	}
 	defer cleanup()
 	designCount := 0
+	compiledSetup := false
 	if !dev {
 		cleanupDesigns, count, skipped, err := prepareDesignCodegenDetailed(dir, cfg.Entrypoint, cfg.Assets)
 		if err != nil {
@@ -43,9 +44,10 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 		}
 		defer cleanupDesigns()
 		designCount = count
-		for _, msg := range skipped {
-			fmt.Fprintf(stdout, "goi: setup stays interpreted: %s\n", msg)
+		if len(skipped) > 0 {
+			return fmt.Errorf("goi: setup cannot be compiled natively: %s", strings.Join(skipped, "; "))
 		}
+		compiledSetup = true
 	}
 	entryCleanup, err := prepareAndroidEntry(dir, cfg, dev)
 	if err != nil {
@@ -65,6 +67,9 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 	tags := flags.Tags
 	if designCount > 0 {
 		tags = appendBuildTag(tags, "goi_compiled")
+		if compiledSetup {
+			tags = appendBuildTag(tags, "goi_compiled_setup")
+		}
 	}
 	if tagLine := strings.Join(tags, ","); tagLine != "" {
 		args = append(args, "-tags", tagLine)
