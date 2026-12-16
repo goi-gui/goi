@@ -55,7 +55,17 @@ func TestShowInspectorState(t *testing.T) {
 	}
 }
 
+// setDevBuild lets a test exercise both the release and development shortcut
+// branches without rebuilding the package with different build tags.
+func setDevBuild(t *testing.T, on bool) {
+	t.Helper()
+	old := devBuild
+	devBuild = on
+	t.Cleanup(func() { devBuild = old })
+}
+
 func TestInspectorShortcutToggles(t *testing.T) {
+	setDevBuild(t, true)
 	for _, tc := range []struct {
 		name string
 		mods tree.Mods
@@ -91,6 +101,7 @@ func TestInspectorShortcutToggles(t *testing.T) {
 }
 
 func TestInspectorShortcutCanBeOverridden(t *testing.T) {
+	setDevBuild(t, true)
 	a, win, in := inputFixture(t, inputUI, 480, 320)
 	called := 0
 	if err := win.BindShortcut("Mod+Shift+I", func() { called++ }); err != nil {
@@ -102,5 +113,14 @@ func TestInspectorShortcutCanBeOverridden(t *testing.T) {
 	}
 	if called != 1 {
 		t.Fatalf("registered shortcut called %d times, want 1", called)
+	}
+}
+
+func TestInspectorShortcutIsDisabledOutsideDevBuild(t *testing.T) {
+	setDevBuild(t, false)
+	a, _, in := inputFixture(t, inputUI, 480, 320)
+	in.key(tree.KeyI, tree.Mods{Ctrl: true, Shift: true})
+	if a.Inspector() {
+		t.Fatal("the inspector shortcut ran outside a development build")
 	}
 }

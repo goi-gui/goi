@@ -4398,3 +4398,9 @@ second deadline covers an app that never draws.
   `UIActivityViewController`), and iOS has no home-screen widget equivalent to
   Android's `AppWidgetProvider`; Dynamic Shortcuts map to
   `UIApplicationShortcutItem`. Push uses APNs, not FCM.
+
+- **Development-only UI affordances use the `goi_dev` build tag.** `goi run`,
+  `goi serve` and development Android/iOS builds add `goi_dev`; `goi build` and
+  `goi pack` omit it. The inspector shortcut checks this build mode so release
+  binaries do not react to `Ctrl/Cmd+Shift+I`, while `app.ShowInspector` remains
+  available for apps that want to control the overlay from Go.

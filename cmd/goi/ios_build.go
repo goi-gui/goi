@@ -1069,6 +1069,9 @@ func buildIOSGoArchive(dir string, cfg config, flags resolvedFlags, tools iosToo
 	defer entry()
 
 	tags := append([]string{}, flags.Tags...)
+	if dev {
+		tags = appendBuildTag(tags, "goi_dev")
+	}
 	if designCount > 0 {
 		tags = appendBuildTag(tags, "goi_compiled")
 		if compiledSetup {

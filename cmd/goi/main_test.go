@@ -342,7 +342,7 @@ func TestRunProjectUsesRunFlagsAndEnvironment(t *testing.T) {
 	if gotDir != dir {
 		t.Fatalf("dir = %q, want %q", gotDir, dir)
 	}
-	wantArgs := []string{"run", "-tags", "nofakecgo,emoji,svg,net", "./cmd"}
+	wantArgs := []string{"run", "-tags", "nofakecgo,emoji,svg,net,goi_dev", "./cmd"}
 	if strings.Join(gotArgs, " ") != strings.Join(wantArgs, " ") {
 		t.Fatalf("args = %v, want %v", gotArgs, wantArgs)
 	}

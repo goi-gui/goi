@@ -623,7 +623,7 @@ func runProject(dir string, goRun runFunc, stdout, stderr io.Writer) error {
 // runArgs is the go run invocation for a resolved flag set.
 func runArgs(cfg config, flags resolvedFlags) []string {
 	args := []string{"run"}
-	if tags := buildTags(flags.Tags); len(tags) > 0 {
+	if tags := appendBuildTag(buildTags(flags.Tags), "goi_dev"); len(tags) > 0 {
 		args = append(args, "-tags", strings.Join(tags, ","))
 	}
 	return append(args, "./"+filepath.ToSlash(cfg.Entrypoint))
@@ -643,16 +643,16 @@ func runEnv() []string {
 // dist/<os>-<arch>/<name>. The design is copied into the package and embedded,
 // so the binary is self-contained and does not watch files.
 func buildProject(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer) (string, error) {
-	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, true, true)
+	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, true, true, false)
 }
 
 // buildProjectForServe builds without writing the production PWA sidecars: the
 // dev server serves its own page and hot-reload stream and must not clobber them.
 func buildProjectForServe(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer) (string, error) {
-	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, false, false)
+	return buildProjectWith(dir, targetOS, targetArch, goRun, stdout, stderr, false, false, true)
 }
 
-func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer, webExport, compileDesigns bool) (string, error) {
+func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, stderr io.Writer, webExport, compileDesigns, dev bool) (string, error) {
 	if targetOS == "" {
 		targetOS = runtime.GOOS
 	}
@@ -708,6 +708,9 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 	}
 	pkg := "./" + filepath.ToSlash(cfg.Entrypoint)
 	tags := buildTags(flags.Tags)
+	if dev {
+		tags = appendBuildTag(tags, "goi_dev")
+	}
 	if designCount > 0 {
 		tags = appendBuildTag(tags, "goi_compiled")
 		if compiledSetup {
