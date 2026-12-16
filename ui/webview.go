@@ -70,6 +70,13 @@ func (a *App) syncWebviews(pw *platform.Window) {
 		if !ok {
 			return
 		}
+		// A hidden view is left for the cleanup below to destroy instead of
+		// being created hidden: a hidden native view is not needed, and a
+		// newly created one can show before its parent window has mapped.
+		r, visible := a.webviewFrame(wv)
+		if !visible {
+			return
+		}
 		seen[wv] = true
 		e := index[wv]
 		if e == nil {
@@ -104,12 +111,8 @@ func (a *App) syncWebviews(pw *platform.Window) {
 		if wv.TakeFocus() {
 			e.Focus()
 		}
-		if r, ok := a.webviewFrame(wv); ok {
-			e.view.SetBounds(r.X, r.Y, r.W, r.H)
-			e.view.SetVisible(true)
-		} else {
-			e.view.SetVisible(false)
-		}
+		e.view.SetBounds(r.X, r.Y, r.W, r.H)
+		e.view.SetVisible(true)
 	})
 	kept := a.webviews[:0]
 	for _, e := range a.webviews {
