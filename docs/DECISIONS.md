@@ -4404,3 +4404,11 @@ second deadline covers an app that never draws.
   `goi pack` omit it. The inspector shortcut checks this build mode so release
   binaries do not react to `Ctrl/Cmd+Shift+I`, while `app.ShowInspector` remains
   available for apps that want to control the overlay from Go.
+
+- **Hidden WebViews are destroyed, not kept hidden.** `syncWebviews` creates a
+  native view only while its layout frame is visible and lets the missing view be
+  destroyed when an ancestor hides or clips it; the view is recreated when shown
+  again. A hidden Wayland WebView moved offscreen could leave a stray native
+  surface that kept the window from painting (a WebView inside another hidden
+  gallery page hid the whole gallery window), and recreating on show also
+  refreshes bounds and clipping.
