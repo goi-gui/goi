@@ -1,4 +1,4 @@
-package setup
+package setupcompile
 
 import (
 	"fmt"
@@ -21,7 +21,7 @@ type CompiledProgramSource struct {
 }
 
 // CompilePrograms generates native Go packages for every setup program in f
-// that programSource can express. Unsupported programs are returned in
+// that ProgramSource can express. Unsupported programs are returned in
 // unsupported and keep the interpreter fallback at runtime.
 func CompilePrograms(f *syntax.File) (programs []CompiledProgramSource, unsupported []string, err error) {
 	if f == nil {
@@ -55,15 +55,16 @@ func CompilePrograms(f *syntax.File) (programs []CompiledProgramSource, unsuppor
 		}
 		body, imports := gosetup.PrepareImports(st.Code)
 		inlines := bySrc[st.Src]
-		imports = inlineImports(inlines, imports)
+		imports = InlineImports(inlines, imports)
 		storePkg := fmt.Sprintf("goisetup%d", i)
-		src, serr := programSource(st, body, imports, f.Stores, f.Shapes, inlines, ids[st.Src], storePkg)
+		src, serr := ProgramSource(st, body, imports, f.Stores, f.Shapes, inlines, ids[st.Src], storePkg)
 		if serr != nil {
 			unsupported = append(unsupported, st.Src+": "+serr.Error())
 			continue
 		}
 		pkg := fmt.Sprintf("setup%d", len(programs))
-		out, cerr := nativeSetupPackage(pkg, st.Src, src, storePkg)
+		values, funcs, hooks := NativeMetadata(st.Code)
+		out, cerr := nativeSetupPackage(pkg, st.Src, src, storePkg, values, funcs, hooks)
 		if cerr != nil {
 			return nil, nil, fmt.Errorf("%s: %w", st.Src, cerr)
 		}
@@ -71,7 +72,7 @@ func CompilePrograms(f *syntax.File) (programs []CompiledProgramSource, unsuppor
 	}
 	return programs, unsupported, nil
 }
-func nativeSetupPackage(pkg, srcPath, source, storePkg string) (string, error) {
+func nativeSetupPackage(pkg, srcPath, source, storePkg string, values, funcs []string, hooks bool) (string, error) {
 	const bridgePath = "github.com/goi-gui/goi/setupgen"
 	oldImport := "import " + storePkg + " " + strconv.Quote(storePkg)
 	replaced := false
@@ -110,7 +111,31 @@ func nativeSetupPackage(pkg, srcPath, source, storePkg string) (string, error) {
 	b.WriteString("func GoiNewSetup(goiGet func() map[string]any) any { return goiNewSetup(goiGet) }\n\n")
 	b.WriteString("func init() {\n\tsetupgen.RegisterCompiled(")
 	b.WriteString(strconv.Quote(srcPath))
-	b.WriteString(", GoiNewSetup, goiBridge)\n}\n")
+	b.WriteString(", GoiNewSetup, goiBridge, setupgen.Meta{")
+	if len(values) > 0 {
+		b.WriteString("Values: []string{")
+		for i, name := range values {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(strconv.Quote(name))
+		}
+		b.WriteString("}, ")
+	}
+	if len(funcs) > 0 {
+		b.WriteString("Funcs: []string{")
+		for i, name := range funcs {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(strconv.Quote(name))
+		}
+		b.WriteString("}, ")
+	}
+	if hooks {
+		b.WriteString("Hooks: true, ")
+	}
+	b.WriteString("})\n}\n")
 	outCode, err := format.Source([]byte(b.String()))
 	if err != nil {
 		return "", fmt.Errorf("format generated setup package: %w", err)

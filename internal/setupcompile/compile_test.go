@@ -1,4 +1,4 @@
-package setup
+package setupcompile
 
 import (
 	"go/parser"
@@ -28,6 +28,11 @@ func TestCompileProgramsGeneratesNativePackages(t *testing.T) {
 	}
 	if !strings.Contains(p.Source, "_ = unusedLabel") {
 		t.Fatalf("generated program leaves an unused id proxy:\n%s", p.Source)
+	}
+	for _, want := range []string{"setupgen.Meta{", `Values: []string{"count"}`, `Funcs: []string{"inc"}`} {
+		if !strings.Contains(p.Source, want) {
+			t.Fatalf("generated program missing %q:\n%s", want, p.Source)
+		}
 	}
 	if _, err := parser.ParseFile(token.NewFileSet(), "setup.go", p.Source, parser.AllErrors); err != nil {
 		t.Fatalf("generated source does not parse: %v\n%s", err, p.Source)
@@ -98,5 +103,19 @@ func TestCompileProgramsReportsUnsupportedFallback(t *testing.T) {
 	}
 	if len(programs) != 0 || len(unsupported) != 1 || !strings.Contains(unsupported[0], "non-primitive parameter") {
 		t.Fatalf("programs=%d unsupported=%v", len(programs), unsupported)
+	}
+}
+
+func TestNativeMetadataReadsDeclarationsWithoutSource(t *testing.T) {
+	code := "import \"fmt\"\nvar n = 0\nvar f = func() int { return n }\ntype T struct{}\nfunc onMount() { fmt.Println(n) }\nfunc run() {}\n"
+	values, funcs, hooks := NativeMetadata(code)
+	if !hooks {
+		t.Fatal("hooks = false")
+	}
+	if strings.Join(values, ",") != "T,f,n" {
+		t.Fatalf("values = %v", values)
+	}
+	if strings.Join(funcs, ",") != "f,run" {
+		t.Fatalf("funcs = %v", funcs)
 	}
 }

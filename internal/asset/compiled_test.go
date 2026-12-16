@@ -72,7 +72,36 @@ Window {
 	if len(got.Sources) != 0 {
 		t.Fatalf("compiled bundle retained source files: %v", got.Sources)
 	}
-	if !reflect.DeepEqual(got.File, b.File) || !reflect.DeepEqual(got.Files, b.Files) {
-		t.Fatalf("round-trip differs: got=%#v want=%#v", got, b)
+	if len(got.File.Setups) != 1 || got.File.Setups[0].Code != "" {
+		t.Fatalf("compiled setup retained Go code: %+v", got.File.Setups)
+	}
+	if b.File.Setups[0].Code == "" {
+		t.Fatal("encoding cleared the original source tree")
+	}
+	wantLits := syntax.FuncLits(b.File)
+	gotLits := syntax.FuncLits(got.File)
+	if len(wantLits) != len(gotLits) {
+		t.Fatalf("func literals = %d, want %d", len(gotLits), len(wantLits))
+	}
+	for i, want := range wantLits {
+		if want.Body == "" || gotLits[i].Body != "" {
+			t.Fatalf("func literal %d retained body: %q", i, gotLits[i].Body)
+		}
+		if syntax.FuncLitKey(gotLits[i]) != syntax.FuncLitKey(want) || gotLits[i].Src != want.Src {
+			t.Fatalf("func literal %d identity changed", i)
+		}
+	}
+	// Compare the syntax trees after removing the code we intentionally drop.
+	wantCopy := *b.File
+	wantCopy.Setups = append([]syntax.Setup(nil), b.File.Setups...)
+	for i := range wantCopy.Setups {
+		wantCopy.Setups[i].Code = ""
+	}
+	wantLitsCopy := syntax.FuncLits(&wantCopy)
+	for _, lit := range wantLitsCopy {
+		lit.Body = ""
+	}
+	if !reflect.DeepEqual(got.File, &wantCopy) || !reflect.DeepEqual(got.Files, b.Files) {
+		t.Fatalf("round-trip differs: got=%#v want=%#v", got, &wantCopy)
 	}
 }

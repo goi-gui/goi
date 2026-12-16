@@ -15,7 +15,7 @@ import (
 
 	"github.com/goi-gui/goi/internal/asset"
 	"github.com/goi-gui/goi/internal/schema"
-	"github.com/goi-gui/goi/internal/setup"
+	"github.com/goi-gui/goi/internal/setupcompile"
 	"github.com/goi-gui/goi/internal/syntax"
 )
 
@@ -71,7 +71,7 @@ func prepareDesignCodegenDetailed(moduleDir, entrypoint, assetsDir string) (func
 		if d.file == nil {
 			continue
 		}
-		programs, skipped, err := setup.CompilePrograms(d.file)
+		programs, skipped, err := setupcompile.CompilePrograms(d.file)
 		if err != nil {
 			return nil, 0, nil, err
 		}

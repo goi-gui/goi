@@ -4296,3 +4296,14 @@ second deadline covers an app that never draws.
   `goi_compiled_setup` tag, which selects `internal/setupnative` and excludes
   `internal/setup` / Yaegi entirely; `goi run` still has the Yaegi interpreter
   for development.
+
+- **The build-time setup generator is Yaegi-free, and release bundles omit Go
+  bodies.** Shared source generation and declaration metadata live in
+  `internal/setupcompile`, so `cmd/goi` does not link Yaegi; only the dev
+  runtime packages do. Each generated setup package registers a
+  `setupgen.Meta` (values, functions, hooks) alongside its factory, letting
+  `internal/setupnative` stop reparsing setup Go source at runtime.
+  `asset.EncodeCompiledBundle` temporarily blanks setup `Code` and inline
+  `FuncLit.Body` while encoding (restoring them for the build's compile pass),
+  so release binaries carry neither raw `.goi` text nor the Go bodies of
+  compiled setup/inline blocks.

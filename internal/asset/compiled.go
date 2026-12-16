@@ -40,8 +40,11 @@ func EncodeCompiledBundle(b *Bundle) ([]byte, error) {
 	}
 	registerGobTypes()
 	// Sources are only for diagnostics against the original .goi files, which
-	// release builds no longer embed. The validated syntax tree carries every
-	// runtime detail.
+	// release builds no longer embed. Setup and inline Go code was compiled at
+	// build time; the runtime gets its declaration metadata from the generated
+	// setup package registration, so the raw Go bodies are omitted too.
+	restore := clearCompiledCode(b.File)
+	defer restore()
 	compiled := &Bundle{File: b.File, Files: append([]string(nil), b.Files...)}
 	var raw bytes.Buffer
 	if err := gob.NewEncoder(&raw).Encode(compiled); err != nil {
@@ -60,6 +63,44 @@ func EncodeCompiledBundle(b *Bundle) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// clearCompiledCode temporarily blanks setup and inline Go bodies while a
+// bundle is encoded, restoring them so the build can still compile the design.
+func clearCompiledCode(f *syntax.File) func() {
+	if f == nil {
+		return func() {}
+	}
+	type savedSetup struct {
+		i    int
+		code string
+	}
+	var setups []savedSetup
+	for i := range f.Setups {
+		if f.Setups[i].Code != "" {
+			setups = append(setups, savedSetup{i, f.Setups[i].Code})
+			f.Setups[i].Code = ""
+		}
+	}
+	type savedLit struct {
+		lit  *syntax.FuncLit
+		body string
+	}
+	var lits []savedLit
+	for _, lit := range syntax.FuncLits(f) {
+		if lit != nil && lit.Body != "" {
+			lits = append(lits, savedLit{lit, lit.Body})
+			lit.Body = ""
+		}
+	}
+	return func() {
+		for _, s := range setups {
+			f.Setups[s.i].Code = s.code
+		}
+		for _, l := range lits {
+			l.lit.Body = l.body
+		}
+	}
 }
 
 // DecodeCompiledBundle restores a bundle made by EncodeCompiledBundle.

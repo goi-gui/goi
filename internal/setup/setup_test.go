@@ -10,6 +10,7 @@ import (
 	"github.com/goi-gui/goi/internal/asset"
 	"github.com/goi-gui/goi/internal/gosetup"
 	"github.com/goi-gui/goi/internal/schema"
+	"github.com/goi-gui/goi/internal/setupcompile"
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
 	"github.com/traefik/yaegi/stdlib"
@@ -1020,7 +1021,7 @@ func TestStoreWritesThroughCalls(t *testing.T) {
 		`func f() { copy(store.App.s, other) }`,
 		`func f() { sort.Slice(store.App.rows, nil) }`,
 	} {
-		if !storeWrites(code) {
+		if !setupcompile.StoreWrites(code) {
 			t.Errorf("storeWrites(%q) = false", code)
 		}
 	}

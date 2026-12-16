@@ -4,11 +4,7 @@ package setupnative
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"reflect"
-	"strings"
 
 	"github.com/goi-gui/goi/internal/syntax"
 	"github.com/goi-gui/goi/internal/tree"
@@ -54,115 +50,10 @@ type Registry struct {
 	err             error
 }
 
-func setupHooks(code string) bool {
-	if strings.TrimSpace(code) == "" {
-		return false
-	}
-	f, err := parser.ParseFile(token.NewFileSet(), "_.go", "package setup\n"+code, 0)
-	if err != nil || f == nil {
-		return false
-	}
-	for _, d := range f.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil {
-			continue
-		}
-		switch fn.Name.Name {
-		case "onBeforeMount", "onMount", "onUnmount":
-			return true
-		}
-	}
-	return false
-}
-
-func valueNames(code string) map[string]bool {
-	out := map[string]bool{}
-	if strings.TrimSpace(code) == "" {
-		return out
-	}
-	f, err := parser.ParseFile(token.NewFileSet(), "_.go", "package setup\n"+code, parser.SkipObjectResolution)
-	if err != nil || f == nil {
-		return out
-	}
-	for _, d := range f.Decls {
-		gen, ok := d.(*ast.GenDecl)
-		if !ok {
-			continue
-		}
-		if gen.Tok != token.VAR && gen.Tok != token.CONST && gen.Tok != token.TYPE {
-			continue
-		}
-		for _, spec := range gen.Specs {
-			switch x := spec.(type) {
-			case *ast.ValueSpec:
-				for _, name := range x.Names {
-					out[name.Name] = true
-				}
-			case *ast.TypeSpec:
-				out[x.Name.Name] = true
-			}
-		}
-	}
-	return out
-}
-
-func functionNames(code string) map[string]bool {
-	out := map[string]bool{}
-	if strings.TrimSpace(code) == "" {
-		return out
-	}
-	f, err := parser.ParseFile(token.NewFileSet(), "_.go", "package setup\n"+code, 0)
-	if err != nil || f == nil {
-		return out
-	}
-	var decls []*ast.GenDecl
-	for _, d := range f.Decls {
-		switch x := d.(type) {
-		case *ast.FuncDecl:
-			if x.Recv != nil {
-				continue
-			}
-			switch x.Name.Name {
-			case "onBeforeMount", "onMount", "onUnmount":
-				continue
-			}
-			out[x.Name.Name] = true
-		case *ast.GenDecl:
-			if x.Tok == token.VAR {
-				decls = append(decls, x)
-			}
-		}
-	}
-	// A setup variable may hold a function; the generated rawCall switch has
-	// a case for it too, so the expression engine must see it as a function.
-	for pass := 0; pass < 2; pass++ {
-		for _, d := range decls {
-			for _, spec := range d.Specs {
-				vs, ok := spec.(*ast.ValueSpec)
-				if !ok {
-					continue
-				}
-				funcValue := false
-				if _, ok := vs.Type.(*ast.FuncType); ok {
-					funcValue = true
-				}
-				for _, v := range vs.Values {
-					switch id := v.(type) {
-					case *ast.FuncLit:
-						funcValue = true
-					case *ast.Ident:
-						if out[id.Name] {
-							funcValue = true
-						}
-					}
-				}
-				if funcValue {
-					for _, name := range vs.Names {
-						out[name.Name] = true
-					}
-				}
-			}
-		}
+func nameSet(names []string) map[string]bool {
+	out := make(map[string]bool, len(names))
+	for _, name := range names {
+		out[name] = true
 	}
 	return out
 }
@@ -188,7 +79,6 @@ func NewFile(f *syntax.File) (*Registry, error) {
 		bySrc[lit.Src] = append(bySrc[lit.Src], lit)
 	}
 	type sourceSetup struct {
-		code    string
 		src     string
 		inlines []*syntax.FuncLit
 	}
@@ -199,7 +89,7 @@ func NewFile(f *syntax.File) (*Registry, error) {
 			return nil, fmt.Errorf("%s: setup may appear only once per file", st.Src)
 		}
 		seen[st.Src] = true
-		sources = append(sources, sourceSetup{code: st.Code, src: st.Src, inlines: bySrc[st.Src]})
+		sources = append(sources, sourceSetup{src: st.Src, inlines: bySrc[st.Src]})
 	}
 	for src, lits := range bySrc {
 		if seen[src] {
@@ -216,8 +106,8 @@ func NewFile(f *syntax.File) (*Registry, error) {
 			src:     ss.src,
 			factory: fac,
 			bridge:  fac.Bridge,
-			funcs:   functionNames(ss.code),
-			values:  valueNames(ss.code),
+			funcs:   nameSet(fac.Meta.Funcs),
+			values:  nameSet(fac.Meta.Values),
 			inline:  map[string]int{},
 		}
 		for i, lit := range ss.inlines {
@@ -251,7 +141,7 @@ func NewFile(f *syntax.File) (*Registry, error) {
 			},
 		})
 		r.programs[ss.src] = p
-		if setupHooks(ss.code) {
+		if fac.Meta.Hooks {
 			r.hookSrc[ss.src] = true
 		}
 	}

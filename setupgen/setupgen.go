@@ -346,10 +346,19 @@ func bridgeFieldName(f reflect.StructField) string {
 	return strings.ToLower(f.Name[:1]) + f.Name[1:]
 }
 
+// Meta is the declaration metadata a release build precomputes from a setup
+// block, so the runtime does not need the Go source after goi build strips it.
+type Meta struct {
+	Values []string
+	Funcs  []string
+	Hooks  bool
+}
+
 // Factory is one generated setup package registered into the binary.
 type Factory struct {
 	New    func(func() map[string]any) any
 	Bridge *Bridge
+	Meta   Meta
 }
 
 var (
@@ -357,12 +366,16 @@ var (
 	factories = map[string]Factory{}
 )
 
-func RegisterCompiled(src string, newFn func(func() map[string]any) any, bridge *Bridge) {
+func RegisterCompiled(src string, newFn func(func() map[string]any) any, bridge *Bridge, meta ...Meta) {
 	if src == "" || newFn == nil || bridge == nil {
 		return
 	}
+	f := Factory{New: newFn, Bridge: bridge}
+	if len(meta) > 0 {
+		f.Meta = meta[0]
+	}
 	mu.Lock()
-	factories[src] = Factory{New: newFn, Bridge: bridge}
+	factories[src] = f
 	mu.Unlock()
 }
 
