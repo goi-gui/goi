@@ -222,6 +222,9 @@ type List struct {
 	// family is the font family of the node being painted, resolved with the
 	// same inheritance a design has. Every text op the node emits carries it.
 	family string
+	// bg is the effective opaque background behind the node being painted, so
+	// automatic contrast can check local fills without scanning the whole list.
+	bg uint32
 	// RTL mirrors the logical start and end of text in a right-to-left window.
 	RTL bool
 	// filledIcons is the `filledIcon` of the component being painted, so its
@@ -301,6 +304,7 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 		tr.BeginPaint()
 	}
 	l.window = tree.Rect{W: w, H: h}
+	l.bg = l.Theme.Colors.Surface
 	l.RTL = tr != nil && tr.Root != nil && tr.Root.Direction.Get() == "rtl"
 	l.scrollClip = clip
 	l.shadowClip = clip
@@ -446,10 +450,12 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	// from is where this node's own ops begin, so an opacity can fade the node
 	// together with everything under it.
 	from := len(l.Ops)
+	oldBg := l.bg
 	outerFamily := l.family
 	l.family = b.FontFamily()
 	if !empty {
 		l.paintContent(b, r, clip, shadowClip)
+		l.bg = l.backdropAt(from, len(l.Ops), r.X+r.W/2, r.Y+r.H/2, oldBg)
 	}
 	inner := b.ScrollClip(r)
 	childClip := clip
@@ -506,6 +512,7 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	l.applyDisabled(from, b)
 	l.family = outerFamily
 	l.scrollClip = outerScroll
+	l.bg = oldBg
 }
 
 // applyDisabled dims a table row's content when the row asked for it. A cell is
@@ -606,10 +613,12 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 	}
 
 	from := len(l.Ops)
+	oldBg := l.bg
 	outerFamily := l.family
 	l.family = b.FontFamily()
 	if !empty {
 		l.paintContent(b, r, clip, shadowClip)
+		l.bg = l.backdropAt(from, len(l.Ops), r.X+r.W/2, r.Y+r.H/2, oldBg)
 	}
 
 	inner := b.ScrollClip(r)
@@ -668,6 +677,7 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 	l.heroFinish(b, r, from)
 	l.family = outerFamily
 	l.scrollClip = outerScroll
+	l.bg = oldBg
 }
 
 // paintOverlay is the post-children paint hook a component uses for content
@@ -770,6 +780,7 @@ func (l *List) paintContent(b *tree.NodeBase, r tree.Rect, clip, shadowClip tree
 	if b.RippleSet() && b.WantsRipple() && !l.rippleDrawn {
 		l.rippleNode(b, r, l.rippleRadius(b, r, from), l.Theme.Colors.OnSurface, clip)
 	}
+	l.applyContrast(b, from)
 	l.shadowClip = outerShadowClip
 }
 
