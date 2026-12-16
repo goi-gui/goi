@@ -54,3 +54,53 @@ func TestShowInspectorState(t *testing.T) {
 		t.Fatal("inspector did not turn off")
 	}
 }
+
+func TestInspectorShortcutToggles(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mods tree.Mods
+	}{
+		{"ctrl", tree.Mods{Ctrl: true, Shift: true}},
+		{"cmd", tree.Mods{Super: true, Shift: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, win, in := inputFixture(t, inputUI, 480, 320)
+			field := MustByID[*TextField](win, "field")
+			in.focus = field.M3()
+			if a.Inspector() {
+				t.Fatal("inspector starts on")
+			}
+			in.key(tree.KeyI, tc.mods)
+			if !a.Inspector() {
+				t.Fatal("shortcut did not turn the inspector on")
+			}
+			in.key(tree.KeyI, tc.mods)
+			if a.Inspector() {
+				t.Fatal("shortcut did not turn the inspector off")
+			}
+			in.key(tree.KeyI, tree.Mods{Ctrl: true})
+			if a.Inspector() {
+				t.Fatal("Ctrl+I without Shift toggled the inspector")
+			}
+			in.key(tree.KeyI, tree.Mods{Ctrl: true, Shift: true, Alt: true})
+			if a.Inspector() {
+				t.Fatal("a shortcut with Alt toggled the inspector")
+			}
+		})
+	}
+}
+
+func TestInspectorShortcutCanBeOverridden(t *testing.T) {
+	a, win, in := inputFixture(t, inputUI, 480, 320)
+	called := 0
+	if err := win.BindShortcut("Mod+Shift+I", func() { called++ }); err != nil {
+		t.Fatal(err)
+	}
+	in.key(tree.KeyI, tree.Mods{Ctrl: true, Shift: true})
+	if a.Inspector() {
+		t.Fatal("the inspector shortcut ran despite a matching BindShortcut")
+	}
+	if called != 1 {
+		t.Fatalf("registered shortcut called %d times, want 1", called)
+	}
+}
