@@ -1842,18 +1842,6 @@ func mixColor(a, b uint32, t float64) uint32 {
 		mix(a&0xFF, b&0xFF)
 }
 
-// contrastColor picks a readable foreground for a filled tile or cell.
-func contrastColor(col m3.Colors, fill uint32) uint32 {
-	r := float64((fill >> 24) & 0xFF)
-	g := float64((fill >> 16) & 0xFF)
-	b := float64((fill >> 8) & 0xFF)
-	lum := (0.299*r + 0.587*g + 0.114*b) / 255
-	if lum > 0.58 {
-		return col.OnSurface
-	}
-	return col.OnPrimary
-}
-
 // paintHeatmap draws the matrix cells, their optional values and axis labels.
 func (l *List) paintHeatmap(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
 	if len(lay.Cells) == 0 {
@@ -1909,7 +1897,7 @@ func (l *List) paintHeatmap(c *tree.Chart, lay ChartLayout, clip tree.Rect, styl
 			l.fillRect(cell, fill, 4, border, bw, clip)
 			if c.Values.Get() && cell.W >= 18 && cell.H >= 14 {
 				text := l.ellipsize(chartValueLabel(v), maxf(cell.W-6, 0), style)
-				l.textIn(text, style, contrastColor(col, fill), cell, AlignCenter, clip)
+				l.textIn(text, style, chartText(c, contrastInk(fill)), cell, AlignCenter, clip)
 			}
 		}
 	}
@@ -1942,7 +1930,6 @@ func (l *List) paintFunnel(c *tree.Chart, lay ChartLayout, clip tree.Rect, style
 	if len(lay.Funnel) == 0 {
 		return
 	}
-	col := l.Theme.Colors
 	pal := seriesPalette(*l.Theme)
 	for i, stage := range lay.Funnel {
 		if stage.W <= 0 || stage.H <= 0 {
@@ -1963,7 +1950,7 @@ func (l *List) paintFunnel(c *tree.Chart, lay ChartLayout, clip tree.Rect, style
 			continue
 		}
 		label = l.ellipsize(label, w, style)
-		l.textIn(label, style, contrastColor(col, color), stage, AlignCenter, clip)
+		l.textIn(label, style, chartText(c, contrastInk(color)), stage, AlignCenter, clip)
 	}
 }
 
@@ -1991,7 +1978,7 @@ func (l *List) paintTreemap(c *tree.Chart, lay ChartLayout, clip tree.Rect, styl
 			border, bw = col.OnSurface, 1.5
 		}
 		l.fillRect(tile, color, 4, border, bw, clip)
-		fg := contrastColor(col, color)
+		fg := chartText(c, contrastInk(color))
 		box := tree.Rect{X: tile.X + 6, Y: tile.Y + 4, W: tile.W - 12, H: tile.H - 8}
 		if box.W <= 0 || box.H <= 0 {
 			continue

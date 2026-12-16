@@ -4307,3 +4307,15 @@ second deadline covers an app that never draws.
   `FuncLit.Body` while encoding (restoring them for the build's compile pass),
   so release binaries carry neither raw `.goi` text nor the Go bodies of
   compiled setup/inline blocks.
+
+
+- **Default foregrounds adapt to the painted backdrop.** Paint tracks the
+  effective background behind each node (component surfaces, `background`
+  overrides, translucent fills and gradients composited in order). When a
+  design leaves a text or icon colour unset, the component's default role is
+  kept if it reaches a 4.5:1 WCAG contrast ratio (3:1 for icon glyphs); below
+  that, the glyph switches to black or white, whichever contrasts more.
+  Explicit foreground properties are preserved, and disabled/translucent and
+  media-overlay defaults keep their intentional M3 treatment. Chart labels over
+  filled tiles, funnel stages and heatmap cells use the same algorithm, and
+  children inside a custom-filled container inherit its background context.
