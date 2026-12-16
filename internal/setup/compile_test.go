@@ -11,7 +11,7 @@ import (
 )
 
 func TestCompileProgramsGeneratesNativePackages(t *testing.T) {
-	src := "setup {\n\tvar count = 0\n\tfunc inc() { count++ }\n}\nWindow {\n\tText { text: formatf(\"%d\", count) }\n\tButton { label: \"Go\" onClick: inc }\n}"
+	src := "setup {\n\tvar count = 0\n\tfunc inc() { count++ }\n}\nWindow {\n\tText { id: unusedLabel text: formatf(\"%d\", count) }\n\tButton { label: \"Go\" onClick: inc } Button { label: \"X\" onClick: func() {} }\n}"
 	f, diag := syntax.ParseNamed([]byte(src), "ui/Main.goi")
 	if !diag.Empty() {
 		t.Fatal(diag)
@@ -26,6 +26,9 @@ func TestCompileProgramsGeneratesNativePackages(t *testing.T) {
 	p := programs[0]
 	if p.Src != "ui/Main.goi" || !strings.Contains(p.Source, "setupgen.RegisterCompiled(\"ui/Main.goi\"") {
 		t.Fatalf("generated program = %+v", p)
+	}
+	if !strings.Contains(p.Source, "_ = unusedLabel") {
+		t.Fatalf("generated program leaves an unused id proxy:\n%s", p.Source)
 	}
 	if _, err := parser.ParseFile(token.NewFileSet(), "setup.go", p.Source, parser.AllErrors); err != nil {
 		t.Fatalf("generated source does not parse: %v\n%s", err, p.Source)
