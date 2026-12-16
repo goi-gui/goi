@@ -56,10 +56,9 @@ Window {}`)
 	}
 }
 
-// TestSetupVariadicOnTheFallback: the generated program and the interpreter
-// path both accept a variadic setup function. A state-reading method forces the
-// fallback, which used to reject variadic calls.
-func TestSetupVariadicOnTheFallback(t *testing.T) {
+// TestSetupVariadicWithStateMethod: the generated program accepts a variadic
+// setup function beside a method that reads setup state.
+func TestSetupVariadicWithStateMethod(t *testing.T) {
 	f := parse(t, `setup {
 	var n = 1
 	type box struct{}
@@ -75,8 +74,8 @@ Window {}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.programs[f.Src] != nil {
-		t.Fatal("a state-reading method stayed on the shared program")
+	if r.programs[f.Src] == nil {
+		t.Fatalf("a state-reading method stayed on the fallback: %v", r.Err())
 	}
 	sc := r.For(f.Src, "")
 	got, _, err := sc.Call("sum", []any{float64(1), float64(2), float64(3)})

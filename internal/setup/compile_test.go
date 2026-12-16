@@ -49,7 +49,29 @@ func TestCompileProgramsCompilesFunctionVariables(t *testing.T) {
 	}
 }
 
-func TestCompileProgramsReportsUnsupportedFallback(t *testing.T) {
+func TestCompileProgramsOrdersFunctionInitializers(t *testing.T) {
+	src := "setup {\n\ttype T struct{}\n\tvar x = helper()\n\tfunc helper() int { return 1 }\n}\nWindow { Text { text: \"x\" } }\n"
+	f, diag := syntax.ParseNamed([]byte(src), "ui/Main.goi")
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	programs, unsupported, err := CompilePrograms(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unsupported) != 0 || len(programs) != 1 {
+		t.Fatalf("programs=%d unsupported=%v", len(programs), unsupported)
+	}
+	srcOut := programs[0].Source
+	if strings.Contains(srcOut, "case \"T\":") {
+		t.Fatalf("setup type leaked into the value switch:\n%s", srcOut)
+	}
+	if strings.Index(srcOut, "helper = func") > strings.Index(srcOut, "x = helper()") {
+		t.Fatalf("variable initializer runs before its helper assignment:\n%s", srcOut)
+	}
+}
+
+func TestCompileProgramsCompilesStateReadingMethods(t *testing.T) {
 	src := "setup {\n\tvar n = 0\n\ttype T struct{ n int }\n\tfunc (t T) M() int { return n }\n}\nWindow { Text { text: \"x\" } }\n"
 	f, diag := syntax.ParseNamed([]byte(src), "ui/Main.goi")
 	if !diag.Empty() {
@@ -59,7 +81,22 @@ func TestCompileProgramsReportsUnsupportedFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(programs) != 0 || len(unsupported) != 1 || !strings.Contains(unsupported[0], "reads setup state") {
+	if len(unsupported) != 0 || len(programs) != 1 || !strings.Contains(programs[0].Source, "goiCurrentMethods") {
+		t.Fatalf("programs=%d unsupported=%v", len(programs), unsupported)
+	}
+}
+
+func TestCompileProgramsReportsUnsupportedFallback(t *testing.T) {
+	src := "setup {\n\tfunc consume(xs []string) {}\n}\nWindow { Text { text: \"x\" } }\n"
+	f, diag := syntax.ParseNamed([]byte(src), "ui/Main.goi")
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	programs, unsupported, err := CompilePrograms(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(programs) != 0 || len(unsupported) != 1 || !strings.Contains(unsupported[0], "non-primitive parameter") {
 		t.Fatalf("programs=%d unsupported=%v", len(programs), unsupported)
 	}
 }

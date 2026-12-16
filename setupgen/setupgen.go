@@ -21,6 +21,8 @@ type Runtime struct {
 	Props      func() any
 	Store      func() any
 	Enter      func(any, any)
+	State      func() any
+	EnterState func(any)
 	NodeCall   func(id, method string, args []any)
 	WindowCall func(method string, args []any)
 	RouterCall func(method string, args []any)
@@ -92,6 +94,19 @@ func (b *Bridge) Store() any {
 func (b *Bridge) Enter(props, store any) {
 	if b != nil && b.rt.Enter != nil {
 		b.rt.Enter(props, store)
+	}
+}
+
+func (b *Bridge) State() any {
+	if b == nil || b.rt.State == nil {
+		return nil
+	}
+	return b.rt.State()
+}
+
+func (b *Bridge) EnterState(state any) {
+	if b != nil && b.rt.EnterState != nil {
+		b.rt.EnterState(state)
 	}
 }
 

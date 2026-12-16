@@ -4284,10 +4284,15 @@ second deadline covers an app that never draws.
   inline functions, lifecycle hooks and effects. The generated packages live
   temporarily under `goi_gen_setup/`, import the public `setupgen` bridge and
   register their factory by source path in `init`; the entrypoint blank-imports
-  them. At runtime `newProgram` chooses the registered native factory and
-  attaches its runtime callbacks instead of compiling with Yaegi. Programs
-  using unsupported patterns (such as a setup method that reads setup state or a variable initializer that calls a setup function) make
-  `goi build` fail with a clear native-setup error instead of shipping an
-  interpreted fallback. Release builds add the `goi_compiled_setup` tag, which
-  selects `internal/setupnative` and excludes `internal/setup` / Yaegi entirely;
-  `goi run` still has the Yaegi interpreter for development.
+  them. Function-valued setup variables and initializers that call setup
+  functions are ordered by dependency inside the generated factory. Setup
+  methods that read setup state are compiled as thin dispatchers that call a
+  per-instance closure table, so methods stay isolated per fragment instance.
+  At runtime `newProgram` chooses the registered native factory and attaches
+  its runtime callbacks instead of compiling with Yaegi. Programs using
+  unsupported patterns (such as a setup function taking a non-primitive
+  parameter) make `goi build` fail with a clear native-setup error instead of
+  shipping an interpreted fallback. Release builds add the
+  `goi_compiled_setup` tag, which selects `internal/setupnative` and excludes
+  `internal/setup` / Yaegi entirely; `goi run` still has the Yaegi interpreter
+  for development.

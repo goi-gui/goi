@@ -31,6 +31,7 @@ type nativeProgram struct {
 	router     func(string, []any)
 	curProps   any
 	curStore   any
+	curState   any
 	curEffects *effects
 	mounting   bool
 }
@@ -223,14 +224,16 @@ func NewFile(f *syntax.File) (*Registry, error) {
 			p.inline[syntax.FuncLitKey(lit)] = i
 		}
 		p.bridge.Attach(setupgen.Runtime{
-			Data:    p.storeData,
-			Call:    func(name string, args []any) (any, error) { return p.handlerCall(name, args) },
-			Set:     p.setStore,
-			Version: p.dataVersion,
-			Effect:  p.effect,
-			Props:   func() any { return p.curProps },
-			Store:   func() any { return p.curStore },
-			Enter:   func(props, store any) { p.curProps, p.curStore = props, store },
+			Data:       p.storeData,
+			Call:       func(name string, args []any) (any, error) { return p.handlerCall(name, args) },
+			Set:        p.setStore,
+			Version:    p.dataVersion,
+			Effect:     p.effect,
+			Props:      func() any { return p.curProps },
+			Store:      func() any { return p.curStore },
+			Enter:      func(props, store any) { p.curProps, p.curStore = props, store },
+			State:      func() any { return p.curState },
+			EnterState: func(state any) { p.curState = state },
 			NodeCall: func(id, method string, args []any) {
 				if p.node != nil {
 					p.node(id, method, args)
@@ -312,6 +315,7 @@ type programInstance struct {
 	syncStore   reflect.Value
 	propsFn     reflect.Value
 	storeFn     reflect.Value
+	stateFn     reflect.Value
 	inline      reflect.Value
 	effects     *effects
 }
@@ -347,6 +351,7 @@ func (p *nativeProgram) newInstance(get func() map[string]any) *programInstance 
 		syncStore:   state.FieldByName("SyncStore"),
 		propsFn:     state.FieldByName("Props"),
 		storeFn:     state.FieldByName("Store"),
+		stateFn:     state.FieldByName("State"),
 		inline:      state.FieldByName("Inline"),
 		effects:     &effects{},
 	}
@@ -368,7 +373,7 @@ func (p *programInstance) enter() func() {
 	if p == nil || p.p == nil {
 		return func() {}
 	}
-	oldProps, oldStore, oldEffects := p.p.curProps, p.p.curStore, p.p.curEffects
+	oldProps, oldStore, oldState, oldEffects := p.p.curProps, p.p.curStore, p.p.curState, p.p.curEffects
 	p.p.curEffects = p.effects
 	if p.propsFn.IsValid() && !p.propsFn.IsNil() {
 		if out := p.propsFn.Call(nil); len(out) == 1 && out[0].CanInterface() {
@@ -380,8 +385,13 @@ func (p *programInstance) enter() func() {
 			p.p.curStore = out[0].Interface()
 		}
 	}
+	if p.stateFn.IsValid() && !p.stateFn.IsNil() {
+		if out := p.stateFn.Call(nil); len(out) == 1 && out[0].CanInterface() {
+			p.p.curState = out[0].Interface()
+		}
+	}
 	return func() {
-		p.p.curProps, p.p.curStore, p.p.curEffects = oldProps, oldStore, oldEffects
+		p.p.curProps, p.p.curStore, p.p.curState, p.p.curEffects = oldProps, oldStore, oldState, oldEffects
 	}
 }
 
@@ -389,6 +399,8 @@ func (p *programInstance) tickEffects() error {
 	if p == nil {
 		return nil
 	}
+	restore := p.enter()
+	defer restore()
 	p.sync()
 	return p.effects.tick()
 }

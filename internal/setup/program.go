@@ -48,6 +48,7 @@ type program struct {
 	// a package global. curEffects is that instance's watch registrations.
 	curProps   any
 	curStore   any
+	curState   any
 	curEffects *effects
 	// mounting is set while onMount runs: effect is only meaningful there,
 	// because a handler that registers one would add a registration per call.
@@ -65,6 +66,7 @@ type programInstance struct {
 	syncStore   reflect.Value
 	propsFn     reflect.Value
 	storeFn     reflect.Value
+	stateFn     reflect.Value
 	inline      reflect.Value
 	// effects are this instance's effect registrations; onUnmount drops them.
 	effects *effects
@@ -152,6 +154,8 @@ func (p *program) compile() error {
 			"Props":       reflect.ValueOf(func() any { return p.curProps }),
 			"Store":       reflect.ValueOf(func() any { return p.curStore }),
 			"Enter":       reflect.ValueOf(func(props, store any) { p.curProps, p.curStore = props, store }),
+			"State":       reflect.ValueOf(func() any { return p.curState }),
+			"EnterState":  reflect.ValueOf(func(state any) { p.curState = state }),
 			"AsString":    reflect.ValueOf(asString),
 			"AsBool":      reflect.ValueOf(asBool),
 			"AsInt":       reflect.ValueOf(asInt),
@@ -227,6 +231,7 @@ func (p *program) newInstance(get func() map[string]any) *programInstance {
 		syncStore:   state.FieldByName("SyncStore"),
 		propsFn:     state.FieldByName("Props"),
 		storeFn:     state.FieldByName("Store"),
+		stateFn:     state.FieldByName("State"),
 		effects:     &effects{},
 		inline:      state.FieldByName("Inline"),
 	}
@@ -276,6 +281,8 @@ func (p *programInstance) tickEffects() error {
 	if p == nil {
 		return nil
 	}
+	restore := p.enter()
+	defer restore()
 	p.sync()
 	return p.effects.tick()
 }
@@ -311,7 +318,7 @@ func (p *programInstance) enter() func() {
 	if p == nil || p.p == nil {
 		return func() {}
 	}
-	oldProps, oldStore, oldEffects := p.p.curProps, p.p.curStore, p.p.curEffects
+	oldProps, oldStore, oldState, oldEffects := p.p.curProps, p.p.curStore, p.p.curState, p.p.curEffects
 	p.p.curEffects = p.effects
 	if p.propsFn.IsValid() && !p.propsFn.IsNil() {
 		if out := p.propsFn.Call(nil); len(out) == 1 && out[0].CanInterface() {
@@ -323,7 +330,14 @@ func (p *programInstance) enter() func() {
 			p.p.curStore = out[0].Interface()
 		}
 	}
-	return func() { p.p.curProps, p.p.curStore, p.p.curEffects = oldProps, oldStore, oldEffects }
+	if p.stateFn.IsValid() && !p.stateFn.IsNil() {
+		if out := p.stateFn.Call(nil); len(out) == 1 && out[0].CanInterface() {
+			p.p.curState = out[0].Interface()
+		}
+	}
+	return func() {
+		p.p.curProps, p.p.curStore, p.p.curState, p.p.curEffects = oldProps, oldStore, oldState, oldEffects
+	}
 }
 
 // sync refreshes props and the bridge before one interpreted call.
@@ -497,7 +511,6 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 				for _, spec := range d.Specs {
 					name := spec.(*ast.TypeSpec).Name.Name
 					typeNames = append(typeNames, name)
-					values = append(values, name)
 				}
 			case token.VAR:
 				varNodes = append(varNodes, d)
@@ -514,7 +527,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 					}
 					varDecls = append(varDecls, programDecl{
 						text: "var " + text, line: fset.Position(spec.Pos()).Line,
-						names: names, spec: spec,
+						names: names, node: spec,
 					})
 				}
 			}
@@ -523,6 +536,7 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 
 	isFunc := map[string]bool{}
 	taken := append([]string{}, values...)
+	taken = append(taken, typeNames...)
 	for _, fn := range funcs {
 		taken = append(taken, fn.Name.Name)
 		isFunc[fn.Name.Name] = true
@@ -535,7 +549,8 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		taken = append(taken, name)
 	}
 	// A method lives at package level, where the factory's variables and
-	// functions are not visible; one that reads them keeps the interpreter.
+	// functions are not visible. A method that reads setup state routes
+	// through a per-instance closure registered in the factory's method map.
 	varNames := map[string]bool{}
 	for _, d := range varNodes {
 		for _, spec := range d.Specs {
@@ -544,36 +559,16 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 			}
 		}
 	}
-	for _, m := range methods {
-		blocked := false
-		ast.Inspect(m.Body, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok && (varNames[id.Name] || isFunc[id.Name]) {
-				blocked = true
-			}
-			return !blocked
-		})
-		if blocked {
-			return "", fmt.Errorf("setup method %s reads setup state", m.Name.Name)
-		}
+	for _, fn := range funcs {
+		varNames[fn.Name.Name] = true
 	}
-	// A variable initializer that calls a setup function would run before the
-	// function variable is assigned in the generated factory.
-	for _, decl := range varNodes {
-		for _, spec := range decl.Specs {
-			for _, v := range spec.(*ast.ValueSpec).Values {
-				early := false
-				ast.Inspect(v, func(n ast.Node) bool {
-					if call, ok := n.(*ast.CallExpr); ok {
-						if id, ok := call.Fun.(*ast.Ident); ok && isFunc[id.Name] {
-							early = true
-						}
-					}
-					return !early
-				})
-				if early {
-					return "", fmt.Errorf("setup variable %s calls a setup function", spec.(*ast.ValueSpec).Names[0].Name)
-				}
-			}
+	for _, fv := range funcVars {
+		varNames[fv.name] = true
+	}
+	methodKeys := map[*ast.FuncDecl]string{}
+	for _, m := range methods {
+		if methodReadsSetup(m, varNames) {
+			methodKeys[m] = fmt.Sprintf("%d", len(methodKeys))
 		}
 	}
 	takenSet := make(map[string]bool, len(taken))
@@ -584,7 +579,8 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		// The factory below uses these names for its own locals.
 		switch name {
 		case "goiSetup", "goiNewSetup", "goiBridge", "GoiNewSetup", "value", "call", "goiName", "goiArgs", "goiRest", "goiArg",
-			"goiBeforeMount", "goiMount", "goiUnmount", "goiFlush", "goiSetProps", "goiSyncStore":
+			"goiBeforeMount", "goiMount", "goiUnmount", "goiFlush", "goiSetProps", "goiSyncStore",
+			"goiCurrentProps", "goiCurrentStore", "goiCurrentMethods", "goiMethods":
 			return "", fmt.Errorf("setup name %s collides with the generated program", name)
 		}
 	}
@@ -604,6 +600,18 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		if up || us {
 			rewriteStateRefs(m.Body, up, us, methodLocals(m))
 		}
+	}
+	var methodClosures []methodClosure
+	for _, m := range methods {
+		key, ok := methodKeys[m]
+		if !ok {
+			continue
+		}
+		text, err := wrapSetupMethod(fset, m, key)
+		if err != nil {
+			return "", err
+		}
+		methodClosures = append(methodClosures, methodClosure{key: key, text: text})
 	}
 
 	// The generated effect helper calls the bridge, so every setup package
@@ -668,12 +676,15 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	if stateStore {
 		fmt.Fprintf(&b, "func goiCurrentStore() *goiStore {\nv, ok := %s.Store().(*goiStore)\nif !ok { panic(\"goi: store is not available outside an instance\") }\nreturn v\n}\n\n", storePkg)
 	}
+	if len(methodClosures) > 0 {
+		fmt.Fprintf(&b, "func goiCurrentMethods() map[string]any {\nm, ok := %s.State().(map[string]any)\nif !ok { panic(\"goi: setup state is not available outside an instance\") }\nreturn m\n}\n\n", storePkg)
+	}
 	writeNodeProxies(&b, storePkg)
 	b.WriteString("type goiSetup struct {\nValue func(string) any\nCall func(string, []any) (any, error)\n")
 	if len(inlines) > 0 {
 		b.WriteString("Inline func(int, []any, map[string]any) (any, error)\n")
 	}
-	b.WriteString("BeforeMount func()\nMount func()\nUnmount func()\nSyncProps func()\nSyncStore func()\nProps func() any\nStore func() any\n}\n\n")
+	b.WriteString("BeforeMount func()\nMount func()\nUnmount func()\nSyncProps func()\nSyncStore func()\nProps func() any\nStore func() any\nState func() any\n}\n\n")
 	b.WriteString("func goiNewSetup(goiGet func() map[string]any) *goiSetup {\n")
 	writeProxyVars(&b, takenSet, "\t")
 	if len(st.Props) > 0 {
@@ -734,11 +745,9 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 			}
 		}
 	}
-	for _, decl := range sortVarDecls(varDecls) {
-		writeLine(&b, st, decl.line)
-		b.WriteString(decl.text)
-		b.WriteString("\n")
-	}
+	// Function variables are declared first, then var initializers and
+	// function assignments run in dependency order. Package-level Go hoists
+	// function declarations; local declarations need this explicit order.
 	for _, fn := range funcs {
 		sig, err := nodeText(fset, fn.Type)
 		if err != nil {
@@ -747,14 +756,32 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		writeLine(&b, st, fset.Position(fn.Pos()).Line)
 		fmt.Fprintf(&b, "var %s %s\n", fn.Name.Name, sig)
 	}
+	decls := append([]programDecl(nil), varDecls...)
 	for _, fn := range funcs {
 		lit := &ast.FuncLit{Type: fn.Type, Body: fn.Body}
 		text, err := nodeText(fset, lit)
 		if err != nil {
 			return "", err
 		}
-		writeLine(&b, st, fset.Position(fn.Pos()).Line)
-		fmt.Fprintf(&b, "%s = %s\n", fn.Name.Name, text)
+		decls = append(decls, programDecl{
+			text:  fmt.Sprintf("%s = %s", fn.Name.Name, text),
+			line:  fset.Position(fn.Pos()).Line,
+			names: []string{fn.Name.Name},
+			node:  lit,
+		})
+	}
+	for _, decl := range sortVarDecls(decls) {
+		writeLine(&b, st, decl.line)
+		b.WriteString(decl.text)
+		b.WriteString("\n")
+	}
+	if len(methodClosures) > 0 {
+		b.WriteString("goiMethods := map[string]any{\n")
+		for _, mc := range methodClosures {
+			fmt.Fprintf(&b, "%q: %s,\n", mc.key, mc.text)
+		}
+		b.WriteString("}\n")
+		fmt.Fprintf(&b, "%s.EnterState(goiMethods)\n", storePkg)
 	}
 	b.WriteString("var goiBeforeMount func()\nvar goiMount func()\nvar goiUnmount func()\n")
 	for _, name := range []string{"onBeforeMount", "onMount", "onUnmount"} {
@@ -819,6 +846,11 @@ func programSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		fields += "Store: func() any { return &store }, "
 	} else {
 		fields += "Store: func() any { return nil }, "
+	}
+	if len(methodClosures) > 0 {
+		fields += "State: func() any { return goiMethods }, "
+	} else {
+		fields += "State: func() any { return nil }, "
 	}
 	if len(inlines) > 0 {
 		b.WriteString("inline := func(goiIndex int, goiCap []any, goiPropsArg map[string]any) (any, error) {\n_ = goiCap\n_ = goiPropsArg\nswitch goiIndex {\n")
@@ -975,11 +1007,147 @@ func rewriteStateRefs(n ast.Node, props, store bool, locals map[string]bool) {
 	})
 }
 
+type methodClosure struct {
+	key  string
+	text string
+}
+
+// methodReadsSetup reports whether a method body names a setup variable or
+// function, ignoring selector field names such as x.count.
+func methodReadsSetup(m *ast.FuncDecl, names map[string]bool) bool {
+	if m == nil || m.Body == nil {
+		return false
+	}
+	sels := map[*ast.Ident]bool{}
+	ast.Inspect(m.Body, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			sels[sel.Sel] = true
+		}
+		return true
+	})
+	found := false
+	ast.Inspect(m.Body, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if ok && !sels[id] && names[id.Name] {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// wrapSetupMethod turns a package-level setup method into a thin dispatcher
+// and returns the closure body that captures the current instance's locals.
+func wrapSetupMethod(fset *token.FileSet, m *ast.FuncDecl, key string) (string, error) {
+	if m.Recv == nil || len(m.Recv.List) == 0 || m.Type == nil || m.Body == nil {
+		return "", fmt.Errorf("setup method %s has no receiver", m.Name.Name)
+	}
+	// The wrapper and its closure need names to pass receiver and params even
+	// when the source omitted them or used _.
+	used := map[string]bool{}
+	collectMethodNames(m, used)
+	nextName := func(prefix string, index *int) *ast.Ident {
+		for {
+			name := fmt.Sprintf("%s%d", prefix, *index)
+			*index++
+			if !used[name] {
+				used[name] = true
+				return ast.NewIdent(name)
+			}
+		}
+	}
+	nameIndex := 0
+	fill := func(field *ast.Field) {
+		if len(field.Names) == 0 {
+			field.Names = []*ast.Ident{nextName("goiParam", &nameIndex)}
+			return
+		}
+		for i, id := range field.Names {
+			if id.Name == "_" {
+				field.Names[i] = nextName("goiParam", &nameIndex)
+			}
+		}
+	}
+	recvField := m.Recv.List[0]
+	fill(recvField)
+	if m.Type.Params != nil {
+		for _, field := range m.Type.Params.List {
+			fill(field)
+		}
+	}
+	params := append([]*ast.Field{recvField}, m.Type.Params.List...)
+	if m.Type.Params == nil {
+		params = []*ast.Field{recvField}
+	}
+	assertType := &ast.FuncType{Params: &ast.FieldList{List: params}, Results: m.Type.Results}
+	typeText, err := nodeText(fset, assertType)
+	if err != nil {
+		return "", err
+	}
+	lit := &ast.FuncLit{Type: &ast.FuncType{Params: &ast.FieldList{List: params}, Results: m.Type.Results}, Body: m.Body}
+	closureText, err := nodeText(fset, lit)
+	if err != nil {
+		return "", err
+	}
+	_ = typeText
+	// Rebuild the type expression from its printed source so printing the
+	// wrapper does not share AST positions with the closure text.
+	expr, err := parser.ParseExpr(typeText)
+	if err != nil {
+		return "", err
+	}
+	callMethods := &ast.CallExpr{Fun: ast.NewIdent("goiCurrentMethods")}
+	indexed := &ast.IndexExpr{X: callMethods, Index: &ast.BasicLit{Kind: token.STRING, Value: fmt.Sprintf("%q", key)}}
+	assertion := &ast.TypeAssertExpr{X: indexed, Type: expr}
+	var args []ast.Expr
+	args = append(args, ast.NewIdent(recvField.Names[0].Name))
+	if m.Type.Params != nil {
+		for _, field := range m.Type.Params.List {
+			for _, name := range field.Names {
+				args = append(args, ast.NewIdent(name.Name))
+			}
+		}
+	}
+	call := &ast.CallExpr{Fun: &ast.ParenExpr{X: assertion}, Args: args}
+	if m.Type.Params != nil && len(m.Type.Params.List) > 0 {
+		last := m.Type.Params.List[len(m.Type.Params.List)-1]
+		if _, ok := last.Type.(*ast.Ellipsis); ok {
+			call.Ellipsis = token.Pos(1)
+		}
+	}
+	var stmt ast.Stmt
+	if m.Type.Results != nil && len(m.Type.Results.List) > 0 {
+		stmt = &ast.ReturnStmt{Results: []ast.Expr{call}}
+	} else {
+		stmt = &ast.ExprStmt{X: call}
+	}
+	m.Body = &ast.BlockStmt{List: []ast.Stmt{stmt}}
+	return closureText, nil
+}
+
+func collectMethodNames(m *ast.FuncDecl, used map[string]bool) {
+	add := func(f *ast.FieldList) {
+		if f == nil {
+			return
+		}
+		for _, field := range f.List {
+			for _, id := range field.Names {
+				if id.Name != "_" {
+					used[id.Name] = true
+				}
+			}
+		}
+	}
+	add(m.Recv)
+	add(m.Type.Params)
+	add(m.Type.Results)
+}
+
 type programDecl struct {
 	text  string
 	line  int
 	names []string
-	spec  *ast.ValueSpec
+	node  ast.Node
 }
 
 // sortVarDecls orders setup variable specs so closures see variables they
@@ -1004,12 +1172,12 @@ func sortVarDecls(decls []programDecl) []programDecl {
 		}
 		state[i] = 1
 		d := decls[i]
-		if d.spec != nil {
+		if d.node != nil {
 			own := map[string]bool{}
 			for _, n := range d.names {
 				own[n] = true
 			}
-			ast.Inspect(d.spec, func(n ast.Node) bool {
+			ast.Inspect(d.node, func(n ast.Node) bool {
 				id, ok := n.(*ast.Ident)
 				if !ok || own[id.Name] {
 					return true
@@ -1433,6 +1601,7 @@ func writeProxyVars(b *strings.Builder, taken map[string]bool, indent string) {
 func generatedLocal(name string) bool {
 	switch name {
 	case "props", "store", "value", "call", "setupCall", "rawCall", "inline",
+		"goiCurrentProps", "goiCurrentStore", "goiCurrentMethods", "goiMethods",
 		"syncProps", "syncStore", "flush", "flushLocal", "goiBeforeMount", "goiMount", "goiUnmount",
 		"goiGet", "goiArgs", "goiVarargs", "goiV", "goiH", "goiResult",
 		"goiName", "goiIndex", "goiCap", "goiPropsArg", "raw", "v", "err", "m", "k":

@@ -247,15 +247,15 @@ Window {}`), "Other.goi")
 	}
 }
 
-// TestLazyScopeSharesPureCalls covers the interpreter fallback, which a method
-// reading setup state forces because package-level methods cannot see the
-// factory's variables.
+// TestLazyScopeSharesPureCalls covers the interpreter fallback, which a
+// composite setup function signature still forces in the dev path.
 func TestLazyScopeSharesPureCalls(t *testing.T) {
 	f := parse(t, `setup {
 	import "strings"
 
 	var count int
 
+	func first(xs []string) string { return xs[0] }
 	func inc() { count++ }
 	func greet(n string) string { return "Hi, " + strings.TrimSpace(n) }
 
@@ -374,10 +374,9 @@ Window {}`)
 	}
 }
 
-// TestSetupMethodReadingStateFallsBack keeps the interpreter path working for
-// a method that reads a factory-local variable, which package-level methods
-// cannot see.
-func TestSetupMethodReadingStateFallsBack(t *testing.T) {
+// TestSetupMethodReadingStateCompiles: a method that reads a factory-local
+// variable routes through the instance's method table.
+func TestSetupMethodReadingStateCompiles(t *testing.T) {
 	f := parse(t, `setup {
 	var count int
 	func inc() { count++ }
@@ -392,8 +391,8 @@ Window {}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.programs[f.Src] != nil {
-		t.Fatal("a method reading setup state stayed on the shared program")
+	if r.programs[f.Src] == nil {
+		t.Fatalf("a method reading setup state stayed on the fallback: %v", r.Err())
 	}
 	sc := r.For(f.Src, "x")
 	v, _, err := sc.Call("total", nil)
@@ -457,7 +456,7 @@ Window {}`)
 	}
 }
 
-func TestSetupAutoImportFallsBackWithTheInterpreter(t *testing.T) {
+func TestSetupAutoImportWithStateMethod(t *testing.T) {
 	f := parse(t, `setup {
 	import "sort"
 
@@ -473,8 +472,8 @@ Window {}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.programs[f.Src] != nil {
-		t.Fatal("a state-reading method stayed on the shared program")
+	if r.programs[f.Src] == nil {
+		t.Fatalf("a state-reading method stayed on the fallback: %v", r.Err())
 	}
 	if v, _, err := r.For(f.Src, "").Call("label", nil); err != nil || v != "3/0" {
 		t.Fatalf("label = %v, %v", v, err)
@@ -540,7 +539,7 @@ Window {}`)
 func TestSetupBeforeMountRunsOnBind(t *testing.T) {
 	for _, tc := range []struct{ name, extra string }{
 		{"program", ""},
-		{"fallback", "\n\tvar n int\n\ttype T struct{ n int }\n\tfunc (t T) M() int { return n }"},
+		{"fallback", "\n\tfunc first(xs []string) string { return xs[0] }"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := parse(t, `setup {
@@ -600,7 +599,7 @@ Window {}`)
 	}
 }
 
-func TestSetupLifecycleFallsBackWithTheInterpreter(t *testing.T) {
+func TestSetupLifecycleWithStateMethod(t *testing.T) {
 	f := parse(t, `setup {
 	var mounted bool
 
@@ -621,8 +620,8 @@ Window {}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.programs[f.Src] != nil {
-		t.Fatal("a state-reading method stayed on the shared program")
+	if r.programs[f.Src] == nil {
+		t.Fatalf("a state-reading method stayed on the fallback: %v", r.Err())
 	}
 	sc := r.For(f.Src, "x")
 	var posts []func()
