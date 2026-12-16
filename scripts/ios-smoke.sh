@@ -115,7 +115,11 @@ xcrun simctl terminate "$UDID" com.example.goismoke >/dev/null 2>&1 || true
 xcrun simctl install "$UDID" "$APP_BUNDLE"
 xcrun simctl launch --console-pty "$UDID" com.example.goismoke >"$WORK/run.log" 2>&1 &
 LAUNCH_PID=$!
-sleep 6
+tries=0
+while [ "$tries" -lt 60 ] && ! grep -q "goi-ios-smoke: bound" "$WORK/run.log"; do
+	sleep 1
+	tries=$((tries + 1))
+done
 xcrun simctl terminate "$UDID" com.example.goismoke >/dev/null 2>&1 || true
 kill "$LAUNCH_PID" >/dev/null 2>&1 || true
 if ! grep -q "goi-ios-smoke: bound" "$WORK/run.log"; then
