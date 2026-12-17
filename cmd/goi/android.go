@@ -351,7 +351,7 @@ android/amd64, and goffi has no errno shim there. Point go.mod at the goi-gui
 forks:
     replace github.com/gogpu/wgpu => github.com/goi-gui/wgpu v0.35.7-goi.1
     replace github.com/go-webgpu/goffi => github.com/goi-gui/goffi v0.6.8-goi.1
-The docs' Run page, "x86_64 emulators", also covers a local patched copy.`)
+The docs' Run page, "x86_64 emulators", also covers a local patched copy`)
 }
 
 // streamAndroidLog prints the app's debug log as it grows. A phone has no
