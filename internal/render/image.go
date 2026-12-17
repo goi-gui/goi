@@ -63,6 +63,9 @@ type imageRenderer struct {
 	// which is what keeps a fragmented atlas from permanently blurring a
 	// diagram.
 	downscaled bool
+	// seen is the per-frame key set prepare counts with, reused so a frame with
+	// many ops does not allocate a map every time.
+	seen map[imageKey]struct{}
 }
 
 // imageAtlasSoftCap is how many regions may accumulate before a frame with a
@@ -142,8 +145,13 @@ func (t *imageRenderer) prepare(list *paint.List) {
 	// atlas over when the accumulated regions pass the cap is what keeps map
 	// tiles at full resolution; otherwise the shelf fills with tiles from old
 	// zoom levels and later ones are shrunk.
-	seen := make(map[imageKey]struct{}, len(list.Ops))
-	missing, missingPix := 0, 0
+	if t.seen == nil {
+		t.seen = make(map[imageKey]struct{}, 16)
+	} else {
+		clear(t.seen)
+	}
+	seen := t.seen
+	missing, missingPix, seenPix := 0, 0, 0
 	for _, op := range list.Ops {
 		if op.Kind != paint.Bitmap || op.Src == nil {
 			continue
@@ -153,6 +161,7 @@ func (t *imageRenderer) prepare(list *paint.List) {
 			continue
 		}
 		seen[key] = struct{}{}
+		seenPix += key.w * key.h * 4
 		if _, ok := t.regions[key]; !ok {
 			missing++
 			missingPix += key.w * key.h * 4
@@ -163,7 +172,13 @@ func (t *imageRenderer) prepare(list *paint.List) {
 	// ones into the downscale path.
 	const atlasPix = maxImageAtlasDim * maxImageAtlasDim * 4
 	if missing > 0 && (t.packed+missing > imageAtlasSoftCap || t.packedPix+missingPix > atlasPix*3/4) {
-		t.reset()
+		// A page of small pictures after a 4K one does not need the 4096²
+		// atlas the big one grew; start over at the size this frame needs.
+		side := initImageAtlasDim
+		for side < t.w && side*side*4 < seenPix*2 {
+			side *= 2
+		}
+		t.resetSized(side)
 	}
 	// A fragmented shelf can be full long before its byte budget is: many
 	// diagrams at different sizes leave holes a new image cannot use. Packing
@@ -199,12 +214,22 @@ func (t *imageRenderer) prepare(list *paint.List) {
 // reset empties the atlas and repacks nothing itself; prepare runs again with
 // the current display list. Old image pointers are dropped here, so a map that
 // visited many zooms does not keep them alive through the regions map.
-func (t *imageRenderer) reset() {
+func (t *imageRenderer) reset() { t.resetSized(t.w) }
+
+// resetSized empties the atlas and, when side differs from the current size,
+// shrinks (or grows) the cell so a large page does not pin its texture forever.
+func (t *imageRenderer) resetSized(side int) {
+	if side != t.w {
+		t.pix = make([]byte, side*side*4)
+		t.w, t.h = side, side
+		t.resized = true
+	} else {
+		clear(t.pix)
+	}
 	t.regions = map[imageKey]imageSlot{}
 	t.shelf = img.Shelf{W: t.w, H: t.h}
 	t.packed = 0
 	t.packedPix = 0
-	clear(t.pix)
 	t.dirty = true
 	t.dirtyY0, t.dirtyY1 = 0, t.h
 }

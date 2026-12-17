@@ -53,6 +53,14 @@ type backdropTarget struct {
 	// segs is one small uniform per pass: passes are what tell the shader where
 	// its instances begin, and a pass cannot see another's write.
 	segs []*wgpu.Buffer
+	// binds caches one bind group per (source view, segment buffer), so a
+	// blurred frame does not create and release a group for every pass.
+	binds map[backdropBindKey]*wgpu.BindGroup
+}
+
+type backdropBindKey struct {
+	src *wgpu.TextureView
+	seg *wgpu.Buffer
 }
 
 // ensureBackdrop returns the offscreen targets for the current size, creating
@@ -117,6 +125,16 @@ func (b *backdropTarget) release() {
 	for _, s := range b.segs {
 		s.Release()
 	}
+	b.releaseBinds()
+}
+
+// releaseBinds drops the cached pass bind groups; called when a GPU resource
+// they reference is recreated and when the targets go away.
+func (b *backdropTarget) releaseBinds() {
+	for k, bg := range b.binds {
+		bg.Release()
+		delete(b.binds, k)
+	}
 }
 
 // seg returns the uniform naming the first instance of pass slot, writing start
@@ -143,11 +161,17 @@ func (b *backdropTarget) seg(g *GPU, slot, start int) (*wgpu.Buffer, error) {
 // bindSegment builds the shape bind group for one pass. src replaces the image
 // atlas on binding 4, which is how a backdrop pass samples the scene instead of
 // a bitmap; nil keeps the atlas.
-func (g *GPU) bindSegment(src *wgpu.TextureView, seg *wgpu.Buffer) (*wgpu.BindGroup, error) {
+func (g *GPU) bindSegment(bd *backdropTarget, src *wgpu.TextureView, seg *wgpu.Buffer) (*wgpu.BindGroup, error) {
 	if src == nil {
 		src = g.imageView()
 	}
-	return g.device.CreateBindGroup(&wgpu.BindGroupDescriptor{
+	key := backdropBindKey{src: src, seg: seg}
+	if bd != nil {
+		if bg, ok := bd.binds[key]; ok {
+			return bg, nil
+		}
+	}
+	bg, err := g.device.CreateBindGroup(&wgpu.BindGroupDescriptor{
 		Label:  "shapes-bindings",
 		Layout: g.shapeLayout,
 		Entries: []wgpu.BindGroupEntry{
@@ -161,6 +185,16 @@ func (g *GPU) bindSegment(src *wgpu.TextureView, seg *wgpu.Buffer) (*wgpu.BindGr
 			{Binding: 7, Buffer: seg, Size: segUniformSize},
 		},
 	})
+	if err != nil {
+		return nil, err
+	}
+	if bd != nil {
+		if bd.binds == nil {
+			bd.binds = map[backdropBindKey]*wgpu.BindGroup{}
+		}
+		bd.binds[key] = bg
+	}
+	return bg, nil
 }
 
 // shapePass draws count instances into target, beginning at the first instance
@@ -172,11 +206,10 @@ func (g *GPU) shapePass(enc *wgpu.CommandEncoder, bd *backdropTarget, slot int, 
 	if err != nil {
 		return err
 	}
-	bg, err := g.bindSegment(src, seg)
+	bg, err := g.bindSegment(bd, src, seg)
 	if err != nil {
 		return err
 	}
-	g.passBinds = append(g.passBinds, bg)
 	att := wgpu.RenderPassColorAttachment{
 		View:       target,
 		LoadOp:     gputypes.LoadOpClear,
@@ -258,14 +291,6 @@ func (g *GPU) drawBackdrop(list *paint.List, width, height int, panels []backdro
 	if err != nil {
 		return err
 	}
-	g.passBinds = g.passBinds[:0]
-	defer func() {
-		for _, bg := range g.passBinds {
-			bg.Release()
-		}
-		g.passBinds = g.passBinds[:0]
-	}()
-
 	clear := clearColor(list)
 	slot, start := 0, 0
 	load := false
@@ -343,7 +368,7 @@ func (g *GPU) drawBackdrop(list *paint.List, width, height int, panels []backdro
 // Large radii repeat a smaller separable kernel: one 9-tap pass at 100dp samples
 // 25dp apart and reads blocky, while several rounds fill the gaps. lw and lh are
 // the logical window size, the space the blur radius is measured in.
-func backdropInstances(p backdropPanel, lw, lh float32) []gpuInstance {
+func appendBackdropInstances(out []gpuInstance, p backdropPanel, lw, lh float32) []gpuInstance {
 	pad := p.blur*2 + 2
 	whole := clipVec([4]float32{0, 0, lw, lh})
 	rounds := p.rounds
@@ -367,7 +392,6 @@ func backdropInstances(p backdropPanel, lw, lh float32) []gpuInstance {
 	if p.grad >= 0 {
 		grad, masked = float32(p.grad), 1
 	}
-	out := make([]gpuInstance, 0, 2*rounds+1)
 	for i := 0; i < rounds; i++ {
 		out = append(out, pass(true), pass(false))
 	}
@@ -382,4 +406,9 @@ func backdropInstances(p backdropPanel, lw, lh float32) []gpuInstance {
 		Rot:     [4]float32{p.rot, p.pivotX, p.pivotY, 0},
 		Scale:   p.scale,
 	})
+}
+
+// backdropInstances is appendBackdropInstances into a new slice, for tests.
+func backdropInstances(p backdropPanel, lw, lh float32) []gpuInstance {
+	return appendBackdropInstances(make([]gpuInstance, 0, 2*max(p.rounds, 1)+1), p, lw, lh)
 }

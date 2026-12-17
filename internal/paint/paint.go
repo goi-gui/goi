@@ -305,6 +305,7 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 	if l.Theme == nil {
 		l.Theme = m3.Light()
 	}
+	oldOps := len(l.Ops)
 	l.Reset()
 	if tr != nil {
 		tr.BeginPaint()
@@ -348,6 +349,12 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 	}
 	if l.Inspector {
 		l.paintInspector()
+	}
+	// The old tail of the backing array can hold ops with bitmap, gradient or
+	// shadow pointers; clear it so a big page followed by a small one does not
+	// keep those objects alive.
+	if oldOps > len(l.Ops) {
+		clear(l.Ops[len(l.Ops):oldOps])
 	}
 }
 

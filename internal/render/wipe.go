@@ -78,14 +78,6 @@ func (g *GPU) drawWipe(list *paint.List, width, height int, start int, view *wgp
 	if err != nil {
 		return err
 	}
-	g.passBinds = g.passBinds[:0]
-	defer func() {
-		for _, bg := range g.passBinds {
-			bg.Release()
-		}
-		g.passBinds = g.passBinds[:0]
-	}()
-
 	clear := clearColor(list)
 	// The scene keeps the frame's multisampling and resolves into the texture
 	// the blur samples, so the sharp parts outside the band match a normal

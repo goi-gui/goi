@@ -28,7 +28,9 @@ type textRenderer struct {
 	sampler *wgpu.Sampler
 
 	atlasW, atlasH int
-	atlasDirty     bool
+	// dirtyY0..dirtyY1 is the row band added since the last upload; the band
+	// is uploaded instead of the whole atlas, which can be 16 MB at 4096².
+	dirtyY0, dirtyY1 int
 
 	// quads holds this frame's glyphs, and spans maps a text op index to its
 	// slice of them. Both are reused between frames. emoji holds the colour
@@ -92,7 +94,7 @@ func (g *GPU) initText(lib *text.Library) error {
 		return nil // no font: text is skipped, the app still runs
 	}
 	atlas := lib.Atlas()
-	t := &textRenderer{atlasW: atlas.W, atlasH: atlas.H, atlasDirty: true, gpu: g}
+	t := &textRenderer{atlasW: atlas.W, atlasH: atlas.H, dirtyY0: 0, dirtyY1: atlas.H, gpu: g}
 
 	tex, err := g.device.CreateTexture(&wgpu.TextureDescriptor{
 		Label:         "glyph-atlas",
@@ -156,7 +158,21 @@ func (t *textRenderer) prepare(list *paint.List) {
 	// the UVs are measured against is final for this frame.
 	t.atlasW, t.atlasH = atlas.W, atlas.H
 	if !atlas.Dirty.Empty() {
-		t.atlasDirty = true
+		y0, y1 := atlas.Dirty.Min.Y, atlas.Dirty.Max.Y
+		if y1 > atlas.H {
+			y1 = atlas.H
+		}
+		if y0 < 0 {
+			y0 = 0
+		}
+		if y1 > y0 {
+			if t.dirtyY1 <= t.dirtyY0 {
+				t.dirtyY0, t.dirtyY1 = y0, y1
+			} else {
+				t.dirtyY0 = min(t.dirtyY0, y0)
+				t.dirtyY1 = max(t.dirtyY1, y1)
+			}
+		}
 		atlas.ClearDirty()
 	}
 }
@@ -329,6 +345,8 @@ func (t *textRenderer) colorGlyph(face *text.Face, gid uint16) (emojiBitmap, boo
 	e := emojiBitmap{data: img.FromImage(pix), off: off}
 	if t.emojiData == nil {
 		t.emojiData = map[uint32]emojiBitmap{}
+	} else if len(t.emojiData) >= 256 {
+		clear(t.emojiData)
 	}
 	t.emojiData[key] = e
 	return e, true
@@ -459,15 +477,19 @@ func (t *textRenderer) upload(g *GPU) error {
 			return err
 		}
 	}
-	if !t.atlasDirty {
+	if t.dirtyY1 <= t.dirtyY0 {
 		return nil
 	}
-	t.atlasDirty = false
+	y0, y1 := t.dirtyY0, min(t.dirtyY1, t.atlasH)
+	t.dirtyY0, t.dirtyY1 = 0, 0
+	if y1 <= y0 {
+		return nil
+	}
 	return g.queue.WriteTexture(
-		&wgpu.ImageCopyTexture{Texture: t.texture},
-		atlas.Img.Pix,
-		&wgpu.ImageDataLayout{Offset: 0, BytesPerRow: uint32(atlas.Img.Stride), RowsPerImage: uint32(t.atlasH)},
-		&wgpu.Extent3D{Width: uint32(t.atlasW), Height: uint32(t.atlasH), DepthOrArrayLayers: 1},
+		&wgpu.ImageCopyTexture{Texture: t.texture, Origin: wgpu.Origin3D{Y: uint32(y0)}},
+		atlas.Img.Pix[y0*atlas.Img.Stride:y1*atlas.Img.Stride],
+		&wgpu.ImageDataLayout{Offset: 0, BytesPerRow: uint32(atlas.Img.Stride), RowsPerImage: uint32(y1 - y0)},
+		&wgpu.Extent3D{Width: uint32(t.atlasW), Height: uint32(y1 - y0), DepthOrArrayLayers: 1},
 	)
 }
 
@@ -499,7 +521,8 @@ func (t *textRenderer) recreate(atlas *text.Atlas) error {
 	t.texture, t.view = tex, view
 	t.atlasW, t.atlasH = atlas.W, atlas.H
 	atlas.Resized = false
-	t.atlasDirty = true
+	// A fresh texture holds nothing, so the whole atlas has to go.
+	t.dirtyY0, t.dirtyY1 = 0, t.atlasH
 	return t.gpu.rebind()
 }
 

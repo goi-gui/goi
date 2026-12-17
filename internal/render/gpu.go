@@ -643,10 +643,6 @@ type GPU struct {
 	// count change does not have to recreate them.
 	blend *gputypes.BlendState
 	attrs []gputypes.VertexAttribute
-	// passBinds are a blurred frame's per-pass bind groups, freed once the
-	// command buffer that uses them is submitted.
-	passBinds []*wgpu.BindGroup
-
 	// customShaders caches compiled ui.Shader programs by fragment source.
 	customShaders map[string]*customShader
 	// Shader shared resources: sampler, white fallback texture and textures
@@ -741,10 +737,10 @@ func NewGPU(display, window uintptr, kind TargetKind) (*GPU, error) {
 	return g, nil
 }
 
-// DefaultSamples is the multisample count a renderer starts with. Four is the
-// count WebGPU guarantees for every renderable format, and it is enough to take
-// the last stair-step off a curve that the signed-distance fade rounds.
-const DefaultSamples = 4
+// DefaultSamples is the multisample count a renderer starts with. Shapes and
+// glyphs fade their own edges in the shader, so one sample keeps the memory
+// and fill-rate a 4x target spends on a second copy of the frame.
+const DefaultSamples = 1
 
 // samplesTryOrder is the order a requested count falls back through: the ask
 // itself, then four, then off. A device that refuses 8 still draws at 4 rather
@@ -1081,50 +1077,44 @@ func (g *GPU) gradIndex(gr *tree.Gradient) int {
 	i := g.gradCount
 	g.gradCount++
 	g.gradSeen[gr] = i
-	// Four stops: a longer gradient is resampled, which is invisible at this
-	// size and keeps the shader free of loops over a dynamic count.
-	stops := resample(gr.Stops, 4)
+	if cap(g.gradData) < maxGradients*gradRecordFloats {
+		g.gradData = make([]float32, maxGradients*gradRecordFloats)
+	}
+	// Four stops: a longer gradient is resampled into the record directly, which
+	// is invisible at this size and keeps the shader free of loops over a
+	// dynamic count.
+	base := i * gradRecordFloats
+	rec := g.gradData[base : base+gradRecordFloats]
 	head := float32(2) // a CSS linear gradient
 	if gr.Kind == csscolor.Radial {
 		head = 3
 	}
-	base := i * gradRecordFloats
-	rec := make([]float32, gradRecordFloats)
 	rec[0] = float32(head)
 	rec[1] = float32(gr.Angle * 3.141592653589793 / 180)
-	rec[2] = float32(len(stops))
-	for k := 0; k < 4; k++ {
-		rec[4+k] = float32(stops[k].At)
+	rec[2] = 4
+	if n := len(gr.Stops); n > 0 {
+		for k := 0; k < 4; k++ {
+			var st tree.GradientStop
+			switch k {
+			case 0:
+				st = gr.Stops[0]
+			case 3:
+				st = gr.Stops[n-1]
+			default:
+				st = sampleStops(gr.Stops, float64(k)/3)
+			}
+			rec[4+k] = float32(st.At)
+			c := st.Color
+			o := 8 + k*4
+			rec[o] = float32((c>>24)&0xFF) / 255
+			rec[o+1] = float32((c>>16)&0xFF) / 255
+			rec[o+2] = float32((c>>8)&0xFF) / 255
+			rec[o+3] = float32(c&0xFF) / 255
+		}
+	} else {
+		clear(rec[4:])
 	}
-	for k := 0; k < 4; k++ {
-		c := stops[k].Color
-		o := 8 + k*4
-		rec[o] = float32((c>>24)&0xFF) / 255
-		rec[o+1] = float32((c>>16)&0xFF) / 255
-		rec[o+2] = float32((c>>8)&0xFF) / 255
-		rec[o+3] = float32(c&0xFF) / 255
-	}
-	if cap(g.gradData) < maxGradients*gradRecordFloats {
-		g.gradData = make([]float32, maxGradients*gradRecordFloats)
-	}
-	copy(g.gradData[base:], rec)
 	return i
-}
-
-// resample turns any stop list into exactly n stops, evenly in index, keeping
-// the first and last positions exact.
-func resample(stops []tree.GradientStop, n int) []tree.GradientStop {
-	out := make([]tree.GradientStop, n)
-	if len(stops) == 0 {
-		return out
-	}
-	for k := 0; k < n; k++ {
-		t := float64(k) / float64(n-1)
-		out[k] = sampleStops(stops, t)
-	}
-	out[0] = stops[0]
-	out[n-1] = stops[len(stops)-1]
-	return out
 }
 
 // sampleStops blends a stop list at position t.
@@ -1293,7 +1283,7 @@ func (g *GPU) Render(list *paint.List, width, height int) error {
 				panel.grad = g.gradIndex(op.Gradient)
 			}
 			panels = append(panels, panel)
-			g.instances = append(g.instances, backdropInstances(panel, float32(width)/g.scale, float32(height)/g.scale)...)
+			g.instances = appendBackdropInstances(g.instances, panel, float32(width)/g.scale, float32(height)/g.scale)
 		case paint.Fill:
 			rect := instanceRect(op, g.scale)
 			params := [4]float32{shapeKind(op.Shape), 0, op.StartAngle, op.EndAngle}
@@ -1522,6 +1512,10 @@ func (g *GPU) rebind() error {
 		g.bindG.Release()
 	}
 	g.bindG = bg
+	// A recreated atlas or storage buffer invalidates every cached pass group.
+	if g.backdrop != nil {
+		g.backdrop.releaseBinds()
+	}
 	return nil
 }
 
@@ -1621,9 +1615,6 @@ func (g *GPU) Release() {
 	}
 	if g.gradBuf != nil {
 		g.gradBuf.Release()
-	}
-	for _, bg := range g.passBinds {
-		bg.Release()
 	}
 	if g.segZero != nil {
 		g.segZero.Release()
