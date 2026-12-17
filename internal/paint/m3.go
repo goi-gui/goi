@@ -2519,15 +2519,19 @@ func (l *List) paintNavigationDrawer(c *tree.Component, r tree.Rect, clip tree.R
 		Kind: Fill, Shape: RoundedRect, Rect: rectArr(r), Radius: radii,
 		Color: col.SurfaceContainerLow, Clip: clipArr(clip),
 	})
+	view := intersect(clip, c.Base().ScrollClip(r))
+	_, sy := c.Base().ScrollShift()
 	if c.Label.Get() != "" {
 		titleAlign := AlignStart
 		if l.RTL {
 			titleAlign = AlignEnd
 		}
+		// The headline belongs to the moving content: it scrolls away with
+		// the items instead of staying pinned over them.
 		l.textIn(c.Label.Get(), l.style("titleSmall"), col.OnSurfaceVariant,
-			tree.Rect{X: r.X + 28, Y: r.Y + 16, W: r.W - 56, H: 20}, titleAlign, clip)
+			tree.Rect{X: r.X + 28, Y: r.Y + 16 + sy, W: r.W - 56, H: 20}, titleAlign, view)
 	}
-	l.paintNavIndicator(c, "NavigationDrawer", clip)
+	l.paintNavIndicator(c, "NavigationDrawer", view)
 }
 
 // enclosingNav is the nearest navigation container above a node, so an item
@@ -2785,6 +2789,7 @@ func (l *List) navIndicatorRect(c *tree.Component, nav string, n tree.Node) tree
 // scroll of every ancestor.
 func windowRect(b *tree.NodeBase) tree.Rect {
 	r := b.Bounds()
+	child := b
 	for p := b.Parent(); p != nil; p = p.Base().Parent() {
 		pb := p.Base()
 		r.X += pb.Bounds().X
@@ -2792,6 +2797,18 @@ func windowRect(b *tree.NodeBase) tree.Rect {
 		sx, sy := pb.ScrollShift()
 		r.X += sx
 		r.Y += sy
+		if d, ok := p.(*tree.Dismissible); ok {
+			r.X += d.OffsetX
+			r.Y += d.OffsetY
+		}
+		if dw, ok := p.(*tree.DrawerWrapper); ok {
+			if side := dw.SideOf(child); side != "" {
+				r.X += dw.PanelOffset(side)
+			} else if dw.IsPush() {
+				r.X += dw.ContentOffset()
+			}
+		}
+		child = pb
 	}
 	return r
 }
