@@ -99,7 +99,43 @@ func (t *Tree) HeroAt(h *Hero, n *NodeBase, r Rect, clock time.Duration) (*HeroF
 		return nil, HeroNormal, Rect{}
 	}
 	tag := h.Tag.Get()
-	if tag == "" || t.heroNow == nil {
+	if tag == "" {
+		return nil, HeroNormal, Rect{}
+	}
+	// A Router swipe is driven by the finger, not the clock: pair the same
+	// tag across the two pages and let the swipe progress move the flight.
+	if rt, route, asFrom, _ := swipeHeroRole(n); rt != nil {
+		var src, dst *Route
+		if asFrom {
+			src, dst = route, rt.swipe.to
+		} else {
+			src, dst = rt.swipe.from, route
+		}
+		other := findHeroByTag(dst, tag)
+		if other == nil {
+			if t.heroNow != nil {
+				t.heroNow[tag] = heroSnapshot{n, r}
+			}
+			return nil, HeroNormal, Rect{}
+		}
+		if asFrom {
+			return nil, HeroHide, Rect{}
+		}
+		fromNode := findHeroByTag(src, tag)
+		if fromNode == nil {
+			return nil, HeroNormal, Rect{}
+		}
+		if t.heroFlights != nil {
+			delete(t.heroFlights, tag)
+		}
+		f := &HeroFlight{
+			Tag: tag, From: fromNode, To: n,
+			FromRect: absoluteLayoutRect(fromNode), ToRect: absoluteLayoutRect(n),
+		}
+		cur := heroRect(f, rt.swipe.progress)
+		return f, HeroFly, cur
+	}
+	if t.heroNow == nil {
 		return nil, HeroNormal, Rect{}
 	}
 	if t.heroFlights == nil {
@@ -134,6 +170,64 @@ func (t *Tree) HeroAt(h *Hero, n *NodeBase, r Rect, clock time.Duration) (*HeroF
 	}
 	t.heroNow[tag] = heroSnapshot{n, r}
 	return nil, HeroNormal, Rect{}
+}
+
+// swipeHeroRole reports the Router whose swipe currently owns the page holding
+// n, and whether n is in the leaving (from) or arriving (to) page.
+func swipeHeroRole(n *NodeBase) (rt *Router, route *Route, asFrom, asTo bool) {
+	var cur *Route
+	for a := n; a != nil; a = a.parent {
+		if r, ok := a.Node().(*Route); ok {
+			cur = r
+			continue
+		}
+		if r, ok := a.Node().(*Router); ok {
+			if cur != nil && r.swipe.active {
+				if cur == r.swipe.from {
+					return r, cur, true, false
+				}
+				if cur == r.swipe.to {
+					return r, cur, false, true
+				}
+			}
+			cur = nil
+		}
+	}
+	return nil, nil, false, false
+}
+
+// findHeroByTag returns the first Hero under route whose tag matches.
+func findHeroByTag(route *Route, tag string) *NodeBase {
+	if route == nil {
+		return nil
+	}
+	var found *NodeBase
+	var walk func(k *NodeBase)
+	walk = func(k *NodeBase) {
+		if found != nil || k == nil {
+			return
+		}
+		if h, ok := k.Node().(*Hero); ok && h.Tag.Get() == tag {
+			found = k
+			return
+		}
+		for _, c := range k.Kids() {
+			walk(c)
+		}
+	}
+	walk(route.Base())
+	return found
+}
+
+// absoluteLayoutRect sums the layout boxes from n up to the root.
+func absoluteLayoutRect(n *NodeBase) Rect {
+	r := n.Bounds()
+	for p := n.parent; p != nil; p = p.parent {
+		pb := p.Bounds()
+		r.X += pb.X
+		r.Y += pb.Y
+	}
+	return r
 }
 
 // heroProgress is the eased fraction of a flight at clock.
