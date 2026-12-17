@@ -55,10 +55,24 @@ type Analysis struct {
 // Analyze parses and type-checks code. A syntax error still returns the partial
 // analysis when the parser produced a file, so completion keeps working while a
 // line is incomplete.
+// routerPrelude exposes the window's Router handle to the type checker. The
+// fields are function values so completion lists the actions without leaking a
+// synthetic helper type into the package scope.
+const routerPrelude = "var router = struct {\n" +
+	"\tpush       func(path string)\n" +
+	"\treplace    func(path string)\n" +
+	"\treplaceAll func(path string)\n" +
+	"\treset      func(path string)\n" +
+	"\topenURL    func(raw string)\n" +
+	"\tback       func()\n" +
+	"\tforward    func()\n" +
+	"}{}\n"
+
 func Analyze(code string) *Analysis {
 	body, imports := PrepareImports(code)
 	block := ImportBlock(imports)
-	return analyze(code, prefix+block+body, len(prefix)+len(block))
+	pre := routerPrelude
+	return analyze(code, prefix+block+pre+body, len(prefix)+len(block)+len(pre))
 }
 
 // AnalyzeWithStores is Analyze with the design's stores exposed as the `store`
@@ -67,9 +81,9 @@ func AnalyzeWithStores(code string, stores []syntax.DataStore, shapes []syntax.D
 	body, imports := PrepareImports(code)
 	pre, decl := storeParts(stores, shapes, props, "goisetup")
 	block := ImportBlock(imports)
-	// The generated setup program declares effect; the analyzer needs it too, or
-	// every call reads as an undefined name.
-	pre = "func effect(fn func(), deps ...any) {}\n" + pre
+	// The generated setup program declares effect and the window Router; the
+	// analyzer needs both or every call reads as an undefined name.
+	pre = routerPrelude + "func effect(fn func(), deps ...any) {}\n" + pre
 	return analyze(code, prefix+block+pre+body+"\n"+decl, len(prefix)+len(block)+len(pre))
 }
 
@@ -354,11 +368,12 @@ func (a *Analysis) addMembers(items *[]Item, seen map[string]bool, word string, 
 	if p, ok := typ.(*types.Pointer); ok {
 		base = p.Elem()
 	}
-	named, ok := base.(*types.Named)
-	if !ok {
-		return
+	named, isNamed := base.(*types.Named)
+	st, isStruct := base.(*types.Struct)
+	if isNamed {
+		st, isStruct = named.Underlying().(*types.Struct)
 	}
-	if st, ok := named.Underlying().(*types.Struct); ok {
+	if isStruct {
 		for i := 0; i < st.NumFields(); i++ {
 			f := st.Field(i)
 			if (!f.Exported() && f.Pkg() != a.pkg) || (word != "" && !strings.HasPrefix(f.Name(), word)) {
@@ -370,6 +385,9 @@ func (a *Analysis) addMembers(items *[]Item, seen map[string]bool, word string, 
 			seen[f.Name()] = true
 			*items = append(*items, Item{Label: f.Name(), Kind: "variable", Detail: objectDetail(f, nil)})
 		}
+	}
+	if !isNamed {
+		return
 	}
 	for i := 0; i < named.NumMethods(); i++ {
 		m := named.Method(i)

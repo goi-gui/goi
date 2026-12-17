@@ -4529,3 +4529,102 @@ func TestHoverEventOnAFragmentInstance(t *testing.T) {
 		t.Fatalf("hover = %q", h.Contents.Value)
 	}
 }
+
+// TestRouterIntellisense: the router handle and its actions complete in design
+// values, setup bodies and inline handlers, and hover explains each action.
+func TestRouterIntellisense(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	want := []string{"push", "replace", "replaceAll", "reset", "openURL", "back", "forward"}
+
+	checkCompletion := func(name, src, marker string) {
+		t.Helper()
+		uri := writeDesign(t, dir, name, src)
+		c.openDoc(uri, src)
+		list := completionAt(t, c, uri, src, marker)
+		labels := map[string]bool{}
+		var replaceAll completionResult
+		for _, it := range list.Items {
+			labels[it.Label] = true
+			if it.Label == "replaceAll" {
+				replaceAll = it
+			}
+		}
+		for _, m := range want {
+			if !labels[m] {
+				t.Fatalf("%s: router.%s missing from %v", name, m, labels)
+			}
+		}
+		if replaceAll.Documentation == nil || !strings.Contains(replaceAll.Documentation.Value, "router.replaceAll") {
+			t.Fatalf("%s: replaceAll completion has no docs: %+v", name, replaceAll.Documentation)
+		}
+	}
+
+	checkCompletion("design.goi", "Window {\n\tColumn {\n\t\tvisible: router.\n\t}\n}\n", "visible: router.")
+	checkCompletion("setup.goi", "setup {\n\tfunc goHome() {\n\t\trouter.\n\t}\n}\nWindow {\n\tRouter { Route { path: \"/\" } }\n}\n", "\t\trouter.")
+	checkCompletion("inline.goi", "Window {\n\tButton { onClick: func() { router. } }\n}\n", "router.")
+
+	// Hover on the router identifier and one of its methods in Go setup.
+	src := "setup {\n\tfunc goHome() {\n\t\trouter.replaceAll(\"/login\")\n\t}\n}\nWindow {\n\tRouter { Route { path: \"/\" } }\n}\n"
+	uri := writeDesign(t, dir, "hover.goi", src)
+	c.openDoc(uri, src)
+	for _, tc := range []struct {
+		name   string
+		marker string
+		pos    int
+		text   string
+	}{
+		{"router handle", "router.replaceAll", 2, "Router handle"},
+		{"replaceAll", "router.replaceAll", len("router.") + 2, "replaceAll"},
+	} {
+		res := c.request("textDocument/hover", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+			"position":     at(t, src, tc.marker, tc.pos),
+		})
+		var h struct {
+			Contents doc
+		}
+		if err := json.Unmarshal(res, &h); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(h.Contents.Value, tc.text) {
+			t.Fatalf("%s hover = %q, want %q", tc.name, h.Contents.Value, tc.text)
+		}
+	}
+
+	// Design-mode hover explains the router namespace and its action.
+	designSrc := "Window {\n\tButton { onClick: router.replaceAll }\n}\n"
+	designURI := writeDesign(t, dir, "hoverdesign.goi", designSrc)
+	c.openDoc(designURI, designSrc)
+	dres := c.request("textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": designURI},
+		"position":     at(t, designSrc, "router.replaceAll", len("router.")+2),
+	})
+	var dH struct {
+		Contents doc
+	}
+	if err := json.Unmarshal(dres, &dH); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(dH.Contents.Value, "router.replaceAll(path string)") {
+		t.Fatalf("design router.replaceAll hover = %q", dH.Contents.Value)
+	}
+
+	// Inline handler hover follows the same router selector.
+	inSrc := "Window {\n\tButton { onClick: func() { router.back() } }\n}\n"
+	inURI := writeDesign(t, dir, "hoverinline.goi", inSrc)
+	c.openDoc(inURI, inSrc)
+	res := c.request("textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": inURI},
+		"position":     at(t, inSrc, "router.back", len("router.")+1),
+	})
+	var inH struct {
+		Contents doc
+	}
+	if err := json.Unmarshal(res, &inH); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(inH.Contents.Value, "router.back()") {
+		t.Fatalf("inline router.back hover = %q", inH.Contents.Value)
+	}
+}

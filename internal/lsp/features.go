@@ -899,6 +899,167 @@ func globalItems(ref string) []completionResult {
 	return out
 }
 
+// routerMethod describes one Router action exposed through the window's router
+// handle.
+type routerMethod struct {
+	sig string
+	doc string
+}
+
+var routerMethodDocs = map[string]routerMethod{
+	"push": {
+		sig: "router.push(path string)",
+		doc: "Records a new location and shows its Route with a transition. The current page stays on the stack; use router.replace for a one-way page such as login.",
+	},
+	"replace": {
+		sig: "router.replace(path string)",
+		doc: "Replaces the current stack entry with path. Going back skips the page that was replaced, so a signed-in Dashboard does not return to Login.",
+	},
+	"replaceAll": {
+		sig: "router.replaceAll(path string)",
+		doc: "Clears the whole navigation stack and starts it at path. Use it for sign-out or sign-in flows that must forget every previous page.",
+	},
+	"reset": {
+		sig: "router.reset(path string)",
+		doc: "Starts a fresh history at path, like replaceAll.",
+	},
+	"openURL": {
+		sig: "router.openURL(raw string)",
+		doc: "Routes an app link: an https URL contributes its path, and a custom scheme such as myapp://users/42 contributes its host and path. The result is pushed.",
+	},
+	"back": {
+		sig: "router.back()",
+		doc: "Pops the current entry and returns to the previous page; the page left is removed from the stack. Takes no arguments, so it can be passed directly as a handler: onClick: router.back.",
+	},
+	"forward": {
+		sig: "router.forward()",
+		doc: "Moves to the entry ahead when one exists. Takes no arguments and can be passed directly as a handler.",
+	},
+}
+
+func routerNamespaceDoc() string {
+	var b strings.Builder
+	b.WriteString("**router**\n\nThe window's one Router handle. Actions:")
+	for _, name := range schema.RouterMethods {
+		if m, ok := routerMethodDocs[name]; ok {
+			b.WriteString("\n\n- " + m.sig + " - " + m.doc)
+		}
+	}
+	return b.String()
+}
+
+func routerMethodDoc(name string) (string, bool) {
+	m, ok := routerMethodDocs[name]
+	if !ok {
+		return "", false
+	}
+	return "**" + m.sig + "**\n\n" + m.doc, true
+}
+
+// routerItems completes router. with the Router actions in schema order.
+func routerItems() []completionResult {
+	out := make([]completionResult, 0, len(schema.RouterMethods))
+	for _, name := range schema.RouterMethods {
+		m, ok := routerMethodDocs[name]
+		if !ok {
+			m = routerMethod{sig: "router." + name + "(…)"}
+		}
+		out = append(out, completionResult{
+			Label: name, Kind: kindFunction,
+			Detail:        m.sig + " · Router action",
+			Documentation: &doc{Kind: "markdown", Value: "**" + m.sig + "**\n\n" + m.doc},
+		})
+	}
+	return out
+}
+
+// routerGoMemberAt finds router or a router.method selector at off inside Go
+// source. member is empty when the cursor is on the router identifier.
+func routerGoMemberAt(src string, off int) (start, end int, member string, ok bool) {
+	if off < 0 || off > len(src) {
+		return 0, 0, "", false
+	}
+	start = off
+	for start > 0 && isWordByte(src[start-1]) {
+		start--
+	}
+	end = start
+	for end < len(src) && isWordByte(src[end]) {
+		end++
+	}
+	if end == start && off < len(src) && isWordByte(src[off]) {
+		end = off + 1
+		for end < len(src) && isWordByte(src[end]) {
+			end++
+		}
+	}
+	word := src[start:end]
+	if word == "router" {
+		return start, end, "", true
+	}
+	if word == "" {
+		return 0, 0, "", false
+	}
+	j := start
+	for j > 0 && (src[j-1] == ' ' || src[j-1] == '\t') {
+		j--
+	}
+	if j == 0 || src[j-1] != '.' {
+		return 0, 0, "", false
+	}
+	j--
+	for j > 0 && (src[j-1] == ' ' || src[j-1] == '\t') {
+		j--
+	}
+	e := j
+	for j > 0 && isWordByte(src[j-1]) {
+		j--
+	}
+	if src[j:e] != "router" {
+		return 0, 0, "", false
+	}
+	return start, end, word, true
+}
+
+// routerQualifierAt reports whether the completion cursor follows router.
+func routerQualifierAt(src string, off int) bool {
+	if off < 0 || off > len(src) {
+		return false
+	}
+	start := off
+	for start > 0 && isWordByte(src[start-1]) {
+		start--
+	}
+	if start == 0 || src[start-1] != '.' {
+		return false
+	}
+	e := start - 1
+	for e > 0 && isWordByte(src[e-1]) {
+		e--
+	}
+	return src[e:start-1] == "router"
+}
+
+// routerFixItems gives the synthetic router members their human-readable
+// signatures and documentation; go/types only knows them as struct fields.
+func routerFixItems(items []completionResult, isRouter bool) {
+	for i := range items {
+		if isRouter {
+			if m, ok := routerMethodDocs[items[i].Label]; ok {
+				items[i].Kind = kindFunction
+				items[i].Detail = m.sig + " · Router action"
+				items[i].Documentation = &doc{Kind: "markdown", Value: "**" + m.sig + "**\n\n" + m.doc}
+			}
+			continue
+		}
+		if items[i].Label == "router" {
+			items[i].Kind = kindClass
+			items[i].Detail = "router · the window's navigation handle"
+			items[i].Documentation = &doc{Kind: "markdown", Value: routerNamespaceDoc()}
+		}
+	}
+}
+
 // enclosingRefPath reports the dotted path the cursor is completing, given the
 // text before the word being typed: `store.Auth.` yields ["store","Auth"].
 // The second result is the last segment, which a one-dot reference uses as its
@@ -1068,6 +1229,8 @@ func refItems(file *syntax.File, src []byte, off int, ref string) []completionRe
 		}}
 	case "app", "window":
 		return globalItems(ref)
+	case "router":
+		return routerItems()
 	case "parent":
 		return parentItems(file, off, 1)
 	case "props":
@@ -1583,6 +1746,9 @@ func inlineAt(file *syntax.File, off int) (*syntax.FuncLit, *syntax.Setup, bool)
 				return lit, &file.Setups[i], true
 			}
 		}
+		// An inline handler can live in a page with no setup block at all; give
+		// the Go analysis an empty setup so the handler still completes.
+		return lit, &syntax.Setup{Src: lit.Src}, true
 	}
 	return nil, nil, false
 }
@@ -1607,6 +1773,7 @@ func inlineCompletionItems(st *syntax.Setup, lit *syntax.FuncLit, off int, file 
 	}
 	a, bodyStart := inlineAnalysis(st, lit, file)
 	items := a.Complete(bodyStart + off - int(lit.BodyAt))
+	isRouter := routerQualifierAt(lit.Body, off-int(lit.BodyAt))
 	out := make([]completionResult, 0, len(items))
 	for _, item := range items {
 		out = append(out, completionResult{
@@ -1616,6 +1783,7 @@ func inlineCompletionItems(st *syntax.Setup, lit *syntax.FuncLit, off int, file 
 			Documentation: &doc{Kind: "markdown", Value: "**" + item.Label + "**\n\n" + setupKindName(item.Kind) + " in this inline handler's scope."},
 		})
 	}
+	routerFixItems(out, isRouter)
 	return out
 }
 
@@ -1780,6 +1948,7 @@ func goInlineType(e ast.Expr) (syntax.Type, bool) {
 func setupCompletionItems(st syntax.Setup, off int, file *syntax.File) []completionResult {
 	a := gosetup.AnalyzeWithStores(st.Code, visibleStoresFor(file, st.Src), file.Shapes, st.Props)
 	items := a.Complete(off - int(st.Body))
+	isRouter := routerQualifierAt(st.Code, off-int(st.Body))
 	out := make([]completionResult, 0, len(items))
 	for _, item := range items {
 		out = append(out, completionResult{
@@ -1789,6 +1958,7 @@ func setupCompletionItems(st syntax.Setup, off int, file *syntax.File) []complet
 			Documentation: &doc{Kind: "markdown", Value: "**" + item.Label + "**\n\n" + setupKindName(item.Kind) + " declared in this file's `setup` block."},
 		})
 	}
+	routerFixItems(out, isRouter)
 	return out
 }
 
@@ -1810,6 +1980,14 @@ func setupValueItems(file *syntax.File, off int) []completionResult {
 		}
 		a := gosetup.Analyze(st.Code)
 		for _, sym := range a.Symbols() {
+			if sym.Name == "router" {
+				out = append(out, completionResult{
+					Label: "router", Kind: kindClass,
+					Detail:        "router · the window's navigation handle",
+					Documentation: &doc{Kind: "markdown", Value: routerNamespaceDoc()},
+				})
+				continue
+			}
 			item := completionResult{
 				Label:         sym.Name,
 				Kind:          setupKind(sym.Kind),
@@ -2384,6 +2562,34 @@ func (s *Server) hover(raw json.RawMessage) any {
 	if !diag.Empty() || file == nil {
 		return nil
 	}
+	if st, ok := setupAt(file, off); ok {
+		if start, end, member, ok := routerGoMemberAt(st.Code, off-int(st.Body)); ok {
+			body := routerNamespaceDoc()
+			if member != "" {
+				if v, ok := routerMethodDoc(member); ok {
+					body = v
+				}
+			}
+			return map[string]any{
+				"contents": doc{Kind: "markdown", Value: body},
+				"range":    idx.at(int(st.Body)+start, int(st.Body)+end),
+			}
+		}
+	}
+	if lit, _, ok := inlineAt(file, off); ok {
+		if start, end, member, ok := routerGoMemberAt(lit.Body, off-int(lit.BodyAt)); ok {
+			body := routerNamespaceDoc()
+			if member != "" {
+				if v, ok := routerMethodDoc(member); ok {
+					body = v
+				}
+			}
+			return map[string]any{
+				"contents": doc{Kind: "markdown", Value: body},
+				"range":    idx.at(int(lit.BodyAt)+start, int(lit.BodyAt)+end),
+			}
+		}
+	}
 
 	// A declaration explains itself: its Go type and what it holds.
 	for _, pr := range file.Props {
@@ -2563,6 +2769,24 @@ func (s *Server) hover(raw json.RawMessage) any {
 				}
 			}
 			return nil
+		}
+		if r.ID == "router" {
+			if off < propStart {
+				return map[string]any{
+					"contents": doc{Kind: "markdown", Value: routerNamespaceDoc()},
+					"range":    idx.at(int(r.At), int(r.At)+len(r.ID)),
+				}
+			}
+			if value, ok := routerMethodDoc(r.Prop); ok {
+				return map[string]any{
+					"contents": doc{Kind: "markdown", Value: value},
+					"range":    idx.at(propStart, propStart+len(r.Prop)),
+				}
+			}
+			return map[string]any{
+				"contents": doc{Kind: "markdown", Value: "**router." + r.Prop + "** is not a Router action." + syntax.Suggest(r.Prop, schema.RouterMethods)},
+				"range":    idx.at(propStart, propStart+len(r.Prop)),
+			}
 		}
 		if r.ID == "props" {
 			// Either half of props.title explains the prop.
