@@ -1038,7 +1038,7 @@ func (a *App) dropPlayer(n tree.Node) {
 // volume change is applied to the running one, and an autoplay node starts on
 // the frame it appears.
 func (a *App) syncMedia() bool {
-	if a.win == nil || a.win.tree == nil || (!a.hasMedia && !a.needsFrame) {
+	if a.win == nil || a.win.tree == nil || (!a.hasMedia && a.win.tree.StructureVersion() == a.seenStructure) {
 		return false
 	}
 	changed := false

@@ -32,6 +32,21 @@ func (a *App) allApps() []*App {
 	return out
 }
 
+// allAppsInto appends the root and every secondary window App to out, reusing
+// its backing array so the event loop does not allocate every wake-up.
+func (a *App) allAppsInto(out []*App) []*App {
+	out = out[:0]
+	root := a.rootOrSelf()
+	if root == nil {
+		return out
+	}
+	root.groupMu.Lock()
+	out = append(out, root)
+	out = append(out, root.children...)
+	root.groupMu.Unlock()
+	return out
+}
+
 // eachApp runs fn for the root and every open secondary window App.
 func (a *App) eachApp(fn func(*App)) {
 	if a == nil {
@@ -185,9 +200,10 @@ func minWaitDur(cur, next time.Duration) time.Duration {
 // timer when the whole group is idle.
 func runWindowGroup(root *App) error {
 	defer root.closeGroup()
+	var apps, live []*App
 	for {
-		apps := root.allApps()
-		live := make([]*App, 0, len(apps))
+		apps = root.allAppsInto(apps)
+		live = live[:0]
 		for _, app := range apps {
 			d, ok := app.driver.(*gpuDriver)
 			if !ok || d == nil || d.win == nil {

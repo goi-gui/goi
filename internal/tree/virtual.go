@@ -32,16 +32,16 @@ type virtualEach struct {
 	// measured marks that est came from a real row, so later windows do not
 	// keep changing it.
 	measured bool
-	// prefix[i] is where item i starts, before the padding. Its last entry is
-	// the total row area plus the trailing gap, so total = prefix[count]-gap.
-	// model counts changes to the sizes and resets prefix so a steady window
-	// does not rescan the whole list every layout pass.
-	prefix    []float64
-	prefixVer uint64
-	model     uint64
-	total     float64
-	lead      *NodeBase
-	trail     *NodeBase
+	// bit is a Fenwick tree of sizeAt(i)+gap, so a measured row updates in
+	// O(log n) instead of rebuilding a prefix array over the whole list. model
+	// counts count/gap/estimate changes that still need a full rebuild.
+	bit    []float64
+	bitVer uint64
+	bitGap float64
+	model  uint64
+	total  float64
+	lead   *NodeBase
+	trail  *NodeBase
 	// keys caches a map range's sorted keys for one store write, so scrolling
 	// does not sort the whole map on every window move.
 	keys    []string
@@ -279,21 +279,10 @@ func (t *Tree) virtualWindow(eb *eachBlock, count int) (first, last int) {
 		view = 600
 	}
 
-	if v.prefixVer != v.model || len(v.prefix) != count+1 {
-		if cap(v.prefix) < count+1 {
-			v.prefix = make([]float64, count+1)
-		} else {
-			v.prefix = v.prefix[:count+1]
-		}
-		prefix := v.prefix
-		prefix[0] = 0
-		for i := 0; i < count; i++ {
-			prefix[i+1] = prefix[i] + v.sizeAt(i) + v.gap
-		}
-		v.prefixVer = v.model
+	if v.bitVer != v.model || len(v.bit) != count+1 || v.bitGap != v.gap {
+		v.buildBit(count)
 	}
-	prefix := v.prefix
-	v.total = prefix[count] - v.gap
+	v.total = v.bitSum(count) - v.gap
 	if v.total < 0 {
 		v.total = 0
 	}
@@ -323,13 +312,13 @@ func (t *Tree) virtualWindow(eb *eachBlock, count int) (first, last int) {
 	lo := offset - pad
 	hi := offset + view + pad
 	first = sort.Search(count, func(i int) bool {
-		return base+prefix[i]+v.sizeAt(i) > lo
+		return base+v.bitSum(i)+v.sizeAt(i) > lo
 	})
 	if first > count {
 		first = count
 	}
 	last = first
-	for last < count && base+prefix[last] < hi {
+	for last < count && base+v.bitSum(last) < hi {
 		last++
 	}
 	if count > 0 && last == first && first < count {
@@ -424,9 +413,14 @@ func (t *Tree) FinishVirtual() bool {
 			}
 			v.ensure(count)
 			if !v.known[idx] || math.Abs(v.sizes[idx]-size) > 0.5 {
+				old := v.sizeAt(idx)
 				v.sizes[idx] = size
 				v.known[idx] = true
-				v.model++
+				if v.bitVer == v.model && idx < len(v.bit) {
+					v.bitAdd(idx, size-old)
+				} else {
+					v.model++
+				}
 				changed = true
 			}
 			sum += size
@@ -493,12 +487,56 @@ func (b *NodeBase) setVirtualExtent(extent float64, axis Axis) {
 	b.scrollMaxAt = 0
 }
 
-// pos is where item i starts along the window model, before padding.
-func (v *virtualEach) pos(i int) float64 {
-	if i < 0 || i >= len(v.prefix) {
+// buildBit fills the Fenwick tree for count items in O(n).
+func (v *virtualEach) buildBit(count int) {
+	if cap(v.bit) < count+1 {
+		v.bit = make([]float64, count+1)
+	} else {
+		v.bit = v.bit[:count+1]
+		clear(v.bit)
+	}
+	bit := v.bit
+	for i := 0; i < count; i++ {
+		bit[i+1] += v.sizeAt(i) + v.gap
+		if p := i + 1 + ((i + 1) & -(i + 1)); p <= count {
+			bit[p] += bit[i+1]
+		}
+	}
+	v.bitVer = v.model
+	v.bitGap = v.gap
+}
+
+// bitAdd adds delta to item idx in the Fenwick tree.
+func (v *virtualEach) bitAdd(idx int, delta float64) {
+	if delta == 0 || idx < 0 {
+		return
+	}
+	for j := idx + 1; j < len(v.bit); j += j & -j {
+		v.bit[j] += delta
+	}
+}
+
+// bitSum is where item i starts, before padding: the sum of the first i items.
+func (v *virtualEach) bitSum(i int) float64 {
+	if i <= 0 || len(v.bit) == 0 {
 		return 0
 	}
-	return v.prefix[i]
+	if i >= len(v.bit) {
+		i = len(v.bit) - 1
+	}
+	s := 0.0
+	for j := i; j > 0; j -= j & -j {
+		s += v.bit[j]
+	}
+	return s
+}
+
+// pos is where item i starts along the window model, before padding.
+func (v *virtualEach) pos(i int) float64 {
+	if i < 0 || i >= len(v.bit) {
+		return 0
+	}
+	return v.bitSum(i)
 }
 
 // ownsNode reports whether a child belongs to the window, so the extent scan
@@ -521,8 +559,8 @@ func (t *Tree) sizeVirtualGaps(eb *eachBlock) bool {
 	p := eb.parent
 	if table, ok := p.Node().(*Table); ok {
 		lead := 0.0
-		if v.first > 0 && v.first < len(v.prefix) {
-			lead = v.prefix[v.first]
+		if v.first > 0 && v.first < len(v.bit) {
+			lead = v.bitSum(v.first)
 		}
 		table.VirtualLead = lead
 		table.VirtualExtent = v.total
@@ -530,8 +568,8 @@ func (t *Tree) sizeVirtualGaps(eb *eachBlock) bool {
 	}
 	created := false
 	leadSize := 0.0
-	if v.first > 0 && v.first < len(v.prefix) {
-		leadSize = v.prefix[v.first] - v.gap
+	if v.first > 0 && v.first < len(v.bit) {
+		leadSize = v.bitSum(v.first) - v.gap
 	}
 	if leadSize > 0 {
 		if v.lead == nil {

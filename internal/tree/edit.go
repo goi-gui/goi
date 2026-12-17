@@ -18,6 +18,7 @@ func (t *Tree) Remove(n Node) {
 		}
 	}
 	b.parent = nil
+	t.structureVersion++
 	// A fragment instance whose root leaves the tree gives its setup state
 	// back, so a list that adds and removes rows does not keep every copy.
 	t.releaseInstances(b)

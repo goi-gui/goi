@@ -92,6 +92,8 @@ func (a *App) loadImages(tr *tree.Tree) {
 	a.hasSVG = false
 	a.hasSVGAnim = false
 	a.hasImages = false
+	a.hasMarkdown = false
+	a.hasMermaid = false
 	a.hasMaps = false
 	a.hasShaders = false
 	a.shaderStates = nil
@@ -99,6 +101,12 @@ func (a *App) loadImages(tr *tree.Tree) {
 	a.modelStates = nil
 	a.models = nil
 	for _, n := range tr.All() {
+		if _, ok := n.(*tree.Markdown); ok {
+			a.hasMarkdown = true
+		}
+		if _, ok := n.(*tree.Mermaid); ok {
+			a.hasMermaid = true
+		}
 		if _, ok := n.(*tree.Map); ok {
 			a.hasMaps = true
 		}
@@ -124,6 +132,7 @@ func (a *App) loadImages(tr *tree.Tree) {
 			a.loadImage(im, im.Src.Get())
 		}
 	}
+	a.seenStructure = tr.StructureVersion()
 }
 
 // beginImageFade keeps the outgoing bitmap when the new one replaces it, so
@@ -247,7 +256,7 @@ func (a *App) applyImageHDR(im *tree.Image) {
 // rebuild leaves behind, which is why the walk cannot trust the flag from the
 // build alone.
 func (a *App) syncImages() {
-	if a.win == nil || a.win.tree == nil || (!a.hasImages && !a.needsFrame) {
+	if a.win == nil || a.win.tree == nil || (!a.hasImages && a.win.tree.StructureVersion() == a.seenStructure) {
 		return
 	}
 	// The walk sees every node, so it also maintains the flag: a rebuilt row may
@@ -697,7 +706,7 @@ func (a *App) syncSVGs() {
 	// tree dirty, which is the frame this has to run on. A row built later can
 	// bring the first SVG with it, so a pending frame has to walk even when the
 	// build saw none, and the walk keeps the flag honest either way.
-	if !a.hasSVG && !a.needsFrame {
+	if !a.hasSVG && a.win.tree.StructureVersion() == a.seenStructure {
 		return
 	}
 	a.hasSVG = false

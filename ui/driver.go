@@ -507,6 +507,9 @@ func (a *App) frame() {
 	// The window properties can change from Go or an expression, and the
 	// platform has to hear about them before the frame is measured.
 	a.syncChrome()
+	// Every sync pass has now seen this structure version; until a rebuilt row
+	// or a removal bumps it, those passes can skip their tree walk.
+	a.seenStructure = a.win.tree.StructureVersion()
 
 	if !a.needsFrame {
 		return

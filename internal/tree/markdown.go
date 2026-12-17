@@ -62,6 +62,9 @@ func (c *Markdown) Rebuild() bool {
 		nb.hooks = b.hooks
 		b.kids = append(b.kids, nb)
 	}
+	if b.tree != nil {
+		b.tree.structureVersion++
+	}
 	b.MarkDirty(DirtyLayout)
 	return true
 }

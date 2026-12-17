@@ -124,10 +124,16 @@ type Tree struct {
 	// conds holds the arms of every {#if} block, in build order, so the frame
 	// loop can toggle their visibility.
 	conds []*condBranch
+	// condDone memoizes the condition pass per frame without allocating a map
+	// each time.
+	condDone map[*condBranch]bool
 	// vars holds the `data` values an app set with SetData. dataVersion counts
 	// writes, so a setup scope only refreshes its store fields when one changed.
 	vars        map[string]any
 	dataVersion uint64
+	// structureVersion counts node additions and removals, so a per-frame sync
+	// pass can skip walking a tree whose shape has not changed.
+	structureVersion uint64
 	// watchSet holds the Go-side watchers on store fields, allocated only when
 	// an app registers one.
 	watchSet *watchState
@@ -257,6 +263,15 @@ func (t *Tree) SyncRouters() {
 			r.Sync()
 		}
 	})
+}
+
+// StructureVersion is the tree's node-shape counter, bumped when a node is
+// added or removed.
+func (t *Tree) StructureVersion() uint64 {
+	if t == nil {
+		return 0
+	}
+	return t.structureVersion
 }
 
 func (t *Tree) Walk(fn func(Node)) {
@@ -477,6 +492,7 @@ func (t *Tree) build(el *syntax.Element, parent *NodeBase, hooks *Hooks) (Node, 
 	b.hooks = hooks
 	if parent != nil {
 		parent.kids = append(parent.kids, b)
+		t.structureVersion++
 	}
 	if acc, ok := n.(*Accordion); ok {
 		t.accordions = append(t.accordions, acc)

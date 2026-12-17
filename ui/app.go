@@ -139,6 +139,12 @@ type App struct {
 	// hasImages is true while the tree holds an Image, so the per-frame src
 	// check only walks a design that can use one.
 	hasImages bool
+	// hasMarkdown and hasMermaid mirror hasImages for the per-frame sync passes.
+	hasMarkdown bool
+	hasMermaid  bool
+	// seenStructure is the tree's StructureVersion at the last sync, so a pass
+	// only walks when a rebuilt row could have introduced a node kind.
+	seenStructure uint64
 	// hasMaps is true while the tree holds a Map, so the tile scheduler only
 	// walks a design that draws one.
 	hasMaps bool
@@ -469,10 +475,9 @@ func (a *App) VSync(on bool) {
 // surface at the requested count falls back to 4 and then to 1, so the call
 // never fails the app; the renderer's Samples reports what it settled on.
 //
-// Four, the default, is the count WebGPU guarantees, and it is enough to take
-// the last stair-step off a curve. Curves are drawn from signed distances, which
-// already fade their own edges, so a higher count refines edges rather than
-// making a shape that lacked them.
+// One, the default, keeps the memory and fill-rate of a multisampled target;
+// curves and text are drawn from signed distances that already fade their own
+// edges, so a higher count only refines the last step.
 // ImageCache sets how many decoded image bytes the cache may hold; 0 keeps the
 // default (64 MB). The oldest picture is dropped, and the element showing it
 // reloads from disk when it comes back. A photo wall on a small device can lower

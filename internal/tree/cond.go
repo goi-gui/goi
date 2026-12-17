@@ -88,7 +88,12 @@ func (t *Tree) applyConds() {
 	if len(t.conds) == 0 {
 		return
 	}
-	done := make(map[*condBranch]bool, len(t.conds))
+	if t.condDone == nil {
+		t.condDone = make(map[*condBranch]bool, len(t.conds))
+	} else {
+		clear(t.condDone)
+	}
+	done := t.condDone
 	for _, cb := range t.conds {
 		ok := t.branchOK(cb, done)
 		for i, n := range cb.nodes {

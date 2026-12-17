@@ -1,8 +1,8 @@
 package ui
 
 import (
-	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/goi-gui/goi/internal/img"
@@ -29,7 +29,7 @@ type mermaidBitmap struct {
 // layout, so a diagram that scrolls in is picked up on the first frame that
 // draws it.
 func (a *App) syncMermaid() bool {
-	if a.win == nil || a.win.tree == nil {
+	if a.win == nil || a.win.tree == nil || (!a.hasMermaid && a.win.tree.StructureVersion() == a.seenStructure) {
 		return false
 	}
 	vw, vh := a.win.tree.Viewport()
@@ -43,11 +43,13 @@ func (a *App) syncMermaid() bool {
 	a.mermaidTheme = themeKey
 	a.mermaidThemeMu.Unlock()
 	changed := false
+	a.hasMermaid = false
 	a.win.tree.Walk(func(n tree.Node) {
 		m, ok := n.(*tree.Mermaid)
 		if !ok {
 			return
 		}
+		a.hasMermaid = true
 		if !a.nodeOnScreen(n) {
 			// The bitmap is the large part. Keep the intrinsic size so the page
 			// does not jump, but let the pixels go; scrolling back takes them
@@ -77,7 +79,7 @@ func (a *App) syncMermaid() bool {
 		boxW, boxH := rect.W, rect.H
 		widthKey := int(math.Round(boxW/64)) * 64
 		heightKey := int(math.Round(boxH/64)) * 64
-		key := themeKey + "\x00" + fmt.Sprint(widthKey) + "x" + fmt.Sprint(heightKey) + "\x00" + src
+		key := mermaidKey(themeKey, widthKey, heightKey, src)
 		if src == "" {
 			if m.RenderedKey != key || m.Data != nil || m.Loading {
 				m.RenderedKey, m.PendingKey = key, ""
@@ -128,6 +130,20 @@ func (a *App) syncMermaid() bool {
 		changed = true
 	})
 	return changed
+}
+
+// mermaidKey builds the cache key in one allocation; it runs for every visible
+// diagram on every frame.
+func mermaidKey(theme string, widthKey, heightKey int, src string) string {
+	b := make([]byte, 0, len(theme)+len(src)+24)
+	b = append(b, theme...)
+	b = append(b, 0)
+	b = strconv.AppendInt(b, int64(widthKey), 10)
+	b = append(b, 'x')
+	b = strconv.AppendInt(b, int64(heightKey), 10)
+	b = append(b, 0)
+	b = append(b, src...)
+	return string(b)
 }
 
 func applyMermaid(m *tree.Mermaid, key string, b mermaidBitmap) {

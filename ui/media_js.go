@@ -347,7 +347,7 @@ func (a *App) setMediaVolume(n tree.Node, v float64) {
 // syncMedia follows the design: a src change reloads the element, a muted or
 // volume change is applied, and an autoplay node starts on the frame it appears.
 func (a *App) syncMedia() bool {
-	if a.win == nil || a.win.tree == nil || !a.hasMedia {
+	if a.win == nil || a.win.tree == nil || (!a.hasMedia && a.win.tree.StructureVersion() == a.seenStructure) {
 		return false
 	}
 	changed := false
@@ -356,6 +356,7 @@ func (a *App) syncMedia() bool {
 		if !ok {
 			return
 		}
+		a.hasMedia = true
 		if src := m.Src.Get(); src != "" && src != m.RenderedSrc {
 			if p := a.playerFor(n); p != nil {
 				a.dropPlayer(n)
