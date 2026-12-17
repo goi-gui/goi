@@ -437,9 +437,14 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	br := b.Bounds()
 	x += br.X
 	y += br.Y
-	// A row sliding to a new slot moves its whole subtree, so the offset goes
-	// into the walk origin: every child box, clip and rounded corner follows
-	// the slide, while the ancestor clip still cuts it at the parent edge.
+	// A slide/fly effect moves the whole subtree, so the offset goes into the
+	// walk origin: geometry and every local clip follow the node, while the
+	// ancestor scissor still cuts it at the parent edge.
+	if dx, dy := b.EffectOffset(); dx != 0 || dy != 0 {
+		x += dx
+		y += dy
+	}
+	// A row sliding to a new slot moves its whole subtree the same way.
 	if dx, dy := b.FlipOffset(); dx != 0 || dy != 0 {
 		x += dx
 		y += dy
@@ -456,7 +461,7 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	// parent's origin (a collapsed FAB menu, for one). Children still walk, so
 	// a zero-size Stack can hold anchored content.
 	empty := br.W <= 0 || br.H <= 0
-	if !empty && clippedOut(b, r, clip, shadowClip) {
+	if !empty && clippedOut(b, r, clip, shadowClip) && !heroWalkNeeded(b) {
 		return
 	}
 
@@ -534,7 +539,6 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	l.roundClip(b, r, fromClip)
 	l.applyRotate(from, b, r)
 	l.applyScale(from, b, r)
-	l.applyTranslate(from, b)
 	l.dragFinish(b, r, from)
 	l.applyOpacity(from, b.Opacity()*b.EffectOpacity())
 	l.applyDisabled(from, b)
@@ -626,6 +630,10 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 	}
 	x += bounds.X
 	y += bounds.Y
+	if dx, dy := b.EffectOffset(); dx != 0 || dy != 0 {
+		x += dx
+		y += dy
+	}
 	if dx, dy := b.FlipOffset(); dx != 0 || dy != 0 {
 		x += dx
 		y += dy
@@ -636,7 +644,7 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 		shadowClip = intersect(shadowClip, r)
 	}
 	empty := bounds.W <= 0 || bounds.H <= 0
-	if !empty && clippedOut(b, r, clip, shadowClip) {
+	if !empty && clippedOut(b, r, clip, shadowClip) && !heroWalkNeeded(b) {
 		return
 	}
 
@@ -713,7 +721,6 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 	l.roundClip(b, r, fromClip)
 	l.applyRotate(from, b, r)
 	l.applyScale(from, b, r)
-	l.applyTranslate(from, b)
 	l.dragFinish(b, r, from)
 	l.applyOpacity(from, b.Opacity()*b.EffectOpacity())
 	l.applyDisabled(from, b)
@@ -1227,38 +1234,6 @@ func (l *List) gradient(r tree.Rect, color uint32, dir float32, radius float64, 
 	})
 }
 
-// applyTranslate shifts every op a subtree emitted by the in or out effect's
-// paint offset. The box keeps its place in layout; the node's own rounded clip
-// moves with the pixels, while the ancestor clip (a scissor in window space)
-// stays where it is, so a slide is cut at the parent's edge. Text runs carry
-// their own origin, so both the op rect and TextX/TextY move.
-func (l *List) applyTranslate(from int, b *tree.NodeBase) {
-	dx, dy := b.EffectOffset()
-	l.translateOps(from, dx, dy)
-}
-
-// translateOps is applyTranslate after the node's values are read, so the op
-// shift can be tested without a tree.
-func (l *List) translateOps(from int, dx, dy float64) {
-	if (dx == 0 && dy == 0) || from >= len(l.Ops) {
-		return
-	}
-	tx, ty := float32(dx), float32(dy)
-	for i := from; i < len(l.Ops); i++ {
-		op := &l.Ops[i]
-		op.Rect[0] += tx
-		op.Rect[1] += ty
-		op.TextX += tx
-		op.TextY += ty
-		if op.ClipBox[2] != 0 || op.ClipBox[3] != 0 {
-			op.ClipBox[0] += tx
-			op.ClipBox[1] += ty
-		}
-		op.PivotX += tx
-		op.PivotY += ty
-	}
-}
-
 // applyOpacity multiplies the alpha of every op a subtree emitted. The renderer
 // has no offscreen pass, so a group cannot be composited as one: an overlap
 // inside the subtree shows the two children over each other, exactly as CSS
@@ -1495,11 +1470,42 @@ func clippedOut(b *tree.NodeBase, r, clip, shadowClip tree.Rect) bool {
 	if b.Node().Kind() == "Hero" {
 		return false
 	}
+	// A sliding Router page still has to be walked while offscreen so Hero
+	// snapshots stay current and an enter effect can begin from outside.
+	if b.Node().Kind() == "Route" {
+		return false
+	}
 	if !b.Rotation().IsZero() || !b.Scaling().IsIdentity() {
 		return false
 	}
 	m := b.PaintMargin()
 	return missesClip(r, clip, m) && missesClip(r, shadowClip, m)
+}
+
+// heroWalkNeeded reports whether walking b is needed for a Hero flight: b is
+// inside a Hero (so its content ops can fly), or its subtree holds a Hero that
+// must be visited even while the surrounding page is offscreen.
+func heroWalkNeeded(b *tree.NodeBase) bool {
+	for n := b; n != nil; {
+		if n.Node().Kind() == "Hero" {
+			return true
+		}
+		p := n.Parent()
+		if p == nil {
+			break
+		}
+		n = p.Base()
+	}
+	return hasHeroDescendant(b)
+}
+
+func hasHeroDescendant(b *tree.NodeBase) bool {
+	for _, k := range b.Kids() {
+		if k.Node().Kind() == "Hero" || hasHeroDescendant(k) {
+			return true
+		}
+	}
+	return false
 }
 
 // missesClip reports whether r, grown by m, is entirely outside clip.

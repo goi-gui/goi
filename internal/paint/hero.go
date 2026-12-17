@@ -17,7 +17,7 @@ func (l *List) heroFinish(b *tree.NodeBase, r tree.Rect, from int) {
 	if !ok || h.Tag.Get() == "" {
 		return
 	}
-	flight, mode, cur := b.TreeRef().HeroAt(h, b, r, l.Clock)
+	flight, mode, cur := b.TreeRef().HeroAt(h, b, heroLayoutRect(b, r), l.Clock)
 	switch mode {
 	case tree.HeroHide:
 		if from <= len(l.Ops) {
@@ -42,6 +42,24 @@ func (l *List) heroFinish(b *tree.NodeBase, r tree.Rect, from int) {
 	case tree.HeroNormal:
 		// The destination already painted itself in place.
 	}
+}
+
+// heroLayoutRect undoes the walk's effect offsets so a Hero snapshot uses its
+// layout box, not the translated box of a sliding page.
+func heroLayoutRect(b *tree.NodeBase, r tree.Rect) tree.Rect {
+	dx, dy := 0.0, 0.0
+	for n := b; n != nil; {
+		ex, ey := n.EffectOffset()
+		dx, dy = dx+ex, dy+ey
+		parent := n.Parent()
+		if parent == nil {
+			break
+		}
+		n = parent.Base()
+	}
+	r.X -= dx
+	r.Y -= dy
+	return r
 }
 
 // flyOp maps one destination op into the flight box. The renderer scales around
