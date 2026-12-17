@@ -238,3 +238,74 @@ func TestSidewaysDragDoesNotScrollThePage(t *testing.T) {
 		t.Fatalf("a vertical drag did not scroll the page: %v", got)
 	}
 }
+
+// TestDragScrollCoasts checks that releasing a touch-style drag keeps the
+// scroll moving with decaying momentum instead of stopping under the finger.
+func TestDragScrollCoasts(t *testing.T) {
+	_, win, in := inputFixture(t, `Window { Column {
+		id: page
+		scroll: true
+		autoHideScrollbar: false
+		width: 100
+		height: 100
+		Rectangle { width: 100 height: 2000 background: #ff0000 }
+	} }`, 100, 100)
+	page := MustByID[*Column](win, "page")
+	b := page.Base()
+	in.MouseDown(50, 80, 0, false)
+	in.MouseMove(50, 70)
+	in.MouseMove(50, 40)
+	in.MouseMove(50, 10)
+	atRelease := b.ScrollOffset()
+	if atRelease <= 0 {
+		t.Fatalf("drag did not scroll: offset=%v", atRelease)
+	}
+	in.MouseUp(50, 10, 0)
+	if in.flingNode == nil {
+		t.Fatal("releasing a drag did not start a coast")
+	}
+	prev := atRelease
+	haveDelta := false
+	lastDelta := 0.0
+	for k := 0; k < 200 && in.tickFling(0.016); k++ {
+		cur := b.ScrollOffset()
+		delta := cur - prev
+		if delta <= 0 {
+			continue
+		}
+		if haveDelta && delta > lastDelta+0.01 {
+			t.Fatalf("coast sped up: delta=%v last=%v", delta, lastDelta)
+		}
+		lastDelta, haveDelta, prev = delta, true, cur
+	}
+	if in.flingNode != nil {
+		t.Fatal("drag coast never stopped")
+	}
+	if b.ScrollOffset() <= atRelease {
+		t.Fatalf("coast did not advance beyond release offset %v (now %v)", atRelease, b.ScrollOffset())
+	}
+}
+
+// TestDragScrollPauseKillsCoast checks that holding still before lifting does
+// not fling the content after the finger stops.
+func TestDragScrollPauseKillsCoast(t *testing.T) {
+	_, win, in := inputFixture(t, `Window { Column {
+		id: page
+		scroll: true
+		width: 100
+		height: 100
+		Rectangle { width: 100 height: 2000 background: #ff0000 }
+	} }`, 100, 100)
+	page := MustByID[*Column](win, "page")
+	in.MouseDown(50, 80, 0, false)
+	in.MouseMove(50, 60)
+	in.MouseMove(50, 30)
+	time.Sleep(130 * time.Millisecond)
+	in.MouseUp(50, 30, 0)
+	if in.flingNode != nil {
+		t.Fatal("a paused drag still flung")
+	}
+	if page.Base().ScrollOffset() <= 0 {
+		t.Fatal("the paused drag did not keep its position")
+	}
+}

@@ -273,6 +273,8 @@ var eventDefs = []EventDef{
 	{Name: "onRefresh"},
 	{Name: "onSubmitForm", Payload: []syntax.Field{boolParam("valid")}},
 	{Name: "onToggle", Payload: []syntax.Field{boolParam("value")}, Component: true},
+	{Name: "onToggleLeading", Payload: []syntax.Field{boolParam("value")}},
+	{Name: "onToggleTrailing", Payload: []syntax.Field{boolParam("value")}},
 	{Name: "onChange", Payload: []syntax.Field{numberParam("value")}, Component: true},
 	{Name: "onEdit", Payload: []syntax.Field{stringParam("value")}, Component: true},
 	{Name: "onSubmit", Payload: []syntax.Field{stringParam("value")}, Component: true},
@@ -577,6 +579,13 @@ var elements = func() []Element {
 			Prop{Name: "disabled", Type: TypeBool, Dirty: DirtyPaint, Default: false},
 			Prop{Name: "crossAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
 			Prop{Name: "mainAxisAlign", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"start", "center", "end", "stretch"}, Default: "start"},
+		)},
+		{Name: "DrawerWrapper", Children: true, Attrs: withCommon(
+			Prop{Name: "open", Type: TypeBool, Dirty: DirtyPaint, Default: false},
+			Prop{Name: "reverse", Type: TypeBool, Dirty: DirtyLayout, Default: false},
+			Prop{Name: "mode", Type: TypeEnum, Dirty: DirtyLayout, Enum: []string{"overlay", "push", "resize"}, Default: "overlay"},
+			Prop{Name: "scrim", Type: TypeBool, Dirty: DirtyPaint, Default: true},
+			Prop{Name: "swipeDisabled", Type: TypeBool, Dirty: DirtyPaint, Default: false},
 		)},
 		{Name: "Positioned", Children: true, Attrs: withCommon(
 			Prop{Name: "left", Type: TypeNumber, Dirty: DirtyLayout, Default: -1.0}, // -1 = auto
@@ -939,6 +948,9 @@ var elements = func() []Element {
 			continue
 		case "RefreshIndicator":
 			out[i].Events = append(out[i].Events, "onRefresh")
+			continue
+		case "DrawerWrapper":
+			out[i].Events = append(out[i].Events, "onToggle", "onToggleLeading", "onToggleTrailing")
 			continue
 		case "Flex":
 			out[i].Events = append(out[i].Events, "onMove", "onDrop", "onDropFile")

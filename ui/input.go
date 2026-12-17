@@ -55,6 +55,14 @@ type interactor struct {
 	// dragAxis is the one axis a drag scrolls, chosen when the press becomes a
 	// gesture. A sideways pull on a carousel must not nudge the page it sits in.
 	dragAxis tree.Axis
+	// Drag momentum: the last move time and smoothed pan velocity (logical
+	// pixels per second), plus the outermost scroller the gesture moved so a
+	// release coasts the same chain the drag did.
+	dragMoveAt     time.Time
+	dragVel        float64
+	dragVelAt      time.Time
+	scrollLast     tree.Node
+	scrollLastAxis tree.Axis
 
 	// resizeCol is the table column whose right border is being dragged;
 	// resizeX and resizeW are the press position and the width it started with.
@@ -270,6 +278,18 @@ type interactor struct {
 	dismissDir        string
 	dismissFire       bool
 
+	// DrawerWrapper state: the wrapper under the press, where the press landed,
+	// the progress it started from, the fixed drag direction, the pressed node,
+	// and whether the press landed on the scrim.
+	drawerNode          *tree.DrawerWrapper
+	drawerHit           tree.Node
+	drawerStartX        float64
+	drawerStartY        float64
+	drawerStartProgress float64
+	drawerDir           float64
+	drawerMoved         bool
+	drawerScrim         bool
+
 	// RefreshIndicator state: the wrapper being pulled and the one whose
 	// spinner is running after release.
 	refreshPull *tree.RefreshIndicator
@@ -362,6 +382,9 @@ func (i *interactor) resetPointerState() {
 	i.ripples = nil
 	i.scrollNode, i.scrollbar, i.hoverScroll = nil, nil, nil
 	i.dragAxis = tree.AxisNone
+	i.dragMoveAt, i.dragVelAt = time.Time{}, time.Time{}
+	i.dragVel = 0
+	i.scrollLast, i.scrollLastAxis = nil, tree.AxisNone
 	i.flingNode, i.snapNode = nil, nil
 	i.flingV = 0
 	i.gesture, i.gestureNode, i.lastGesture = nil, nil, nil
@@ -388,6 +411,11 @@ func (i *interactor) resetPointerState() {
 	i.dismissNode, i.dismissAnim = nil, nil
 	i.dismissMoved, i.dismissFire = false, false
 	i.dismissDir = ""
+	if i.drawerNode != nil {
+		i.drawerNode.CancelDrag()
+	}
+	i.drawerNode, i.drawerMoved, i.drawerScrim = nil, false, false
+	i.drawerHit, i.drawerDir = nil, 0
 	i.refreshPull = nil
 	i.gestureDown, i.gesturePanned, i.gestureLong = false, false, false
 	i.resizeCol = nil
@@ -1031,6 +1059,9 @@ func (i *interactor) MouseMove(x, y float64) {
 	if i.dismissMove(x, y) {
 		return
 	}
+	if i.drawerMove(x, y) {
+		return
+	}
 	if i.dragScroll(x, y) {
 		return
 	}
@@ -1320,9 +1351,25 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	}
 	i.dismissNode = nil
 	i.dismissMoved = false
+	i.drawerNode, i.drawerMoved, i.drawerScrim = nil, false, false
+	i.drawerHit, i.drawerDir = nil, 0
 	if button == 0 {
 		i.dismissNode = dismissibleAt(hit)
 		i.dismissStartX, i.dismissStartY = x, y
+		if dw, ok := hit.(*tree.DrawerWrapper); ok && dw.BlocksContent() {
+			i.drawerNode = dw
+			i.drawerHit = hit
+			i.drawerStartX, i.drawerStartY = x, y
+			i.drawerStartProgress = dw.Progress
+			i.drawerMoved = false
+			i.drawerScrim = true
+			i.pressed = nil
+			i.dragging = false
+			i.scrolled = false
+			i.scrollNode = nil
+			i.markDirty()
+			return
+		}
 	}
 	if button == 2 {
 		if cm := contextMenuAt(hit); cm != nil {
@@ -1416,6 +1463,9 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	i.clearTextSelection()
 	i.dragFromX, i.dragFromY = x, y
 	i.dragLastX, i.dragLastY = x, y
+	i.dragMoveAt = time.Now()
+	i.dragVel, i.dragVelAt = 0, time.Time{}
+	i.scrollLast, i.scrollLastAxis = nil, tree.AxisNone
 	i.scrollNode = nil
 	// A press on a visible scrollbar grabs the thumb before anything else: the
 	// bar is drawn on top of the content, so it has to receive the press first.
@@ -1613,6 +1663,15 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		}
 	}
 	if button == 0 {
+		if dw := drawerWrapperAt(hit); dw != nil && !drawerSwipeBlocked(hit, dw) {
+			i.drawerNode = dw
+			i.drawerHit = hit
+			i.drawerStartX, i.drawerStartY = x, y
+			i.drawerStartProgress = dw.Progress
+			i.drawerMoved = false
+			i.drawerScrim = false
+			i.drawerDir = 0
+		}
 		i.armGesture(hit, x, y)
 		i.armDrag(hit, x, y)
 	}
@@ -1836,10 +1895,16 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 // bites: every later move would drag the page as if the button were still down.
 func (i *interactor) endPress() {
 	i.finishDismiss()
+	i.finishDrawer()
 	i.finishRefresh()
 	if i.scrolled && i.scrollNode != nil {
-		i.settleSnap(i.scrollNode, tree.AxisNone)
+		if !i.startDragCoast() {
+			i.settleSnap(i.scrollNode, tree.AxisNone)
+		}
 	}
+	i.dragMoveAt, i.dragVelAt = time.Time{}, time.Time{}
+	i.dragVel = 0
+	i.scrollLast, i.scrollLastAxis = nil, tree.AxisNone
 	// A thumb that was pulled and let go settles the same way a drag does.
 	if i.scrollbar != nil {
 		i.settleSnap(i.scrollbar, i.scrollbarAxis)
@@ -3626,22 +3691,57 @@ func (i *interactor) startFling(n tree.Node, moved float64, axis tree.Axis) {
 	if dt <= 0 || dt > 0.25 {
 		dt = 0.05 // one step is about a 20 Hz gesture
 	}
+	i.beginFling(n, axis, moved/dt)
+}
+
+// beginFling starts a coast with a known pan velocity. The snap limit is the
+// next stop point, so a snapStop container refuses to coast past one card.
+func (i *interactor) beginFling(n tree.Node, axis tree.Axis, velocity float64) {
 	i.flingNode, i.flingAxis = n, axis
-	// A flick that is faster than this coasts further than the page is tall,
-	// which reads as the scroll running away from the finger.
-	i.flingV = min(max(moved/dt, -flingMaxSpeed), flingMaxSpeed)
+	// A flick faster than this coasts further than the page is tall, which
+	// reads as the scroll running away from the finger.
+	i.flingV = min(max(velocity, -flingMaxSpeed), flingMaxSpeed)
 	i.flingLimit = math.Inf(1)
-	// `scrollSnapStop: stop` means a gesture may not pass more than one snap
-	// point, so the coast ends at the next one however fast the flick was.
 	if b := n.Base(); b.Snapping() && b.SnapStop() {
 		dir := 1.0
-		if moved < 0 {
+		if velocity < 0 {
 			dir = -1
 		}
 		if to, ok := b.SnapNext(axis, b.ScrollOffsetFor(axis), dir); ok {
 			i.flingLimit = to
 		}
 	}
+}
+
+// dragFlingMinSpeed is the slowest release that still coasts. Slower releases
+// stop where the finger left the content.
+const dragFlingMinSpeed = 80.0
+
+// startDragCoast turns a touch or mouse drag's last velocity into a fling.
+// A release after a pause, or against the edge the drag already reached, does
+// not coast; the normal snap settle handles it instead.
+func (i *interactor) startDragCoast() bool {
+	n := i.scrollLast
+	if n == nil || i.dragVelAt.IsZero() || n.Base().Snapping() {
+		return false
+	}
+	elapsed := time.Since(i.dragVelAt).Seconds()
+	if elapsed > 0.1 {
+		return false
+	}
+	v := i.dragVel * math.Exp(-elapsed/0.04)
+	if math.Abs(v) < dragFlingMinSpeed {
+		return false
+	}
+	axis := i.dragAxis
+	if axis == tree.AxisNone {
+		axis = i.scrollLastAxis
+	}
+	if axis == tree.AxisNone {
+		return false
+	}
+	i.beginFling(n, axis, v)
+	return true
 }
 
 // flingFriction is the exponential decay per second. 6 is a short M3-like
@@ -3770,6 +3870,9 @@ func (i *interactor) dragScroll(x, y float64) bool {
 	}
 	dx, dy := x-i.dragLastX, y-i.dragLastY
 	i.dragLastX, i.dragLastY = x, y
+	now := time.Now()
+	dt := now.Sub(i.dragMoveAt).Seconds()
+	i.dragMoveAt = now
 	if !i.scrolled {
 		if math.Abs(x-i.dragFromX) < 4 && math.Abs(y-i.dragFromY) < 4 {
 			return false
@@ -3818,12 +3921,16 @@ func (i *interactor) dragScroll(x, y float64) bool {
 			(panY < 0 && scrollsVertically(n) && n.Base().ScrollOffsetFor(tree.AxisY) <= 0.5) {
 			if i.pullRefresh(n, panY) {
 				i.flingNode, i.flingV = nil, 0
+				i.scrollLast, i.scrollLastAxis = nil, tree.AxisNone
+				i.dragVel, i.dragVelAt = 0, time.Time{}
 				return i.scrolled
 			}
 		}
 	}
-	last, _, _ := scrollChain(n, panX, panY)
+	last, _, axis := scrollChain(n, panX, panY)
 	if last == nil {
+		i.scrollLast, i.scrollLastAxis = nil, tree.AxisNone
+		i.dragVel, i.dragVelAt = 0, time.Time{}
 		if i.pullRefresh(n, panY) {
 			return i.scrolled
 		}
@@ -3837,6 +3944,31 @@ func (i *interactor) dragScroll(x, y float64) bool {
 		i.overscrollNode = nil
 	}
 	i.flingNode, i.flingV = nil, 0
+	// Track the hand's pan velocity (logical px/s along the locked axis) so a
+	// release coasts with the same direction the drag was moving.
+	if dt <= 0 {
+		dt = 1.0 / 120
+	} else if dt > 0.12 {
+		dt = 1.0 / 120
+		i.dragVel = 0
+	}
+	pan := panY
+	if axis == tree.AxisX || (axis == tree.AxisNone && i.dragAxis == tree.AxisX) {
+		pan = panX
+	}
+	sample := pan / dt
+	if i.dragVel == 0 {
+		i.dragVel = sample
+	} else {
+		alpha := 1 - math.Exp(-dt/0.045)
+		i.dragVel += (sample - i.dragVel) * alpha
+	}
+	i.dragVelAt = now
+	i.scrollLast = last
+	i.scrollLastAxis = axis
+	if i.scrollLastAxis == tree.AxisNone {
+		i.scrollLastAxis = i.dragAxis
+	}
 	i.markDirty()
 	return true
 }
@@ -4128,6 +4260,11 @@ func (i *interactor) back() {
 		i.cancelDrag()
 		return
 	}
+	if dw := openDrawerAt(i.tree); dw != nil {
+		dw.Settle(false)
+		i.markDirty()
+		return
+	}
 	if i.routerBack() {
 		return
 	}
@@ -4256,6 +4393,11 @@ func (i *interactor) key(k tree.Key, mods tree.Mods) {
 		}
 		// An open menu is the nearest thing to dismiss.
 		if i.closeAllMenus() {
+			return
+		}
+		if dw := openDrawerAt(i.tree); dw != nil {
+			dw.Settle(false)
+			i.markDirty()
 			return
 		}
 	}
@@ -5022,6 +5164,222 @@ func refreshIndicatorAt(n tree.Node) *tree.RefreshIndicator {
 		}
 	}
 	return nil
+}
+
+// drawerWrapperAt returns the nearest DrawerWrapper at or above n.
+func drawerWrapperAt(n tree.Node) *tree.DrawerWrapper {
+	for ; n != nil; n = n.Base().Parent() {
+		if d, ok := n.(*tree.DrawerWrapper); ok {
+			return d
+		}
+	}
+	return nil
+}
+
+// drawerSwipeBlocked reports a horizontally scrolling control between the press
+// and the wrapper: it owns the drag so a carousel or a horizontal list still
+// scrolls inside the drawer wrapper.
+func drawerSwipeBlocked(hit tree.Node, dw *tree.DrawerWrapper) bool {
+	for n := hit; n != nil && n.Base() != dw.Base(); n = n.Base().Parent() {
+		ax := n.Base().ScrollAxis()
+		if (ax == tree.AxisX || ax == tree.AxisBoth) && n.Base().ScrollMaxFor(tree.AxisX) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// parentDrawer returns the next DrawerWrapper above dw, if any.
+func parentDrawer(dw *tree.DrawerWrapper) *tree.DrawerWrapper {
+	if dw == nil {
+		return nil
+	}
+	for n := dw.Base().Parent(); n != nil; n = n.Base().Parent() {
+		if d, ok := n.(*tree.DrawerWrapper); ok {
+			return d
+		}
+	}
+	return nil
+}
+
+// drawerSwipeFor reports which side a horizontal swipe dx should move and its
+// opening direction (+1 for a left-edge panel, -1 for a right-edge panel).
+func drawerSwipeFor(dw *tree.DrawerWrapper, dx float64) (string, float64, bool) {
+	if dw == nil {
+		return "", 0, false
+	}
+	if active := dw.ActiveSide(); active != "" && (dw.Shown.Get() || dw.Progress > 0.001 || dw.BlocksContent()) {
+		dir := 1.0
+		if !dw.PanelOnLeft(active) {
+			dir = -1
+		}
+		if dir*dx > 0 && dw.Progress >= 0.999 {
+			return "", 0, false
+		}
+		if dir*dx < 0 && dw.Progress <= 0.001 {
+			return "", 0, false
+		}
+		return active, dir, true
+	}
+	for _, side := range []string{tree.DrawerSideLeading, tree.DrawerSideTrailing} {
+		if !dw.UsablePanel(side) {
+			continue
+		}
+		dir := 1.0
+		if !dw.PanelOnLeft(side) {
+			dir = -1
+		}
+		if dir*dx > 0 {
+			return side, dir, true
+		}
+	}
+	return "", 0, false
+}
+
+// cancelDrawerPress drops a drawer candidate without settling it.
+func (i *interactor) cancelDrawerPress() {
+	i.drawerNode, i.drawerHit = nil, nil
+	i.drawerMoved, i.drawerScrim = false, false
+	i.drawerDir = 0
+}
+
+// claimDrawer starts dragging a side of dw in a fixed direction.
+func (i *interactor) claimDrawer(dw *tree.DrawerWrapper, side string, dir float64) {
+	i.drawerNode = dw
+	i.drawerMoved = true
+	i.drawerDir = dir
+	i.drawerScrim = false
+	dw.BeginDrag(side)
+	i.drawerStartProgress = dw.Progress
+	if target := i.pressed; target != nil {
+		target.Base().SetStatePressed(false)
+		target.Base().MarkDirty(tree.DirtyPaint)
+		if c := comp(target); c != nil && c.Pressed {
+			c.Pressed = false
+			c.Base().MarkDirty(tree.DirtyPaint)
+		}
+	}
+	i.pressed = nil
+	i.scrollNode = nil
+	i.dragging = false
+	i.scrolled = false
+	i.stopGestureTimer()
+	i.gesture, i.gestureNode, i.gestureDown = nil, nil, false
+}
+
+// openDrawerAt returns the visible drawer that is open or opening, if any.
+func openDrawerAt(t *tree.Tree) *tree.DrawerWrapper {
+	if t == nil {
+		return nil
+	}
+	var out *tree.DrawerWrapper
+	t.WalkVisible(func(n tree.Node) {
+		if d, ok := n.(*tree.DrawerWrapper); ok && (d.IsOpen() || d.Progress > 0.001) {
+			out = d
+		}
+	})
+	return out
+}
+
+// drawerMove turns a horizontal press that left the slop into a drawer drag.
+// It follows the pointer from either state; the card under the finger and a
+// click are cancelled once the drag claims the gesture.
+func (i *interactor) drawerMove(x, y float64) bool {
+	dw := i.drawerNode
+	if dw == nil {
+		return false
+	}
+	if i.drawerMoved && dw.SwipeDisabled.Get() {
+		open := dw.Progress >= tree.DrawerSnapThreshold
+		i.cancelDrawerPress()
+		dw.EndDrag(open)
+		return true
+	}
+	if !i.drawerMoved {
+		dx, dy := x-i.drawerStartX, y-i.drawerStartY
+		if math.Hypot(dx, dy) < gestureSlop {
+			return false
+		}
+		if dx == 0 || math.Abs(dx) < math.Abs(dy) {
+			i.cancelDrawerPress()
+			return false
+		}
+		if i.drawerScrim {
+			if dw.SwipeDisabled.Get() {
+				i.cancelDrawerPress()
+				return false
+			}
+			side, dir, ok := drawerSwipeFor(dw, dx)
+			if !ok || side != dw.ActiveSide() {
+				i.cancelDrawerPress()
+				return false
+			}
+			i.claimDrawer(dw, side, dir)
+		} else {
+			claimed := false
+			for cand := dw; cand != nil; cand = parentDrawer(cand) {
+				if cand.SwipeDisabled.Get() {
+					continue
+				}
+				if i.drawerHit != nil && drawerSwipeBlocked(i.drawerHit, cand) {
+					continue
+				}
+				side, dir, ok := drawerSwipeFor(cand, dx)
+				if !ok {
+					continue
+				}
+				i.claimDrawer(cand, side, dir)
+				claimed = true
+				break
+			}
+			if !claimed {
+				i.cancelDrawerPress()
+				return false
+			}
+		}
+	}
+	dw = i.drawerNode
+	if dw == nil {
+		return false
+	}
+	side := dw.ActiveSide()
+	if side == "" {
+		return true
+	}
+	delta := x - i.drawerStartX
+	panelW := dw.PanelWidth(side)
+	if panelW <= 0 {
+		if pb := dw.PanelBase(side); pb != nil {
+			panelW = pb.Bounds().W
+		}
+	}
+	if panelW <= 0 {
+		return true
+	}
+	dw.DragTo(i.drawerStartProgress + i.drawerDir*delta/panelW)
+	i.markDirty()
+	return true
+}
+
+// finishDrawer settles a released drag: past half open it opens, otherwise it
+// closes; a scrim tap closes on release and a press that never dragged leaves
+// the animation alone.
+func (i *interactor) finishDrawer() {
+	dw := i.drawerNode
+	moved, scrim := i.drawerMoved, i.drawerScrim
+	i.cancelDrawerPress()
+	if dw == nil {
+		return
+	}
+	if !moved {
+		if scrim {
+			dw.Settle(false)
+		} else {
+			dw.CancelDrag()
+		}
+		return
+	}
+	dw.EndDrag(dw.Progress >= tree.DrawerSnapThreshold)
 }
 
 // dismissMove turns a press that has left the slop into a swipe. The wrapper's
@@ -6157,7 +6515,15 @@ func walkHit(b *tree.NodeBase, ox, oy float64, x, y float64, clip, scroll tree.R
 		}
 	}
 	kids := b.PaintOrder()
+	dw, isDrawer := b.Node().(*tree.DrawerWrapper)
 	for n := len(kids) - 1; n >= 0; n-- {
+		side := ""
+		if isDrawer {
+			side = dw.SideOf(kids[n])
+		}
+		if isDrawer && dw.BlocksContent() && side == "" {
+			continue
+		}
 		kb := kids[n].Bounds()
 		kx, ky := b.ChildScrollShift(kids[n])
 		kb.X += kx
@@ -6165,6 +6531,13 @@ func walkHit(b *tree.NodeBase, ox, oy float64, x, y float64, clip, scroll tree.R
 		if d, ok := b.Node().(*tree.Dismissible); ok {
 			kb.X += d.OffsetX
 			kb.Y += d.OffsetY
+		}
+		if isDrawer {
+			if side != "" {
+				kb.X += dw.PanelOffset(side)
+			} else if dw.IsPush() {
+				kb.X += dw.ContentOffset()
+			}
 		}
 		if m, ok := b.Node().(*tree.Map); ok {
 			if p, ok := kids[n].Node().(*tree.Point); ok {
@@ -6212,7 +6585,15 @@ func walkHitOffset(b *tree.NodeBase, ox, oy float64, bounds tree.Rect, x, y floa
 		}
 	}
 	kids := b.PaintOrder()
+	dw, isDrawer := b.Node().(*tree.DrawerWrapper)
 	for n := len(kids) - 1; n >= 0; n-- {
+		side := ""
+		if isDrawer {
+			side = dw.SideOf(kids[n])
+		}
+		if isDrawer && dw.BlocksContent() && side == "" {
+			continue
+		}
 		kb := kids[n].Bounds()
 		kx, ky := b.ChildScrollShift(kids[n])
 		kb.X += kx
@@ -6220,6 +6601,13 @@ func walkHitOffset(b *tree.NodeBase, ox, oy float64, bounds tree.Rect, x, y floa
 		if d, ok := b.Node().(*tree.Dismissible); ok {
 			kb.X += d.OffsetX
 			kb.Y += d.OffsetY
+		}
+		if isDrawer {
+			if side != "" {
+				kb.X += dw.PanelOffset(side)
+			} else if dw.IsPush() {
+				kb.X += dw.ContentOffset()
+			}
 		}
 		if m, ok := b.Node().(*tree.Map); ok {
 			if p, ok := kids[n].Node().(*tree.Point); ok {
@@ -7964,6 +8352,7 @@ func unshiftedAbsoluteRect(n tree.Node) tree.Rect {
 	}
 	b := n.Base().Bounds()
 	x, y := b.X, b.Y
+	child := n
 	for p := n.Base().Parent(); p != nil; p = p.Base().Parent() {
 		pb := p.Base().Bounds()
 		x += pb.X
@@ -7975,6 +8364,14 @@ func unshiftedAbsoluteRect(n tree.Node) tree.Rect {
 			x += d.OffsetX
 			y += d.OffsetY
 		}
+		if dw, ok := p.(*tree.DrawerWrapper); ok {
+			if side := dw.SideOf(child.Base()); side != "" {
+				x += dw.PanelOffset(side)
+			} else {
+				x += dw.ContentOffset()
+			}
+		}
+		child = p
 	}
 	return tree.Rect{X: x, Y: y, W: b.W, H: b.H}
 }

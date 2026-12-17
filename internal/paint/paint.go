@@ -64,6 +64,9 @@ const (
 	// Depth the lobe depth (0 flat, 1 a deep star) and Square how far it has
 	// morphed to the square.
 	Loading
+	// Scrim is a flat translucent rectangle (a drawer or modal scrim). It
+	// takes the shader's short path: no distance field, border or rounding.
+	Scrim
 )
 
 // Align is the horizontal alignment of a text or icon run inside its box.
@@ -205,6 +208,9 @@ type List struct {
 	// suppressElev drops a component's own M3 elevation shadow for the node
 	// being painted, so an explicit `shadow` replaces it instead of stacking.
 	suppressElev bool
+	// suppressMotionShadow skips elevation and box shadows under a drawer panel
+	// while it slides, so the expensive blur does not run every drag frame.
+	suppressMotionShadow bool
 	// window is the whole client area, which a popover panel draws in: it is an
 	// overlay, so a plain ancestor's box does not cut it. A scrolling ancestor
 	// still does, or a panel would stay on screen after its anchor scrolled out.
@@ -472,6 +478,7 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 	}
 	fromClip := len(l.Ops)
 	for _, k := range b.PaintOrder() {
+		savedMotionShadow := l.suppressMotionShadow
 		kb := k.Bounds()
 		kx, ky := b.ChildScrollShift(k)
 		kb.X += kx
@@ -479,6 +486,19 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 		if d, ok := b.Node().(*tree.Dismissible); ok {
 			kb.X += d.OffsetX
 			kb.Y += d.OffsetY
+		}
+		if dw, ok := b.Node().(*tree.DrawerWrapper); ok {
+			if side := dw.SideOf(k); side != "" {
+				if side == dw.ActiveSide() && dw.ScrimOn() {
+					l.paintDrawerScrim(dw, r, childClip)
+				}
+				if side == dw.ActiveSide() && dw.Progress > 0 && dw.Progress < 1 {
+					l.suppressMotionShadow = true
+				}
+				kb.X += dw.PanelOffset(side)
+			} else if dw.IsPush() {
+				kb.X += dw.ContentOffset()
+			}
 		}
 		if m, ok := b.Node().(*tree.Map); ok {
 			if p, ok := k.Node().(*tree.Point); ok {
@@ -493,6 +513,7 @@ func (l *List) walk(b *tree.NodeBase, x, y float64, clip, shadowClip tree.Rect) 
 		ksc := b.ChildClip(k, r, childShadowClip)
 		kb, kc, ksc = l.panelPlace(b, r, k, kb, kc, ksc)
 		l.walkOffset(k, x, y, kb, kc, ksc)
+		l.suppressMotionShadow = savedMotionShadow
 	}
 	frame := b.ScrollViewport(r)
 	l.paintScrollShadows(b, frame, clip)
@@ -636,6 +657,7 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 	}
 	fromClip := len(l.Ops)
 	for _, k := range b.PaintOrder() {
+		savedMotionShadow := l.suppressMotionShadow
 		kb := k.Bounds()
 		kx, ky := b.ChildScrollShift(k)
 		kb.X += kx
@@ -643,6 +665,19 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 		if d, ok := b.Node().(*tree.Dismissible); ok {
 			kb.X += d.OffsetX
 			kb.Y += d.OffsetY
+		}
+		if dw, ok := b.Node().(*tree.DrawerWrapper); ok {
+			if side := dw.SideOf(k); side != "" {
+				if side == dw.ActiveSide() && dw.ScrimOn() {
+					l.paintDrawerScrim(dw, r, childClip)
+				}
+				if side == dw.ActiveSide() && dw.Progress > 0 && dw.Progress < 1 {
+					l.suppressMotionShadow = true
+				}
+				kb.X += dw.PanelOffset(side)
+			} else if dw.IsPush() {
+				kb.X += dw.ContentOffset()
+			}
 		}
 		if m, ok := b.Node().(*tree.Map); ok {
 			if p, ok := k.Node().(*tree.Point); ok {
@@ -657,6 +692,7 @@ func (l *List) walkOffset(b *tree.NodeBase, x, y float64, bounds, clip, shadowCl
 		ksc := b.ChildClip(k, r, childShadowClip)
 		kb, kc, ksc = l.panelPlace(b, r, k, kb, kc, ksc)
 		l.walkOffset(k, x, y, kb, kc, ksc)
+		l.suppressMotionShadow = savedMotionShadow
 	}
 	frame := b.ScrollViewport(r)
 	l.paintScrollShadows(b, frame, clip)
@@ -714,7 +750,7 @@ func (l *List) paintContent(b *tree.NodeBase, r tree.Rect, clip, shadowClip tree
 	l.rippleDrawn = false
 	from := len(l.Ops)
 	if c, ok := b.Node().(componentNode); ok {
-		l.suppressElev = b.ShadowSet()
+		l.suppressElev = b.ShadowSet() || l.suppressMotionShadow
 		outerFilled, outerLead, outerTrail := l.filledIcons, l.filledLeading, l.filledTrailing
 		l.filledIcons = c.M3().FilledIcon.Get()
 		l.filledLeading = c.M3().FilledLeadingIcon.Get()

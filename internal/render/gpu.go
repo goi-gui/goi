@@ -278,6 +278,10 @@ fn fs_main(in: VSOut) -> @location(0) vec4f {
 	let aa = 0.5 / max(viewport.size.z, 1.0);
 	let kind = in.params.x;
 
+	// A flat scrim: the clip above is all the geometry it needs, so skip the
+	// shape, border and clip-radius branches that make a full-screen quad slow.
+	if (kind > 13.5) { return in.color; }
+
 	if (kind > 12.5) {
 		// The loading shape: a rounded star whose lobe count morphs while it
 		// turns. params.z is the turn, misc.x and misc.y the lobe pair and
@@ -1707,6 +1711,8 @@ func shapeKind(s paint.Shape) float32 {
 		return 9
 	case paint.Loading:
 		return 13
+	case paint.Scrim:
+		return 14
 	}
 	return 0
 }

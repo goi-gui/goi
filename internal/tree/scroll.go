@@ -139,7 +139,7 @@ func (b *NodeBase) ClipsShadow() bool {
 		return b.ClipsChildren()
 	}
 	switch b.Node().Kind() {
-	case "ClipRRect", "CarouselItem":
+	case "ClipRRect", "CarouselItem", "DrawerWrapper":
 		return true
 	}
 	return false

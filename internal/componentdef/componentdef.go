@@ -358,15 +358,16 @@ var kindDefaults = map[string]map[string]any{
 // slot is written `$popover { … }`, the way a fragment writes a named slot, but
 // it belongs to the component and needs no caller above it.
 var slots = map[string][]string{
-	"Button":      {"leading", "trailing"},
-	"Popover":     {"popover"},
-	"ListItem":    {"leading", "trailing"},
-	"TextField":   {"leading", "trailing"},
-	"SearchBar":   {"leading", "trailing"},
-	"TreeItem":    {"leading", "trailing"},
-	"MenuButton":  {"menu"},
-	"MenuItem":    {"menu"},
-	"ContextMenu": {"menu"},
+	"Button":        {"leading", "trailing"},
+	"Popover":       {"popover"},
+	"ListItem":      {"leading", "trailing"},
+	"TextField":     {"leading", "trailing"},
+	"SearchBar":     {"leading", "trailing"},
+	"TreeItem":      {"leading", "trailing"},
+	"MenuButton":    {"menu"},
+	"MenuItem":      {"menu"},
+	"ContextMenu":   {"menu"},
+	"DrawerWrapper": {"leading", "trailing"},
 }
 
 // Slots returns the child slots a kind declares, without the `$`.

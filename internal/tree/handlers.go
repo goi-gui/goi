@@ -389,11 +389,25 @@ func (t *Tree) bindEvent(b *NodeBase, name string, p *syntax.Property) error {
 	case "onScrollToStart":
 		b.ScrollStart.On(func(struct{}) { fire(nil) })
 	case "onToggle":
+		if d, ok := b.node.(*DrawerWrapper); ok {
+			d.OpenChange.On(func(on bool) { fire([]any{on}) })
+			break
+		}
 		c := eventComponent(b)
 		if c == nil {
 			return fmt.Errorf("%s does not have onToggle", b.node.Kind())
 		}
 		c.Toggle.On(func(on bool) { fire([]any{on}) })
+	case "onToggleLeading", "onToggleTrailing":
+		d, ok := b.node.(*DrawerWrapper)
+		if !ok {
+			return fmt.Errorf("%s does not have %s", b.node.Kind(), name)
+		}
+		if name == "onToggleLeading" {
+			d.OpenLeadingChange.On(func(on bool) { fire([]any{on}) })
+		} else {
+			d.OpenTrailingChange.On(func(on bool) { fire([]any{on}) })
+		}
 	case "onChange":
 		c := eventComponent(b)
 		if c == nil {

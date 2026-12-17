@@ -38,6 +38,9 @@ type Tree struct {
 	// accordions lists the accordions whose open share the frame steps while
 	// expanded changes; a removed one is pruned on the next step.
 	accordions []*Accordion
+	// drawers lists the drawer wrappers whose slide the frame steps; a removed
+	// one is pruned on the next step.
+	drawers []*DrawerWrapper
 	// semanticSeq assigns the stable ids an accessibility tree exposes.
 	semanticSeq int
 	// removeOnExit collects nodes whose out finished on the frame it ended, so
@@ -478,6 +481,9 @@ func (t *Tree) build(el *syntax.Element, parent *NodeBase, hooks *Hooks) (Node, 
 	if acc, ok := n.(*Accordion); ok {
 		t.accordions = append(t.accordions, acc)
 	}
+	if dw, ok := n.(*DrawerWrapper); ok {
+		t.drawers = append(t.drawers, dw)
+	}
 	// A select draws its list outside its own box, so the branch that holds it
 	// paints above the siblings written after it, the way a popover panel does.
 	if _, ok := n.(*Select); ok {
@@ -675,6 +681,26 @@ func (t *Tree) buildSlot(el *syntax.Element, parent *NodeBase, hooks *Hooks) (No
 			a.floats = true
 		}
 		return n, nil
+	case *DrawerWrapper:
+		n, err := t.build(wrap, parent, hooks)
+		if err != nil {
+			return nil, err
+		}
+		var slot *Node
+		switch el.Name {
+		case "$leading":
+			slot = &p.Leading
+		case "$trailing":
+			slot = &p.Trailing
+		}
+		if slot == nil {
+			return nil, fmt.Errorf("%s is not a slot of %s", el.Name, kind)
+		}
+		if *slot != nil {
+			return nil, fmt.Errorf("%s appears twice under %s: a slot is written once", el.Name, kind)
+		}
+		*slot = n
+		return n, nil
 	case *TextField, *ListItem, *SearchBar, *Button, *TreeItem:
 		// A row and a field centre whatever they are given in the icon square,
 		// the way the icon it replaces is centred.
@@ -850,7 +876,7 @@ func newNode(name string) Node {
 			Fullscreen:      newProp(nil, "fullscreen", DirtyPaint, false),
 			BarIcons:        newProp(nil, "barIcons", DirtyPaint, "auto"),
 		}
-	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "ContextMenu", "Router", "Route", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator", "Form":
+	case "Column", "Row", "Flex", "Stack", "ClipRRect", "Wrap", "Grid", "SplitView", "TreeView", "ContextMenu", "Router", "Route", "TitleBar", "AspectRatio", "GestureDetector", "Hero", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator", "DrawerWrapper", "Form":
 		c := Container{
 			NodeBase:   b(),
 			Spacing:    newProp(nil, "spacing", DirtyLayout, 0.0),
@@ -941,6 +967,15 @@ func newNode(name string) Node {
 				Container:  c,
 				Refreshing: newProp(nil, "refreshing", DirtyPaint, false),
 				Disabled:   newProp(nil, "disabled", DirtyPaint, false),
+			}
+		case "DrawerWrapper":
+			return &DrawerWrapper{
+				Container:     c,
+				Shown:         newProp(nil, "open", DirtyPaint, false),
+				Reverse:       newProp(nil, "reverse", DirtyLayout, false),
+				Mode:          newProp(nil, "mode", DirtyLayout, "overlay"),
+				Scrim:         newProp(nil, "scrim", DirtyPaint, true),
+				SwipeDisabled: newProp(nil, "swipeDisabled", DirtyPaint, false),
 			}
 		case "Hero":
 			return &Hero{

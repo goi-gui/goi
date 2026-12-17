@@ -207,6 +207,7 @@ type (
 	CommandPalette   = tree.CommandPalette
 	Command          = tree.Command
 	Dismissible      = tree.Dismissible
+	DrawerWrapper    = tree.DrawerWrapper
 	Form             = tree.Form
 	RefreshIndicator = tree.RefreshIndicator
 	ContextMenu      = tree.ContextMenu

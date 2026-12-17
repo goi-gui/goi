@@ -346,14 +346,12 @@ func requireX86_64Deps(dir string, target androidTarget) error {
 	if strings.Contains(mod, "gogpu/wgpu =>") && strings.Contains(mod, "go-webgpu/goffi =>") {
 		return nil
 	}
-	deps := filepath.Join(homeDir(), "android-deps")
 	return fmt.Errorf(`an x86_64 device needs patched GPU modules: gogpu/wgpu registers no backend for
-android/amd64, and goffi has no errno shim there. Build patched copies once and
-point go.mod at them:
-    replace github.com/gogpu/wgpu => %s
-    replace github.com/go-webgpu/goffi => %s
-The docs' Run page, "x86_64 emulators", lists the few build tags to change`,
-		filepath.Join(deps, "wgpu-patched"), filepath.Join(deps, "goffi-patched"))
+android/amd64, and goffi has no errno shim there. Point go.mod at the goi-gui
+forks:
+    replace github.com/gogpu/wgpu => github.com/goi-gui/wgpu v0.35.7-goi.1
+    replace github.com/go-webgpu/goffi => github.com/goi-gui/goffi v0.6.8-goi.1
+The docs' Run page, "x86_64 emulators", also covers a local patched copy.`)
 }
 
 // streamAndroidLog prints the app's debug log as it grows. A phone has no
@@ -393,7 +391,9 @@ func warnAdreno(dir string, stderr io.Writer) {
 		return
 	}
 	fmt.Fprintln(stderr, "goi: this app does not replace gogpu/wgpu. On an Adreno phone the driver crashes on the\n"+
-		"shader naga emits for a storage array; see https://github.com/gogpu/wgpu/issues/500 for the one-line patch.")
+		"shader naga emits for a storage array. Use the goi-gui fork:\n"+
+		"    replace github.com/gogpu/wgpu => github.com/goi-gui/wgpu v0.35.7-goi.1\n"+
+		"    replace github.com/go-webgpu/goffi => github.com/goi-gui/goffi v0.6.8-goi.1")
 }
 
 // watchAndroidProject calls changed whenever the project's files change. A

@@ -14,6 +14,9 @@ import (
 // as its quad and carries the offset and spread separately, because the shape it
 // paints into is the hole shrunk from the inside.
 func (l *List) paintBoxShadows(b *tree.NodeBase, r tree.Rect, clip tree.Rect, inset bool) {
+	if l.suppressMotionShadow {
+		return
+	}
 	layers := b.Shadow()
 	if len(layers) == 0 {
 		return

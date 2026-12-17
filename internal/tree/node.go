@@ -1188,6 +1188,26 @@ func (b *NodeBase) PaintOrder() []*NodeBase {
 	if t, ok := b.Node().(*Table); ok {
 		return t.paintOrder()
 	}
+	// A drawer always paints its panels above the content, whichever order the
+	// design wrote the slots and the children in.
+	if dw, ok := b.Node().(*DrawerWrapper); ok && (dw.Leading != nil || dw.Trailing != nil) {
+		if cap(b.paintOrderBuf) < len(b.kids) {
+			b.paintOrderBuf = make([]*NodeBase, len(b.kids))
+		}
+		out := b.paintOrderBuf[:0]
+		for _, k := range b.kids {
+			if dw.SideOf(k) == "" {
+				out = append(out, k)
+			}
+		}
+		for _, side := range []string{DrawerSideLeading, DrawerSideTrailing} {
+			if p := dw.PanelBase(side); p != nil && p.parent == b {
+				out = append(out, p)
+			}
+		}
+		b.paintOrderBuf = out
+		return out
+	}
 	// One child, or children that all share the same layer and floating flag,
 	// already paint in order: a stable sort would return the same slice.
 	if len(b.kids) <= 1 {

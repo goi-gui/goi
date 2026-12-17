@@ -187,7 +187,7 @@ func (e *Engine) growAutoHeight(b *tree.NodeBase, h float64) {
 		return
 	}
 	switch b.Node().Kind() {
-	case "Column", "Row", "Flex", "Wrap", "Grid", "TreeView", "Stack", "ClipRRect", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator", "Form":
+	case "Column", "Row", "Flex", "Wrap", "Grid", "TreeView", "Stack", "ClipRRect", "Draggable", "DropTarget", "Dismissible", "RefreshIndicator", "DrawerWrapper", "Form":
 	default:
 		return
 	}
@@ -230,6 +230,10 @@ func (e *Engine) placeChildren(b *tree.NodeBase, w, h float64) {
 	}
 	if b.Node().Kind() == "SplitView" {
 		e.splitChildren(b, kids, w, h)
+		return
+	}
+	if dw, ok := b.Node().(*tree.DrawerWrapper); ok {
+		e.drawerChildren(b, dw, kids, w, h)
 		return
 	}
 	if cm, ok := b.Node().(*tree.ContextMenu); ok {
@@ -1035,6 +1039,134 @@ func zeroBounds(b *tree.NodeBase) {
 	b.SetBounds(tree.Rect{})
 	for _, k := range b.Kids() {
 		zeroBounds(k)
+	}
+}
+
+// drawerNatural measures the content only: the drawer floats over it and takes
+// no room in the flow.
+func (e *Engine) drawerNatural(k *tree.NodeBase, dw *tree.DrawerWrapper, availW, availH float64) (float64, float64) {
+	pe, be := k.PaddingEdges(), k.BorderEdges()
+	innerW := maxf(availW-pe.Left-pe.Right-be.Left-be.Right, 0)
+	innerH := maxf(availH-pe.Top-pe.Bottom-be.Top-be.Bottom, 0)
+	var w, h float64
+	for _, c := range visibleChildren(k) {
+		if dw.SideOf(c) != "" {
+			continue
+		}
+		cw, ch := e.natural(c, innerW, innerH)
+		if v := c.Width(); v >= 0 {
+			cw = v
+		}
+		if v := c.Height(); v >= 0 {
+			ch = v
+		}
+		me := c.MarginEdges()
+		w = maxf(w, cw+me.Left+me.Right)
+		h = maxf(h, ch+me.Top+me.Bottom)
+	}
+	return w + pe.Left + pe.Right + be.Left + be.Right,
+		h + pe.Top + pe.Bottom + be.Top + be.Bottom
+}
+
+// drawerChildren lays the content like a Stack and stretches the drawer over
+// the wrapper's full height. Its width comes from the slot content's declared
+// or natural width, clamped to the wrapper.
+func (e *Engine) drawerChildren(b *tree.NodeBase, dw *tree.DrawerWrapper, kids []*tree.NodeBase, w, h float64) {
+	pe, be := b.PaddingEdges(), b.BorderEdges()
+	innerX, innerY := pe.Left+be.Left, pe.Top+be.Top
+	innerW := maxf(w-pe.Left-pe.Right-be.Left-be.Right, 0)
+	innerH := maxf(h-pe.Top-pe.Bottom-be.Top-be.Bottom, 0)
+	dw.SetRTL(e.rtl)
+	cross, main := "start", "start"
+	if c, ok := containerKind(b); ok {
+		cross, main = c.CrossAlign.Get(), c.MainAlign.Get()
+	}
+	if e.rtl {
+		switch cross {
+		case "start":
+			cross = "end"
+		case "end":
+			cross = "start"
+		}
+	}
+	type drawerPanel struct {
+		side string
+		b    *tree.NodeBase
+		w    float64
+	}
+	var panels []drawerPanel
+	for _, side := range []string{tree.DrawerSideLeading, tree.DrawerSideTrailing} {
+		p := dw.PanelBase(side)
+		pw := 0.0
+		if p != nil && p.TakesSpace() {
+			pw, _ = e.natural(p, innerW, innerH)
+			if v := p.Width(); v >= 0 {
+				pw = v
+			}
+			if pw > innerW {
+				pw = innerW
+			}
+			if pw < 0 {
+				pw = 0
+			}
+			panels = append(panels, drawerPanel{side: side, b: p, w: pw})
+		}
+		dw.SetPanelWidth(side, pw)
+	}
+	dw.MarkMeasured()
+	progress := dw.EffectiveProgress()
+	contentX, contentW := innerX, innerW
+	if dw.IsResize() {
+		side := dw.ActiveSide()
+		for _, p := range panels {
+			if p.side == side && p.w > 0 {
+				visible := minf(maxf(progress, 0), 1) * p.w
+				contentW = maxf(innerW-visible, 0)
+				if dw.PanelOnLeft(side) {
+					contentX = innerX + visible
+				}
+				break
+			}
+		}
+	}
+	for _, k := range kids {
+		if dw.SideOf(k) != "" {
+			continue
+		}
+		mw, mh := e.natural(k, contentW, innerH)
+		cw, ch := mw, mh
+		if v := k.Width(); v >= 0 {
+			cw = v
+		}
+		if v := k.Height(); v >= 0 {
+			ch = v
+		}
+		if k.Width() < 0 {
+			cw = contentW
+		}
+		if k.Height() < 0 {
+			ch = innerH
+		}
+		a, b2 := k.AlignSelf(), k.AlignSelf()
+		if a == "" {
+			a, b2 = cross, main
+		}
+		me := k.MarginEdges()
+		r := tree.Rect{
+			X: contentX + crossAlign(a, contentW, cw) + me.Left,
+			Y: innerY + crossAlign(b2, innerH, ch) + me.Top,
+			W: cw, H: ch,
+		}
+		k.SetBounds(r)
+		e.children(k, cw, ch)
+	}
+	for _, p := range panels {
+		x := innerX
+		if !dw.PanelOnLeft(p.side) {
+			x = innerX + innerW - p.w
+		}
+		p.b.SetBounds(tree.Rect{X: x, Y: innerY, W: p.w, H: innerH})
+		e.children(p.b, p.w, innerH)
 	}
 }
 
@@ -1876,6 +2008,9 @@ func (e *Engine) naturalSize(k *tree.NodeBase, availW, availH float64) (float64,
 		}
 		return w + pe.Left + pe.Right + be.Left + be.Right,
 			h + pe.Top + pe.Bottom + be.Top + be.Bottom
+	}
+	if dw, ok := k.Node().(*tree.DrawerWrapper); ok {
+		return e.drawerNatural(k, dw, availW, availH)
 	}
 	if k.Node().Kind() == "Popover" {
 		return e.popoverNatural(k, availW, availH)

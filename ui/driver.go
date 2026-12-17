@@ -476,6 +476,10 @@ func (a *App) frame() {
 	if a.win.tree.AdvanceAccordions(dt) {
 		a.needsFrame = true
 	}
+	// A drawer slides open or closed after a gesture or a Go call.
+	if a.win.tree.AdvanceDrawers(dt) {
+		a.needsFrame = true
+	}
 	// A role may just have given an SVG its colour, and Go may have changed it
 	// between frames. This runs before layout, so a changed src can still size.
 	a.syncSVGs()
