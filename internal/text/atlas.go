@@ -22,10 +22,9 @@ type Atlas struct {
 	// entries caches glyph placement by pack key.
 	entries map[GlyphKey]glyphEntry
 
-	// frame is the current paint pass, and stamp records the last one that used
-	// an entry. Compaction keeps only the entries stamped with frame.
+	// frame is the current paint pass; each entry remembers the last one that
+	// used it. Compaction keeps only the entries stamped with frame.
 	frame uint64
-	stamp map[GlyphKey]uint64
 
 	// shelf packing cursor.
 	penX, penY, shelfH int
@@ -61,7 +60,8 @@ type GlyphSlot struct {
 // pixels without rasterizing again.
 type glyphEntry struct {
 	GlyphSlot
-	face *Face
+	face  *Face
+	stamp uint64
 }
 
 // NewAtlas creates an empty atlas of w by h pixels.
@@ -71,7 +71,6 @@ func NewAtlas(w, h int) *Atlas {
 		W:       w,
 		H:       h,
 		entries: map[GlyphKey]glyphEntry{},
-		stamp:   map[GlyphKey]uint64{},
 	}
 }
 
@@ -107,14 +106,17 @@ func (a *Atlas) ShadowSlot(face *Face, gid uint16, blur int) (GlyphSlot, bool) {
 // slot is Slot for a glyph, or its shadow when blur is positive.
 func (a *Atlas) slot(face *Face, gid uint16, blur int) (GlyphSlot, bool) {
 	key := GlyphKey{Font: face.Tag(), Size: int(face.Size() * 4), GID: gid, Blur: blur}
-	a.stamp[key] = a.frame
 	if e, ok := a.entries[key]; ok {
+		if e.stamp != a.frame {
+			e.stamp = a.frame
+			a.entries[key] = e
+		}
 		return e.GlyphSlot, e.Rect.Dx() > 0
 	}
 	gimg, off, ok := face.Raster(gid)
 	if !ok || gimg.Rect.Dx() == 0 || gimg.Rect.Dy() == 0 {
 		// Cache the miss so a space does not rasterize every frame.
-		a.entries[key] = glyphEntry{}
+		a.entries[key] = glyphEntry{stamp: a.frame}
 		return GlyphSlot{}, false
 	}
 	if blur > 0 {
@@ -147,7 +149,7 @@ func (a *Atlas) place(key GlyphKey, face *Face, gimg image.Gray, off image.Point
 	}
 	a.blit(rect, gimg)
 	a.Dirty = a.Dirty.Union(rect)
-	a.entries[key] = glyphEntry{GlyphSlot: GlyphSlot{Rect: rect, Offset: off}, face: face}
+	a.entries[key] = glyphEntry{GlyphSlot: GlyphSlot{Rect: rect, Offset: off}, face: face, stamp: a.frame}
 	return GlyphSlot{Rect: rect, Offset: off}, true
 }
 
@@ -189,9 +191,8 @@ func (a *Atlas) compact() bool {
 		if e.Rect.Dx() == 0 {
 			continue // a cached miss such as a space
 		}
-		if a.stamp[key] != a.frame {
+		if e.stamp != a.frame {
 			delete(a.entries, key)
-			delete(a.stamp, key)
 			continue
 		}
 		live[key] = e

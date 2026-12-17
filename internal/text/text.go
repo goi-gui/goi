@@ -32,29 +32,61 @@ type Face struct {
 	shaper shaping.HarfbuzzShaper
 	// adv caches the advance of a run. Layout wraps text by measuring growing
 	// prefixes, so without this every frame re-shapes the same strings and a
-	// full relayout costs milliseconds. Cleared when it grows past a bound.
-	adv map[string]float64
-	// shaped caches whole shaping results, glyphs included. Every repaint runs
-	// through Shape for each text run, and shaping a short line costs ~20us, so
-	// an unchanged page would otherwise pay milliseconds per frame just to
-	// re-shape the same strings. The results are read-only to every caller.
-	shaped map[string]shaping.Output
-	// runs caches ShapeRuns, which is what a repaint asks for every text op.
-	// Without it every frame re-shapes every visible line: Shape's cache never
-	// sees the call, because the renderer needs the per-face split.
-	runs map[string][]ShapedRun
+	// full relayout costs milliseconds.
+	adv      map[string]float64
+	advOrder []string
+	advNext  int
+	// runs caches ShapeRuns, which is what layout, repaint and the renderer all
+	// ask for every text op. Without it every frame re-shapes every visible line.
+	runs      map[string][]ShapedRun
+	runsOrder []string
+	runsNext  int
 	// carets caches shaped cluster maps per line string.
-	carets map[string]*ShapedCaretMap
+	carets      map[string]*ShapedCaretMap
+	caretsOrder []string
+	caretsNext  int
 	// emoji marks a colour-emoji face, whose glyphs are bitmaps rather than
 	// outlines; lib is the library that owns the fallback chain.
 	emoji bool
 	lib   *Library
 }
 
-// maxShapedRuns bounds the shaping cache. A page has far fewer distinct runs
-// than this; a design that exceeds it drops the whole map rather than growing
-// without limit, and the runs it still shows are re-shaped once.
+// maxShapedRuns bounds a cache. A page has far fewer distinct runs than this;
+// past the bound the oldest entry goes so the working set stays cached instead
+// of the whole map being dropped.
 const maxShapedRuns = 512
+
+// maxAdvEntries bounds the advance cache, which holds only a string and a
+// float, so it can be larger than the shaping cache.
+const maxAdvEntries = 2048
+
+// maxFaces bounds the per-size faces one library keeps. A zoom or a font-size
+// animation can visit many sizes; the oldest face (with its shaping caches) is
+// evicted instead of growing without limit.
+const maxFaces = 128
+
+// cachePut inserts key in m and evicts the oldest key once the map is full, so
+// a working set larger than the cache keeps its recent entries.
+func cachePut[V any](m map[string]V, order *[]string, next *int, key string, val V, max int) map[string]V {
+	if m == nil {
+		m = make(map[string]V)
+		*order = (*order)[:0]
+		*next = 0
+	}
+	if len(m) >= max {
+		if len(*order) < max {
+			*order = append(*order, key)
+		} else {
+			delete(m, (*order)[*next])
+			(*order)[*next] = key
+			*next = (*next + 1) % max
+		}
+	} else if len(*order) < max {
+		*order = append(*order, key)
+	}
+	m[key] = val
+	return m
+}
 
 // Library holds the registered fonts and the glyph atlas. Create one per app.
 type Library struct {
@@ -76,6 +108,8 @@ type Library struct {
 	emojiOnce  sync.Once
 	emojiErr   error
 	faces      map[faceKey]*Face
+	faceOrder  []faceKey
+	faceNext   int
 	atlas      *Atlas
 	// front is a small direct-mapped cache in front of faces. A page uses a
 	// handful of sizes and asks for each of them hundreds of times per pass, and
@@ -183,9 +217,12 @@ type faceSlot struct {
 	f   *Face
 }
 
-// NewLibrary returns a library with Roboto and Material Symbols loaded.
+// NewLibrary returns a library whose embedded fonts are parsed on first use.
+// Parsing all of them up front cost ~54ms and ~85k allocations before the first
+// frame; a design usually touches only a few weights and never the terminal
+// face unless it draws one.
 func NewLibrary() *Library {
-	l := &Library{
+	return &Library{
 		fonts:     map[Weight]*font.Face{},
 		families:  map[string]familyFace{},
 		familyTag: 16, // 0..15 are the built-in weights and the icon font
@@ -195,35 +232,69 @@ func NewLibrary() *Library {
 		// app, most of it never touched.
 		atlas: NewAtlas(1024, 1024),
 	}
-	load := func(w Weight, data []byte) {
-		if len(data) == 0 {
-			return
-		}
-		if f, err := font.ParseTTF(bytes.NewReader(data)); err == nil {
-			l.fonts[w] = f
-		}
+}
+
+// weightLocked parses an embedded Roboto weight on first use. The caller holds
+// l.mu.
+func (l *Library) weightLocked(w Weight) *font.Face {
+	if f := l.fonts[w]; f != nil {
+		return f
 	}
-	load(WeightLight, robotoLight)
-	load(WeightRegular, robotoRegular)
-	load(WeightMedium, robotoMedium)
-	load(WeightBold, robotoBold)
-	load(WeightBlack, robotoBlack)
+	var data []byte
+	switch w {
+	case WeightLight:
+		data = robotoLight
+	case WeightRegular:
+		data = robotoRegular
+	case WeightMedium:
+		data = robotoMedium
+	case WeightBold:
+		data = robotoBold
+	case WeightBlack:
+		data = robotoBlack
+	default:
+		return nil
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	f, err := font.ParseTTF(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	l.fonts[w] = f
+	return f
+}
+
+// iconLocked parses Material Symbols (outlined or filled) on first use.
+func (l *Library) iconLocked(filled bool) *font.Face {
+	if filled {
+		if l.iconFilled != nil {
+			return l.iconFilled
+		}
+		if f, err := font.ParseTTF(bytes.NewReader(materialSymbolsFilled)); err == nil {
+			l.iconFilled = f
+		}
+		return l.iconFilled
+	}
+	if l.icon != nil {
+		return l.icon
+	}
 	if f, err := font.ParseTTF(bytes.NewReader(materialSymbols)); err == nil {
 		l.icon = f
 	}
-	if f, err := font.ParseTTF(bytes.NewReader(materialSymbolsFilled)); err == nil {
-		l.iconFilled = f
+	return l.icon
+}
+
+// ensureRobotoMonoLocked adds the built-in monospace family on first use.
+func (l *Library) ensureRobotoMonoLocked() {
+	if _, ok := l.families["Roboto Mono"]; ok || len(robotoMono) == 0 {
+		return
 	}
-	// A monospace family for terminals and code-like content. It is a built-in
-	// family, so a design writes `fontFamily: "Roboto Mono"` like any other.
-	if len(robotoMono) > 0 {
-		if f, err := font.ParseTTF(bytes.NewReader(robotoMono)); err == nil {
-			l.families["Roboto Mono"] = familyFace{face: f, tag: l.familyTag}
-			l.familyTag += 2
-		}
+	if f, err := font.ParseTTF(bytes.NewReader(robotoMono)); err == nil {
+		l.families["Roboto Mono"] = familyFace{face: f, tag: l.familyTag}
+		l.familyTag += 2
 	}
-	registerTerminalFont(l)
-	return l
 }
 
 // ensureEmoji parses the embedded colour font once. A failure is not fatal:
@@ -236,11 +307,19 @@ func (l *Library) ensureEmoji() {
 	})
 }
 
-// HasFont reports whether Roboto parsed.
-func (l *Library) HasFont() bool { return l.fonts[WeightRegular] != nil }
+// HasFont reports whether Roboto can be parsed.
+func (l *Library) HasFont() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.weightLocked(WeightRegular) != nil
+}
 
-// HasIcons reports whether Material Symbols parsed.
-func (l *Library) HasIcons() bool { return l.icon != nil }
+// HasIcons reports whether Material Symbols can be parsed.
+func (l *Library) HasIcons() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.iconLocked(false) != nil
+}
 
 // RegisterFont adds a font at a weight, replacing the embedded one.
 func (l *Library) RegisterFont(weight Weight, data []byte) error {
@@ -522,7 +601,7 @@ func (l *Library) SetFamilyResolver(fn func(string)) {
 // ensureFamily gives the resolver a chance to register family before a face is
 // built. Roboto and Roboto Mono are built in, so they never need a lookup.
 func (l *Library) ensureFamily(family string) {
-	if family == "" || family == "Roboto" || family == "Roboto Mono" {
+	if family == "" || family == "Roboto" || family == "Roboto Mono" || family == TerminalFamily() {
 		return
 	}
 	l.mu.Lock()
@@ -601,6 +680,12 @@ func (l *Library) face(size float64, weight Weight, icon, filled, italic bool, f
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if family == "Roboto Mono" {
+		l.ensureRobotoMonoLocked()
+	}
+	if family == TerminalFamily() {
+		ensureTerminalFontLocked(l)
+	}
 	if icon {
 		italic = false
 		family = ""
@@ -633,17 +718,17 @@ func (l *Library) face(size float64, weight Weight, icon, filled, italic bool, f
 			}
 		}
 	} else if icon && filled {
-		src = l.iconFilled
+		src = l.iconLocked(true)
 		tag = 6
 		if src == nil {
 			// A build without the filled instance still draws the icon.
-			src, tag = l.icon, 3
+			src, tag = l.iconLocked(false), 3
 		}
 	} else if icon {
-		src = l.icon
+		src = l.iconLocked(false)
 		tag = 3
 	} else {
-		src = l.fonts[weight]
+		src = l.weightLocked(weight)
 		tag = 0
 		switch weight {
 		case WeightLight:
@@ -656,7 +741,7 @@ func (l *Library) face(size float64, weight Weight, icon, filled, italic bool, f
 			tag = 5
 		}
 		if src == nil {
-			src = l.fonts[WeightRegular]
+			src = l.weightLocked(WeightRegular)
 			tag = 0
 		}
 		if italic {
@@ -672,7 +757,7 @@ func (l *Library) face(size float64, weight Weight, icon, filled, italic bool, f
 		return f
 	}
 	f := &Face{font: src, tag: tag, size: size, upem: float32(src.Upem()), italic: syntheticItalic, lib: l}
-	l.faces[key] = f
+	l.putFaceLocked(key, f)
 	*slot = faceSlot{key: key, f: f}
 	return f
 }
@@ -682,6 +767,23 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// putFaceLocked stores f in the face cache, evicting the oldest face once the
+// cache is full. The caller holds l.mu.
+func (l *Library) putFaceLocked(key faceKey, f *Face) {
+	if _, ok := l.faces[key]; !ok {
+		if len(l.faceOrder) < maxFaces {
+			l.faceOrder = append(l.faceOrder, key)
+		} else {
+			old := l.faceOrder[l.faceNext]
+			delete(l.faces, old)
+			l.faceOrder[l.faceNext] = key
+			l.faceNext = (l.faceNext + 1) % maxFaces
+			l.front = [4]faceSlot{}
+		}
+	}
+	l.faces[key] = f
 }
 
 // Tag returns the font identity used in atlas keys.
@@ -699,14 +801,18 @@ func (f *Face) Size() float64 { return f.size }
 // them with the paragraph's base direction. Caret and selection geometry for
 // the same runs lives in bidi_caret.go so paint and input share one mapping.
 func (f *Face) Shape(s string) shaping.Output {
-	if out, ok := f.shaped[s]; ok {
-		return out
+	runs := f.ShapeRuns(s)
+	if len(runs) == 0 {
+		return shaping.Output{Size: fixed.Int26_6(f.size * 64)}
 	}
-	out := f.shape(s)
-	if f.shaped == nil || len(f.shaped) >= maxShapedRuns {
-		f.shaped = make(map[string]shaping.Output)
+	if len(runs) == 1 {
+		return runs[0].Output
 	}
-	f.shaped[s] = out
+	out := shaping.Output{Size: fixed.Int26_6(f.size * 64)}
+	for _, r := range runs {
+		out.Advance += r.Output.Advance
+		out.Glyphs = append(out.Glyphs, r.Output.Glyphs...)
+	}
 	return out
 }
 
@@ -774,10 +880,7 @@ func (f *Face) ShapeRuns(s string) []ShapedRun {
 			offset += len(seg.text)
 		}
 	}
-	if f.runs == nil || len(f.runs) >= maxShapedRuns {
-		f.runs = make(map[string][]ShapedRun)
-	}
-	f.runs[s] = out
+	f.runs = cachePut(f.runs, &f.runsOrder, &f.runsNext, s, out, maxShapedRuns)
 	return out
 }
 
@@ -816,54 +919,6 @@ func (f *Face) splitFont(s string) []fontSeg {
 type fontSeg struct {
 	text  string
 	emoji bool
-}
-
-// shapeBidi shapes one face's stretch, honouring its runs' directions.
-func (f *Face) shapeBidi(s string) shaping.Output {
-	runs := splitBidi(s)
-	if len(runs) == 1 && !runs[0].rtl {
-		return f.shapeRun(s, di.DirectionLTR, runs[0].script)
-	}
-	out := shaping.Output{Size: fixed.Int26_6(f.size * 64)}
-	chunks := make([][]shaping.Glyph, 0, len(runs))
-	for _, r := range runs {
-		dir := di.DirectionLTR
-		if r.rtl {
-			dir = di.DirectionRTL
-		}
-		sub := f.shapeRun(r.text, dir, r.script)
-		chunks = append(chunks, sub.Glyphs)
-		out.Advance += sub.Advance
-	}
-	// Runs are built in logical order. A right-to-left paragraph lays them out
-	// from the right, so the run order flips; glyphs inside a run are already in
-	// visual order from the shaper.
-	if baseDirection(s) {
-		for i, j := 0, len(chunks)-1; i < j; i, j = i+1, j-1 {
-			chunks[i], chunks[j] = chunks[j], chunks[i]
-		}
-	}
-	for _, c := range chunks {
-		out.Glyphs = append(out.Glyphs, c...)
-	}
-	return out
-}
-
-// shape runs the shaper; Shape caches the result. Emoji fallback is folded in,
-// so a width measured here matches what ShapeRuns reports for the same line.
-func (f *Face) shape(s string) shaping.Output {
-	if f.lib != nil && f.lib.emoji != nil && !f.emoji {
-		runs := f.ShapeRuns(s)
-		if len(runs) > 1 {
-			out := shaping.Output{Size: fixed.Int26_6(f.size * 64)}
-			for _, r := range runs {
-				out.Advance += r.Output.Advance
-				out.Glyphs = append(out.Glyphs, r.Output.Glyphs...)
-			}
-			return out
-		}
-	}
-	return f.shapeBidi(s)
 }
 
 // bidiRun is one stretch of text with a single direction and script.
@@ -916,14 +971,7 @@ func (f *Face) advance(s string) float64 {
 		return w
 	}
 	w := float64(f.Shape(s).Advance) / 64
-	// The bound is a memory cap, not a speed one: every entry is a prefix string
-	// a wrap measured once, and the wrap caches upstream mean a page rarely asks
-	// for the same prefix twice. 2048 keeps a long page fast without holding
-	// thousands of dead strings per face.
-	if f.adv == nil || len(f.adv) > 2048 {
-		f.adv = make(map[string]float64)
-	}
-	f.adv[s] = w
+	f.adv = cachePut(f.adv, &f.advOrder, &f.advNext, s, w, maxAdvEntries)
 	return w
 }
 

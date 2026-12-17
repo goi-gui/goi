@@ -125,10 +125,7 @@ func (f *Face) CaretMap(s string) *ShapedCaretMap {
 		}
 	}
 	m.width = pen
-	if f.carets == nil || len(f.carets) >= maxShapedRuns {
-		f.carets = make(map[string]*ShapedCaretMap)
-	}
-	f.carets[s] = m
+	f.carets = cachePut(f.carets, &f.caretsOrder, &f.caretsNext, s, m, maxShapedRuns)
 	return m
 }
 

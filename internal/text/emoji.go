@@ -41,7 +41,7 @@ func (l *Library) EmojiFace(size float64) *Face {
 		return f
 	}
 	f := &Face{font: l.emoji, tag: 16, size: size, upem: float32(l.emoji.Upem()), emoji: true, lib: l}
-	l.faces[key] = f
+	l.putFaceLocked(key, f)
 	return f
 }
 

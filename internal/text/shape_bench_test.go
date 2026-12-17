@@ -8,6 +8,12 @@ import (
 // shapeCases is a page worth of distinct runs, plus one repeated: the second
 // benchmark is the loop the renderer actually runs, and the first is what it
 // would cost without the cache.
+func resetShapeCache(f *Face) {
+	f.runs = nil
+	f.runsOrder = nil
+	f.runsNext = 0
+}
+
 func shapeStrings(n int) []string {
 	out := make([]string, n)
 	for i := range out {
@@ -25,7 +31,7 @@ func BenchmarkShapeDistinct(b *testing.B) {
 	// One more than the cache holds, so every iteration really shapes.
 	for i := 0; i < b.N; i++ {
 		s := strs[i%len(strs)]
-		f.shaped = nil
+		resetShapeCache(f)
 		f.Shape(s)
 	}
 }
@@ -59,8 +65,8 @@ func TestShapeIsCachedAndStable(t *testing.T) {
 		t.Fatal("no glyphs")
 	}
 	fresh := lib.Face(14, WeightRegular)
-	fresh.shaped = nil
-	again := fresh.shape("Hello world")
+	resetShapeCache(fresh)
+	again := fresh.Shape("Hello world")
 	if again.Advance != first.Advance || len(again.Glyphs) != len(first.Glyphs) {
 		t.Fatalf("cached shape differs from a fresh one")
 	}
@@ -74,7 +80,7 @@ func BenchmarkShapeRunsDistinct(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		s := strs[i%len(strs)]
-		f.runs = nil
+		resetShapeCache(f)
 		f.ShapeRuns(s)
 	}
 }
@@ -90,6 +96,27 @@ func BenchmarkShapeRunsCached(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		f.ShapeRuns(strs[i%len(strs)])
+	}
+}
+
+// TestShapeCacheEvictsOldest guards the bounded cache: once a face has more
+// than maxShapedRuns lines, the newest stay cached instead of the whole map
+// being dropped (which made a long page re-shape every line each frame).
+func TestShapeCacheEvictsOldest(t *testing.T) {
+	lib := NewLibrary()
+	f := lib.Face(14, WeightRegular)
+	strs := shapeStrings(maxShapedRuns + 1)
+	for _, s := range strs {
+		f.ShapeRuns(s)
+	}
+	if len(f.runs) != maxShapedRuns {
+		t.Fatalf("cache holds %d entries, want %d", len(f.runs), maxShapedRuns)
+	}
+	last := strs[len(strs)-1]
+	first := f.runs[last]
+	again := f.ShapeRuns(last)
+	if len(again) != len(first) || &again[0].Output.Glyphs[0] != &first[0].Output.Glyphs[0] {
+		t.Fatal("the newest line was not kept in the cache")
 	}
 }
 
