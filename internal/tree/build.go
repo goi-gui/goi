@@ -41,6 +41,8 @@ type Tree struct {
 	// drawers lists the drawer wrappers whose slide the frame steps; a removed
 	// one is pruned on the next step.
 	drawers []*DrawerWrapper
+	// routers lists the routers whose swipe snap the frame steps.
+	routers []*Router
 	// semanticSeq assigns the stable ids an accessibility tree exposes.
 	semanticSeq int
 	// removeOnExit collects nodes whose out finished on the frame it ended, so
@@ -500,6 +502,9 @@ func (t *Tree) build(el *syntax.Element, parent *NodeBase, hooks *Hooks) (Node, 
 	if dw, ok := n.(*DrawerWrapper); ok {
 		t.drawers = append(t.drawers, dw)
 	}
+	if r, ok := n.(*Router); ok {
+		t.routers = append(t.routers, r)
+	}
 	// A select draws its list outside its own box, so the branch that holds it
 	// paints above the siblings written after it, the way a popover panel does.
 	if _, ok := n.(*Select); ok {
@@ -927,10 +932,11 @@ func newNode(name string) Node {
 			return &TreeView{Container: c}
 		case "Router":
 			return &Router{
-				Container:  c,
-				Path:       newProp(nil, "path", DirtyLayout, "/"),
-				Transition: newProp(nil, "pageTransition", DirtyPaint, "fade"),
-				Duration:   newProp(nil, "duration", DirtyPaint, DefaultPageTransitionDuration),
+				Container:     c,
+				Path:          newProp(nil, "path", DirtyLayout, "/"),
+				Transition:    newProp(nil, "pageTransition", DirtyPaint, "fade"),
+				Duration:      newProp(nil, "duration", DirtyPaint, DefaultPageTransitionDuration),
+				SwipeDisabled: newProp(nil, "swipeDisabled", DirtyPaint, false),
 			}
 		case "Route":
 			return &Route{

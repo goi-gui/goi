@@ -272,6 +272,11 @@ func (a *App) frame() {
 	if backRequested.Swap(false) && d.input != nil {
 		d.input.back()
 	}
+	if d.input != nil {
+		for _, ev := range takeSystemBackEvents() {
+			d.input.systemBack(ev)
+		}
+	}
 	if imeHidden.Swap(false) && d.input != nil {
 		d.input.blurField()
 	}
@@ -478,6 +483,9 @@ func (a *App) frame() {
 	}
 	// A drawer slides open or closed after a gesture or a Go call.
 	if a.win.tree.AdvanceDrawers(dt) {
+		a.needsFrame = true
+	}
+	if a.win.tree.AdvanceRouterSwipes(dt) {
 		a.needsFrame = true
 	}
 	// A role may just have given an SVG its colour, and Go may have changed it

@@ -6,6 +6,7 @@
 // Insets and window state. Values are in device pixels, matching the Android
 // activity's SetSystemInsets contract.
 void goi_ios_install_keyboard(void);
+void goi_ios_install_back_gesture(void *uiwindow);
 void goi_ios_get_insets(void *uiwindow, double *left, double *top, double *right, double *bottom,
                         double *ime, int *keyboard_just_hidden, double *text_scale);
 void goi_ios_set_status_bar(int light_status);

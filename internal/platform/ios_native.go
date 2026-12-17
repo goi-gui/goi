@@ -25,7 +25,8 @@ func iosGetInsets(window unsafe.Pointer) (left, top, right, bottom, ime, textSca
 	return float64(l), float64(t), float64(r), float64(b), float64(i), float64(ts), hid != 0
 }
 
-func iosInstallKeyboard() { C.goi_ios_install_keyboard() }
+func iosInstallKeyboard()                      { C.goi_ios_install_keyboard() }
+func iosInstallBackGesture(win unsafe.Pointer) { C.goi_ios_install_back_gesture(win) }
 func iosSetStatusBar(light bool) {
 	C.goi_ios_set_status_bar(iosCBool(light))
 }

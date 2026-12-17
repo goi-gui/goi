@@ -134,6 +134,72 @@ void goi_ios_install_keyboard(void) {
                     usingBlock:^(NSNotification *note) { goiIosMemoryWarning(); }];
 }
 
+// --- Interactive edge-back gesture ----------------------------------------
+
+@interface GoiBackGestureTarget : NSObject <UIGestureRecognizerDelegate>
+@property (nonatomic, assign) int edge;
+@end
+
+@implementation GoiBackGestureTarget
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer {
+    UIWindow *window = recognizer.view.window;
+    if (window == nil) return NO;
+    BOOL rtl = window.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    return self.edge == 1 ? rtl : !rtl;
+}
+- (void)handleBackGesture:(UIScreenEdgePanGestureRecognizer *)recognizer {
+    UIView *view = recognizer.view;
+    if (view == nil) return;
+    switch (recognizer.state) {
+        case UIGestureRecognizerStateBegan:
+            goiIosBackStart(self.edge);
+            break;
+        case UIGestureRecognizerStateChanged: {
+            CGFloat width = view.bounds.size.width;
+            CGFloat dx = [recognizer translationInView:view].x;
+            if (self.edge == 1) dx = -dx;
+            double progress = width > 0 ? (double)(dx / width) : 0;
+            if (progress < 0) progress = 0;
+            if (progress > 1) progress = 1;
+            goiIosBackProgress(progress);
+            break;
+        }
+        case UIGestureRecognizerStateEnded:
+            goiIosBackInvoke();
+            break;
+        case UIGestureRecognizerStateCancelled:
+        case UIGestureRecognizerStateFailed:
+            goiIosBackCancel();
+            break;
+        default:
+            break;
+    }
+}
+@end
+
+void goi_ios_install_back_gesture(void *uiwindow) {
+    static BOOL installed = NO;
+    if (installed || uiwindow == NULL) return;
+    UIWindow *window = (__bridge UIWindow *)uiwindow;
+    if (![window isKindOfClass:[UIWindow class]]) return;
+    UIView *view = window.rootViewController.view;
+    if (view == nil) view = window;
+    if (view == nil) return;
+    installed = YES;
+    for (int edge = 0; edge < 2; edge++) {
+        UIScreenEdgePanGestureRecognizer *g =
+            [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:nil action:nil];
+        g.edges = edge == 0 ? UIRectEdgeLeft : UIRectEdgeRight;
+        g.cancelsTouchesInView = NO;
+        GoiBackGestureTarget *target = [[GoiBackGestureTarget alloc] init];
+        target.edge = edge;
+        [g addTarget:target action:@selector(handleBackGesture:)];
+        g.delegate = target;
+        objc_setAssociatedObject(g, "goiBackTarget", target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [view addGestureRecognizer:g];
+    }
+}
+
 void goi_ios_get_insets(void *uiwindow, double *left, double *top, double *right, double *bottom,
                         double *ime, int *keyboard_just_hidden, double *text_scale) {
     if (left) *left = 0;

@@ -144,6 +144,7 @@ type enterExitState struct {
 	entering bool
 	leaving  bool
 	stepped  bool
+	scrub    bool
 
 	delay, dur time.Duration
 	easing     string
@@ -403,6 +404,30 @@ func (t *Tree) AdvanceSpace(dt float64) bool {
 	return running
 }
 
+// scrubEffect drives a node's effect paint from an external progress, used by
+// a Router swipe. The timed effect pass leaves a scrubbed node alone.
+func (b *NodeBase) scrubEffect(dx, dy, scale, opacity float64) {
+	b.listEnterExit()
+	ee := &b.ee
+	ee.scrub = true
+	ee.active = true
+	ee.entering = false
+	ee.leaving = false
+	ee.dx, ee.dy, ee.scale, ee.opacity = dx, dy, scale, opacity
+	b.mark(DirtyPaint)
+}
+
+// endScrub hands a node's paint back to normal, with its visibility settled.
+func (b *NodeBase) endScrub(visible bool) {
+	ee := &b.ee
+	ee.scrub = false
+	ee.active, ee.entering, ee.leaving, ee.pendingIn = false, false, false, false
+	b.resetPaint()
+	ee.synced = true
+	ee.lastVisible = visible
+	b.mark(DirtyPaint)
+}
+
 // resetPaint puts the effect back at the identity transform.
 func (b *NodeBase) resetPaint() {
 	b.ee.opacity, b.ee.scale = 1, 1
@@ -429,6 +454,9 @@ func (t *Tree) SyncEnterExit() bool {
 	for _, b := range t.enterExitNodes {
 		vis := b.visible.Get()
 		ee := &b.ee
+		if ee.scrub {
+			continue
+		}
 		if t.ReducedMotion() {
 			if !ee.synced {
 				ee.synced, ee.lastVisible = true, vis
@@ -596,6 +624,9 @@ func (t *Tree) AdvanceEnterExit(dt float64) bool {
 	if t.ReducedMotion() {
 		for _, b := range t.enterExitNodes {
 			ee := &b.ee
+			if ee.scrub {
+				continue
+			}
 			if !ee.active && !ee.leaving && !ee.pendingIn {
 				continue
 			}
@@ -609,6 +640,9 @@ func (t *Tree) AdvanceEnterExit(dt float64) bool {
 	}
 	for _, b := range t.enterExitNodes {
 		ee := &b.ee
+		if ee.scrub {
+			continue
+		}
 		if ee.pendingIn {
 			ee.pendingIn = false
 			b.beginEnter()

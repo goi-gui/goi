@@ -558,6 +558,10 @@ func patchAndroidManifest(path string, permissions []string, orientation, scheme
 		patched = strings.Replace(patched, "<application",
 			"<application\n        android:extractNativeLibs=\"true\"", 1)
 	}
+	if !strings.Contains(patched, "android:enableOnBackInvokedCallback=") {
+		patched = strings.Replace(patched, "<application",
+			"<application\n        android:enableOnBackInvokedCallback=\"true\"", 1)
+	}
 	if !strings.Contains(patched, "android:icon=") {
 		patched = strings.Replace(patched, "<application",
 			"<application\n        android:icon=\"@mipmap/ic_launcher\"\n        android:roundIcon=\"@mipmap/ic_launcher\"", 1)

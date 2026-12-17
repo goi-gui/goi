@@ -30,6 +30,7 @@ func applyIOSInsets(p *Window) {
 	if win == nil {
 		return
 	}
+	iosInstallBackGesture(win)
 	left, top, right, bottom, ime, ts, hidden := iosGetInsets(win)
 	curL, curT, curR, curB := SystemInsets()
 	if math.Abs(left-curL) > 0.01 || math.Abs(top-curT) > 0.01 ||

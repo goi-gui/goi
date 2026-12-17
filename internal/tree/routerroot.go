@@ -78,6 +78,10 @@ func (t *Tree) callRouterMethod(r *Router, method string, args []any) {
 		if path, ok := arg(); ok {
 			r.Reset(path)
 		}
+	case "replaceAll":
+		if path, ok := arg(); ok {
+			r.ReplaceAll(path)
+		}
 	case "openURL":
 		if path, ok := arg(); ok {
 			r.OpenURL(path)

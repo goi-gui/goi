@@ -146,3 +146,23 @@ func decodeIOSPaths(raw string) []string {
 	}
 	return paths
 }
+
+//export goiIosBackStart
+func goiIosBackStart(edge C.int) {
+	EmitSystemBack(SystemBackStart, 0, int(edge))
+}
+
+//export goiIosBackProgress
+func goiIosBackProgress(progress C.double) {
+	EmitSystemBack(SystemBackProgress, float64(progress), 0)
+}
+
+//export goiIosBackCancel
+func goiIosBackCancel() {
+	EmitSystemBack(SystemBackCancel, 0, 0)
+}
+
+//export goiIosBackInvoke
+func goiIosBackInvoke() {
+	EmitSystemBack(SystemBackInvoke, 0, 0)
+}

@@ -290,6 +290,25 @@ type interactor struct {
 	drawerMoved         bool
 	drawerScrim         bool
 
+	// Router swipe state: the router under the press, where it started, the
+	// locked direction sign, and the horizontal release velocity.
+	routerNode          *tree.Router
+	routerHit           tree.Node
+	routerStartX        float64
+	routerStartY        float64
+	routerStartProgress float64
+	routerSign          float64
+	routerMoved         bool
+	routerVel           float64
+	routerVelAt         time.Time
+	routerLastX         float64
+	routerLastAt        time.Time
+
+	// Native system back gesture: whether the platform owns a back gesture
+	// and the router whose pages it is scrubbing, if any.
+	systemBackActive bool
+	systemBackRouter *tree.Router
+
 	// RefreshIndicator state: the wrapper being pulled and the one whose
 	// spinner is running after release.
 	refreshPull *tree.RefreshIndicator
@@ -416,6 +435,9 @@ func (i *interactor) resetPointerState() {
 	}
 	i.drawerNode, i.drawerMoved, i.drawerScrim = nil, false, false
 	i.drawerHit, i.drawerDir = nil, 0
+	i.routerNode, i.routerHit = nil, nil
+	i.routerMoved = false
+	i.routerVel, i.routerVelAt = 0, time.Time{}
 	i.refreshPull = nil
 	i.gestureDown, i.gesturePanned, i.gestureLong = false, false, false
 	i.resizeCol = nil
@@ -1059,6 +1081,9 @@ func (i *interactor) MouseMove(x, y float64) {
 	if i.dismissMove(x, y) {
 		return
 	}
+	if i.routerMove(x, y) {
+		return
+	}
 	if i.drawerMove(x, y) {
 		return
 	}
@@ -1663,6 +1688,15 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 		}
 	}
 	if button == 0 {
+		if r := routerAt(hit); r != nil {
+			i.routerNode = r
+			i.routerHit = hit
+			i.routerStartX, i.routerStartY = x, y
+			i.routerStartProgress = 0
+			i.routerMoved = false
+			i.routerVel, i.routerVelAt = 0, time.Time{}
+			i.routerLastX, i.routerLastAt = x, time.Now()
+		}
 		if dw := drawerWrapperAt(hit); dw != nil && !drawerSwipeBlocked(hit, dw) {
 			i.drawerNode = dw
 			i.drawerHit = hit
@@ -1895,6 +1929,7 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 // bites: every later move would drag the page as if the button were still down.
 func (i *interactor) endPress() {
 	i.finishDismiss()
+	i.finishRouter()
 	i.finishDrawer()
 	i.finishRefresh()
 	if i.scrolled && i.scrollNode != nil {
@@ -4273,12 +4308,11 @@ func (i *interactor) back() {
 	}
 }
 
-// routerBack walks the visible routers and steps the first one that has a
-// history entry, so the phone's back button leaves a page before the app.
-func (i *interactor) routerBack() bool {
+// visibleBackRouter returns the first visible Router with an earlier entry.
+func visibleBackRouter(t *tree.Tree) *tree.Router {
 	var router *tree.Router
-	if i.tree != nil {
-		i.tree.WalkVisible(func(n tree.Node) {
+	if t != nil {
+		t.WalkVisible(func(n tree.Node) {
 			if router != nil {
 				return
 			}
@@ -4287,12 +4321,67 @@ func (i *interactor) routerBack() bool {
 			}
 		})
 	}
+	return router
+}
+
+// routerBack walks the visible routers and steps the first one that has a
+// history entry, so the phone's back button leaves a page before the app.
+func (i *interactor) routerBack() bool {
+	router := visibleBackRouter(i.tree)
 	if router == nil {
 		return false
 	}
 	router.Back()
 	i.markDirty()
 	return true
+}
+
+// systemBack applies one native back-gesture event. A Router that can go back
+// previews the move with the platform's progress; anything else falls back to
+// the ordinary back path when the system invokes it.
+func (i *interactor) systemBack(ev systemBackEvent) {
+	switch ev.kind {
+	case platform.SystemBackStart:
+		if i.systemBackActive {
+			return
+		}
+		i.systemBackActive = true
+		i.systemBackRouter = nil
+		if i.focus != nil || i.dragActive || i.dragCandidate != nil || openDrawerAt(i.tree) != nil {
+			return
+		}
+		if r := visibleBackRouter(i.tree); r != nil && r.StartSwipe(-1) {
+			i.systemBackRouter = r
+			i.markDirty()
+		}
+	case platform.SystemBackProgress:
+		if !i.systemBackActive || i.systemBackRouter == nil {
+			return
+		}
+		i.systemBackRouter.DragSwipe(ev.progress)
+		i.markDirty()
+	case platform.SystemBackCancel:
+		if !i.systemBackActive {
+			return
+		}
+		if r := i.systemBackRouter; r != nil {
+			r.FinishSwipe(false)
+		}
+		i.systemBackActive, i.systemBackRouter = false, nil
+		i.markDirty()
+	case platform.SystemBackInvoke:
+		was := i.systemBackActive
+		r := i.systemBackRouter
+		i.systemBackActive, i.systemBackRouter = false, nil
+		if r != nil && r.SwipeDragging() {
+			r.FinishSwipe(true)
+			i.markDirty()
+			return
+		}
+		if was {
+			i.back()
+		}
+	}
 }
 
 // blurField drops a focused field after the platform took the keyboard away. The
@@ -5164,6 +5253,170 @@ func refreshIndicatorAt(n tree.Node) *tree.RefreshIndicator {
 		}
 	}
 	return nil
+}
+
+// routerAt returns the nearest Router at or above n.
+func routerAt(n tree.Node) *tree.Router {
+	for ; n != nil; n = n.Base().Parent() {
+		if r, ok := n.(*tree.Router); ok {
+			return r
+		}
+	}
+	return nil
+}
+
+// routerSwipeBlocked reports a horizontally scrolling control between the
+// press and the router: it owns the drag so a horizontal list still scrolls.
+func routerSwipeBlocked(hit tree.Node, r *tree.Router) bool {
+	for n := hit; n != nil && n.Base() != r.Base(); n = n.Base().Parent() {
+		ax := n.Base().ScrollAxis()
+		if (ax == tree.AxisX || ax == tree.AxisBoth) && n.Base().ScrollMaxFor(tree.AxisX) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// cancelRouterPress drops a router candidate without navigating.
+func (i *interactor) cancelRouterPress() {
+	i.routerNode, i.routerHit = nil, nil
+	i.routerMoved = false
+	i.routerVel, i.routerVelAt = 0, time.Time{}
+	i.routerSign = 0
+}
+
+// sampleRouterVel updates the horizontal release velocity after a pointer
+// move. The sign makes positive velocity mean "towards the target page".
+func (i *interactor) sampleRouterVel(x float64) {
+	now := time.Now()
+	dt := now.Sub(i.routerLastAt).Seconds()
+	if dt <= 0 {
+		dt = 1.0 / 120
+	} else if dt > 0.12 {
+		dt = 1.0 / 120
+		i.routerVel = 0
+	}
+	delta := (x - i.routerLastX) * i.routerSign
+	i.routerVel = delta / dt
+	i.routerVelAt = now
+	i.routerLastX, i.routerLastAt = x, now
+}
+
+// routerReleaseVel returns the velocity at release, or zero after a pause.
+func (i *interactor) routerReleaseVel() float64 {
+	if i.routerVelAt.IsZero() {
+		return 0
+	}
+	elapsed := time.Since(i.routerVelAt).Seconds()
+	if elapsed > 0.1 {
+		return 0
+	}
+	return i.routerVel * math.Exp(-elapsed/0.04)
+}
+
+// claimRouter cancels the press target and starts previewing the page move.
+func (i *interactor) claimRouter(sign float64) {
+	i.routerMoved = true
+	i.routerSign = sign
+	if target := i.pressed; target != nil {
+		target.Base().SetStatePressed(false)
+		target.Base().MarkDirty(tree.DirtyPaint)
+		if c := comp(target); c != nil && c.Pressed {
+			c.Pressed = false
+			c.Base().MarkDirty(tree.DirtyPaint)
+		}
+	}
+	i.pressed = nil
+	i.scrollNode = nil
+	i.dragging = false
+	i.scrolled = false
+	i.stopGestureTimer()
+	i.gesture, i.gestureNode, i.gestureDown = nil, nil, false
+	i.cancelDrawerPress()
+}
+
+// routerMove turns a horizontal press that left the slop into a Router swipe.
+func (i *interactor) routerMove(x, y float64) bool {
+	r := i.routerNode
+	if r == nil {
+		return false
+	}
+	if i.routerMoved && r.SwipeDisabled.Get() {
+		commit := r.SwipeProgress() >= tree.RouterSwipeThreshold
+		i.cancelRouterPress()
+		r.FinishSwipe(commit)
+		i.markDirty()
+		return true
+	}
+	if !i.routerMoved {
+		dx, dy := x-i.routerStartX, y-i.routerStartY
+		if math.Hypot(dx, dy) < gestureSlop {
+			return false
+		}
+		if dx == 0 || math.Abs(dx) < math.Abs(dy) {
+			i.cancelRouterPress()
+			return false
+		}
+		if routerSwipeBlocked(i.routerHit, r) {
+			i.cancelRouterPress()
+			return false
+		}
+		rtl := i.windowRTL()
+		dir := -1
+		if (dx > 0) == rtl {
+			dir = 1
+		}
+		if !r.StartSwipe(dir) {
+			i.cancelRouterPress()
+			return false
+		}
+		sign := 1.0
+		if dx < 0 {
+			sign = -1
+		}
+		i.claimRouter(sign)
+		i.routerLastX = i.routerStartX
+		i.routerVel = 0
+		if i.routerLastAt.IsZero() {
+			i.routerLastAt = time.Now()
+		}
+	}
+	r = i.routerNode
+	if r == nil {
+		return false
+	}
+	i.sampleRouterVel(x)
+	r = i.routerNode
+	if r == nil {
+		return false
+	}
+	w := absoluteRect(r).W
+	if w <= 0 {
+		return true
+	}
+	dx := (x - i.routerStartX) * i.routerSign
+	r.DragSwipe(i.routerStartProgress + dx/w)
+	i.markDirty()
+	return true
+}
+
+// finishRouter settles a released router swipe: a fast fling overrides the
+// share threshold, so a short flick can still navigate.
+func (i *interactor) finishRouter() {
+	r := i.routerNode
+	moved := i.routerMoved
+	vel := i.routerReleaseVel()
+	i.cancelRouterPress()
+	if r == nil || !moved || !r.SwipeDragging() {
+		return
+	}
+	p := r.SwipeProgress()
+	commit := p >= tree.RouterSwipeThreshold
+	if math.Abs(vel) >= tree.RouterFlingMinSpeed {
+		commit = vel > 0
+	}
+	r.FinishSwipe(commit)
+	i.markDirty()
 }
 
 // drawerWrapperAt returns the nearest DrawerWrapper at or above n.

@@ -167,7 +167,7 @@ var ScrollMethods = []string{
 
 // RouterMethods are the Router actions an event can call through the window's
 // `router` handle or a Router element's id, as in `router.push("/users")`.
-var RouterMethods = []string{"push", "replace", "back", "forward", "reset", "openURL"}
+var RouterMethods = []string{"push", "replace", "replaceAll", "back", "forward", "reset", "openURL"}
 
 // RouterMethod reports whether name is a Router action.
 func RouterMethod(name string) bool {
@@ -549,6 +549,7 @@ var elements = func() []Element {
 		{Name: "Hero", Children: true, Attrs: withCommon(
 			Prop{Name: "tag", Type: TypeString, Dirty: DirtyPaint, Default: ""},
 			Prop{Name: "duration", Type: TypeDuration, Dirty: DirtyPaint, Default: 300 * time.Millisecond},
+			Prop{Name: "swipeDisabled", Type: TypeBool, Dirty: DirtyPaint, Default: false},
 		)},
 		{Name: "GestureDetector", Children: true, Attrs: withCommon(
 			// dragHandle marks the detector a surrounding Draggable may be

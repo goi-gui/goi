@@ -1610,9 +1610,22 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
         handleIntent(getIntent());
 
         // Android 13 and newer route the back gesture through a dispatcher
-        // instead of onBackPressed; registering here makes the gesture and the
-        // key both arrive at the same place, where the app decides what to undo.
-        if (Build.VERSION.SDK_INT >= 33) {
+        // instead of onBackPressed; Android 14 adds the predictive progress
+        // callbacks, so a Router can follow the gesture before it commits.
+        if (Build.VERSION.SDK_INT >= 34) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    new android.window.OnBackAnimationCallback() {
+                        @Override public void onBackStarted(android.window.BackEvent e) {
+                            goiBackStart(e.getSwipeEdge());
+                        }
+                        @Override public void onBackProgressed(android.window.BackEvent e) {
+                            goiBackProgress(e.getProgress());
+                        }
+                        @Override public void onBackCancelled() { goiBackCancel(); }
+                        @Override public void onBackInvoked() { goiBackInvoke(); }
+                    });
+        } else if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
         }
@@ -1724,6 +1737,14 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     }
 
     private static native void goiBack();
+
+    private static native void goiBackStart(int edge);
+
+    private static native void goiBackProgress(float progress);
+
+    private static native void goiBackCancel();
+
+    private static native void goiBackInvoke();
 
     private static native void goiImeHidden();
 
