@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./goi-logo-simple.svg" alt="goi logo" width="120">
+  <img src="./goi-logo.svg" alt="goi logo" width="120">
 </p>
 
 <h1 align="center">goi</h1>
