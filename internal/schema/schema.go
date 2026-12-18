@@ -549,7 +549,6 @@ var elements = func() []Element {
 		{Name: "Hero", Children: true, Attrs: withCommon(
 			Prop{Name: "tag", Type: TypeString, Dirty: DirtyPaint, Default: ""},
 			Prop{Name: "duration", Type: TypeDuration, Dirty: DirtyPaint, Default: 300 * time.Millisecond},
-			Prop{Name: "swipeDisabled", Type: TypeBool, Dirty: DirtyPaint, Default: false},
 		)},
 		{Name: "GestureDetector", Children: true, Attrs: withCommon(
 			// dragHandle marks the detector a surrounding Draggable may be
@@ -625,6 +624,7 @@ var elements = func() []Element {
 			Prop{Name: "path", Type: TypeString, Dirty: DirtyLayout, Default: "/"},
 			Prop{Name: "pageTransition", Type: TypeEnum, Dirty: DirtyPaint, Enum: pageTransitionValues, Default: "fade"},
 			Prop{Name: "duration", Type: TypeDuration, Dirty: DirtyPaint, Default: 300 * time.Millisecond},
+			Prop{Name: "swipeDisabled", Type: TypeBool, Dirty: DirtyPaint, Default: false},
 		)},
 		{Name: "Route", Children: true, Attrs: withCommon(
 			Prop{Name: "path", Type: TypeString, Dirty: DirtyLayout, Default: "*"},

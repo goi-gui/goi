@@ -37,6 +37,23 @@ func TestOneRouter(t *testing.T) {
 	}
 }
 
+// TestRouterSwipeDisabled: swipeDisabled belongs to the Router, not Hero.
+func TestRouterSwipeDisabled(t *testing.T) {
+	src := `Window {
+	Router {
+		swipeDisabled: true
+		Route { path: "/" }
+	}
+}`
+	if _, diag := validate(t, src); !diag.Empty() {
+		t.Fatalf("Router.swipeDisabled was rejected: %v", diag)
+	}
+	hero := "Window { Hero { swipeDisabled: true } }"
+	if _, diag := validate(t, hero); diag.Empty() {
+		t.Fatal("Hero.swipeDisabled was accepted")
+	}
+}
+
 // TestRouterEventHandler: router.back is a no-argument handler, like a window
 // control; router.push needs an inline call.
 func TestRouterEventHandler(t *testing.T) {
