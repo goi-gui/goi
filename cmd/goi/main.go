@@ -99,23 +99,14 @@ const designSource = `Window {
 
 // logoSVG is the mark the generated hello window shows, the same one the hello
 // example uses.
-const logoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="GOI logo">
+const logoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="GOI logo">
   <title>GOI</title>
-  <defs>
-    <linearGradient id="goi-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2DD4F0"/>
-      <stop offset="1" stop-color="#0284C7"/>
-    </linearGradient>
-  </defs>
-
-  <rect x="20" y="20" width="160" height="160" rx="38" fill="url(#goi-bg)"/>
-
-  <!-- GOI -->
-  <g fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M81.32 87.14 A20 20 0 1 0 86 100 H73.2"/>
-    <circle cx="120" cy="100" r="20"/>
-    <line x1="154" y1="80" x2="154" y2="120"/>
-  </g>
+  <rect width="512" height="512" fill="#F5EFE1"/>
+  <rect x="72" y="72" width="108" height="368" rx="20" fill="#1C1B2F"/>
+  <rect x="196" y="72" width="244" height="104" rx="20" fill="#1C1B2F"/>
+  <rect x="196" y="192" width="132" height="108" rx="20" fill="#00ADD8"/>
+  <rect x="344" y="192" width="96" height="248" rx="20" fill="#00ADD8"/>
+  <rect x="196" y="316" width="132" height="124" rx="20" fill="#1C1B2F"/>
 </svg>
 `
 
