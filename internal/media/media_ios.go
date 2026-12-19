@@ -82,7 +82,7 @@ func cError(ptr *C.char) error {
 }
 
 // Probe reads stream properties through AVFoundation.
-func Probe(src string) (Info, error) {
+func Probe(src, referer string) (Info, error) {
 	csrc := C.CString(src)
 	defer C.free(unsafe.Pointer(csrc))
 	var duration, fps C.double
@@ -116,7 +116,7 @@ type Video struct {
 // OpenVideo starts decoding src at w by h from offset. hw, behind and live
 // are accepted for API parity; AVFoundation handles hardware decode and
 // network streams itself.
-func OpenVideo(src string, w, h int, offset time.Duration, hw, behind, live bool) (*Video, error) {
+func OpenVideo(src string, w, h int, offset time.Duration, hw, behind, live bool, referer string) (*Video, error) {
 	if w < 2 || h < 2 {
 		return nil, fmt.Errorf("media: video size %dx%d is too small", w, h)
 	}
@@ -172,6 +172,22 @@ func (v *Video) Close() error {
 	return nil
 }
 
+// AV is the desktop combined decoder's API on iOS, where it is not used: the
+// player keeps AVFoundation's separate readers.
+type AV struct{}
+
+// CombinedSupported reports that iOS does not use the single-process decoder.
+func CombinedSupported() bool { return false }
+
+func OpenAV(src string, w, h, rate, channels int, offset time.Duration, hw, behind, live bool, track int, fps float64, referer string) (*AV, error) {
+	return nil, fmt.Errorf("media: combined decoder is not supported on iOS")
+}
+func (a *AV) SetReadTimeout(d time.Duration)  {}
+func (a *AV) Stderr() string                  { return "" }
+func (a *AV) ReadVideo(b []byte) (int, error) { return 0, io.EOF }
+func (a *AV) ReadAudio(b []byte) (int, error) { return 0, io.EOF }
+func (a *AV) Close() error                    { return nil }
+
 // PCM streams little-endian signed 16-bit samples decoded by AVFoundation.
 type PCM struct {
 	ptr      unsafe.Pointer
@@ -183,7 +199,7 @@ type PCM struct {
 }
 
 // OpenPCM starts decoding track at rate and channels from offset.
-func OpenPCM(src string, rate, channels int, offset time.Duration, track int) (*PCM, error) {
+func OpenPCM(src string, rate, channels int, offset time.Duration, track int, referer string) (*PCM, error) {
 	if rate <= 0 {
 		rate = 48000
 	}

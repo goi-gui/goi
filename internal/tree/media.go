@@ -30,6 +30,9 @@ type Media struct {
 	NodeBase
 
 	Src Prop[string]
+	// Referer is the HTTP Referer header sent with a network source, for CDNs
+	// that reject requests without it.
+	Referer Prop[string]
 	// Lazy defers probing the source until the element is on screen. The box is
 	// laid out at once from its declared size or the kind's own metrics.
 	Lazy Prop[bool]
@@ -153,6 +156,7 @@ var normalWavyValues = []string{"normal", "wavy"}
 func mediaProps(m *Media) []NamedProp {
 	return append(commonProps(&m.NodeBase, 21),
 		StringProp(&m.NodeBase, "src", &m.Src),
+		StringProp(&m.NodeBase, "referer", &m.Referer),
 		BoolProp(&m.NodeBase, "lazy", DirtyPaint, &m.Lazy),
 		BoolProp(&m.NodeBase, "controls", DirtyLayout, &m.Controls),
 		BoolProp(&m.NodeBase, "autoplay", DirtyPaint, &m.Autoplay),
@@ -264,6 +268,7 @@ func MediaMethod(name string) (takesArg, ok bool) {
 // write, and the clock set to "nothing played yet".
 func newMedia() Media {
 	return Media{
+		Referer:  newProp(nil, "referer", DirtyPaint, ""),
 		Volume:   newProp(nil, "volume", DirtyPaint, 1.0),
 		Controls: newProp(nil, "controls", DirtyLayout, true),
 		// The player's style: a plain bar, or a ribbon drawn as a wave.

@@ -3,10 +3,13 @@
 package ui
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/goi-gui/goi/internal/img"
+	"github.com/goi-gui/goi/internal/media"
 	"github.com/goi-gui/goi/internal/paint"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -26,6 +29,40 @@ func livePlayer(t *testing.T, design string) (*App, *tree.Media, *mediaPlayer) {
 	m.Live, m.Duration, m.Playing = true, 0, true
 	t.Cleanup(a.closeMedia)
 	return a, m, p
+}
+
+// TestLiveVideoWithSoundUsesOneDecoder guards the single-process path: a live
+// video with sound opens one ffmpeg decoder for both streams, not two.
+func TestLiveVideoWithSoundUsesOneDecoder(t *testing.T) {
+	a, _, m := mediaApp(t, mediaClip(t), `Window { Video { id: v width: 320 height: 180 buffer: 0.5 } }`)
+	m.Live = true
+	p, err := a.startPlayer(m.Base().Node())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.closeMedia()
+	if p.audio == nil {
+		t.Skip("no audio device")
+	}
+	if !p.combined {
+		t.Fatal("a live video with sound opened two decoders")
+	}
+	m.Playing = true
+	v := m.Base().Node().(*tree.Video)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && v.Data.Gen == 0 {
+		_, _ = a.tickMedia(1.0 / 60)
+		if p.err() != nil {
+			t.Fatalf("combined decoder failed: %v", p.err())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if v.Data.Gen == 0 {
+		t.Fatal("the combined decoder painted no frame")
+	}
+	if p.err() != nil {
+		t.Fatalf("combined decoder failed: %v", p.err())
+	}
 }
 
 // TestLiveStreamNeverEnds is the core of live playback: the clip ends after a
@@ -90,10 +127,11 @@ func TestLiveBarHasNoTrack(t *testing.T) {
 	}
 }
 
-// TestLivePaceFollowsTheQueue guards the live clock: a deep queue plays faster
-// than a shallow one, which is what settles the picture at the source's real
-// rate. Pacing at the container's rate alone drained the buffer one frame at a
-// time (a 24 fps feed reported as 25) and every drain froze the picture.
+// TestLivePaceFollowsTheQueue guards the soundless live clock: a deep queue
+// plays faster than a shallow one, which is what settles the picture at the
+// source's real rate. Pacing at the container's rate alone drained the buffer
+// one frame at a time (a 24 fps feed reported as 25) and every drain froze the
+// picture. With sound, TestLiveAudioClockIsTheMaster is the clock instead.
 func TestLivePaceFollowsTheQueue(t *testing.T) {
 	p := &mediaPlayer{info: mediaInfoFor(25)}
 	p.frames = make(chan []byte, 100)
@@ -142,6 +180,126 @@ func TestLivePaceFitsTheByteCappedQueue(t *testing.T) {
 	}
 	if got := p.livePeriod(); got != base {
 		t.Fatalf("the queue at its target paced at %v, want %v", got, base)
+	}
+}
+
+// TestLiveAudioClockIsTheMaster guards the live schedule: with sound, frames
+// are due at the device's played position and a backlog past liveDrift is
+// skipped to the frame nearest the sound, never replayed late at a slower rate.
+func TestLiveAudioClockIsTheMaster(t *testing.T) {
+	p := &mediaPlayer{info: mediaInfoFor(25)}
+	period := p.framePeriod()
+	// Sound has not reached the next frame yet: wait.
+	if drop, due := liveAudioStep(0, period, period); due || drop != 0 {
+		t.Fatalf("played 0, next %v: drop=%d due=%v, want wait", period, drop, due)
+	}
+	// Sound reaches it: show exactly that frame.
+	if drop, due := liveAudioStep(period, period, period); !due || drop != 0 {
+		t.Fatalf("played at frame time: drop=%d due=%v, want show", drop, due)
+	}
+	// At the guard edge, keep playing the queue in order.
+	if drop, due := liveAudioStep(period+liveDrift, period, period); !due || drop != 0 {
+		t.Fatalf("at the drift guard: drop=%d due=%v, want show", drop, due)
+	}
+	// Far behind after a dip: drop to the frame nearest the sound.
+	drop, due := liveAudioStep(time.Second+10*time.Millisecond, 0, period)
+	if !due || drop != 25 {
+		t.Fatalf("1.01s ahead: drop=%d due=%v, want 25 drops and show", drop, due)
+	}
+}
+
+// TestChannelSwitchDoesNotWaitForAStalledDecoder guards closing a player when
+// its decoder is blocked on the network: switching channels closes the old
+// player on the UI goroutine, which used to wait up to the twenty-second stall
+// deadline before the new channel could appear.
+func TestChannelSwitchDoesNotWaitForAStalledDecoder(t *testing.T) {
+	if !media.Available() {
+		t.Skip("ffmpeg is not installed")
+	}
+	for _, tc := range []struct {
+		name  string
+		sound bool
+	}{
+		{"video", false},
+		{"combined", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			contacted := make(chan struct{}, 1)
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case contacted <- struct{}{}:
+				default:
+				}
+				select {
+				case <-r.Context().Done():
+				case <-release:
+				}
+			}))
+			defer close(release)
+			defer srv.Close()
+
+			a, _, m := mediaApp(t, "", `Window { Video { id: v width: 320 height: 180 } }`)
+			defer a.closeMedia()
+			src := srv.URL + "/live.m3u8"
+			if a.decoders.info == nil {
+				a.decoders.info = map[string]media.Info{}
+			}
+			info := media.Info{Width: 640, Height: 360, FPS: 25, HasVideo: true}
+			if tc.sound {
+				info.HasAudio, info.AudioTracks = true, 1
+			}
+			a.decoders.info[src] = info
+			m.Src.Set(src)
+			m.Live = true
+			p, err := a.startPlayer(m.Base().Node())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.sound && p.audio == nil {
+				t.Skip("no audio device")
+			}
+			select {
+			case <-contacted:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the decoder never contacted the stream")
+			}
+			time.Sleep(100 * time.Millisecond) // let the pump block in Read
+			start := time.Now()
+			p.close()
+			if d := time.Since(start); d > time.Second {
+				t.Fatalf("closing a stalled player took %v", d)
+			}
+		})
+	}
+}
+
+// TestLiveStartupReserveIsShort guards channel-switch latency: the first frame
+// needs only a small cushion, not the full half-queue reserve, because the
+// decoder keeps filling the queue while the picture plays.
+func TestLiveStartupReserveIsShort(t *testing.T) {
+	p := &mediaPlayer{info: mediaInfoFor(25), live: true, buffer: liveDefaultBuffer}
+	p.frames = make(chan []byte, 100)
+	for i := 0; i < 5; i++ {
+		p.frames <- make([]byte, 1)
+	}
+	if !p.waitingForReserve() {
+		t.Fatal("five frames already passed the startup reserve")
+	}
+	p.frames <- make([]byte, 1)
+	if p.waitingForReserve() {
+		t.Fatal("the startup reserve still waited past a quarter second")
+	}
+}
+
+// TestLiveBufferHoldsASegmentBoundaryAt720p is the stutter guard for the
+// default live byte budget: the next HLS segment can take a couple of seconds
+// to open, so the picture queue has to outlast that pause even at 720p.
+func TestLiveBufferHoldsASegmentBoundaryAt720p(t *testing.T) {
+	p := &mediaPlayer{info: mediaInfoFor(25), live: true, buffer: liveDefaultBuffer}
+	p.openFrames(1280 * 720 * 4)
+	if got := time.Duration(cap(p.frames)) * p.framePeriod(); got < 2*time.Second {
+		t.Fatalf("the default live budget holds %v of 720p picture, want at least 2s", got)
 	}
 }
 

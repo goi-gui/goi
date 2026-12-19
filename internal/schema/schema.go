@@ -758,6 +758,7 @@ var elements = func() []Element {
 	out = append(out,
 		Element{Name: "Audio", Attrs: withCommon(
 			Prop{Name: "src", Type: TypeString, Dirty: DirtyLayout, Default: ""},
+			Prop{Name: "referer", Type: TypeString, Dirty: DirtyPaint, Default: ""},
 			Prop{Name: "mediaSession", Type: TypeBool, Dirty: DirtyPaint, Default: false},
 			Prop{Name: "title", Type: TypeString, Dirty: DirtyPaint, Default: ""},
 			Prop{Name: "artist", Type: TypeString, Dirty: DirtyPaint, Default: ""},
@@ -785,6 +786,7 @@ var elements = func() []Element {
 		)},
 		Element{Name: "Video", Attrs: withCommon(
 			Prop{Name: "src", Type: TypeString, Dirty: DirtyLayout, Default: ""},
+			Prop{Name: "referer", Type: TypeString, Dirty: DirtyPaint, Default: ""},
 			Prop{Name: "lazy", Type: TypeBool, Dirty: DirtyPaint, Default: false},
 			Prop{Name: "controls", Type: TypeBool, Dirty: DirtyLayout, Default: true},
 			Prop{Name: "variant", Type: TypeEnum, Dirty: DirtyPaint, Enum: []string{"normal", "wavy"}, Default: "normal"},

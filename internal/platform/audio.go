@@ -20,6 +20,9 @@ var audioOK bool
 
 func audioAvailable() bool {
 	audioOnce.Do(func() {
+		if loadSDL() != nil {
+			return
+		}
 		audioOK = sdl.InitSubSystem(sdl.INIT_AUDIO) == nil
 	})
 	return audioOK

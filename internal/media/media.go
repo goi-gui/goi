@@ -100,6 +100,15 @@ func httpArgs(src string) []string {
 	return []string{"-rw_timeout", "10000000"}
 }
 
+// refererArgs passes the design's Referer header to an HTTP input, which some
+// CDNs require before serving a stream.
+func refererArgs(src, referer string) []string {
+	if referer == "" || (!strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://")) {
+		return nil
+	}
+	return []string{"-referer", referer}
+}
+
 var (
 	lookOnce sync.Once
 	ffmpegAt string
@@ -178,17 +187,20 @@ var (
 
 // Probe reads the stream properties from ffmpeg's banner. It is one short-lived
 // process per file, run once when a media node loads.
-func Probe(src string) (Info, error) {
+func Probe(src, referer string) (Info, error) {
 	bin, err := FFmpeg()
 	if err != nil {
 		return Info{}, err
 	}
 	args := []string{"-nostdin", "-hide_banner"}
 	if IsURL(src) {
-		// A network stream keeps its input open, so without an output ffmpeg
-		// would read until the timeout. Half a second of decoded stream is
-		// enough for the banner, and it makes a live source open in a blink.
-		args = append(args, "-i", src, "-t", "0.5", "-f", "null", "-")
+		// A network stream keeps its input open, so it gets an output that
+		// stops at once; the input banner is already printed after the stream
+		// is opened. A short analyze window avoids downloading seconds of a
+		// live feed before the player can start.
+		args = append(args, "-analyzeduration", "1000000", "-probesize", "500000")
+		args = append(args, refererArgs(src, referer)...)
+		args = append(args, "-i", src, "-t", "0", "-f", "null", "-")
 	} else {
 		args = append(args, "-i", src)
 	}
@@ -293,7 +305,7 @@ type Video struct {
 // as the network allows, fills the small byte-capped queue in a fraction of a
 // second, and then has nowhere to put the next segment — the picture freezes
 // between playlist refreshes while the sound keeps real time.
-func OpenVideo(src string, w, h int, offset time.Duration, hw, behind, live bool) (*Video, error) {
+func OpenVideo(src string, w, h int, offset time.Duration, hw, behind, live bool, referer string) (*Video, error) {
 	bin, err := FFmpeg()
 	if err != nil {
 		return nil, err
@@ -303,7 +315,7 @@ func OpenVideo(src string, w, h int, offset time.Duration, hw, behind, live bool
 	}
 	w &^= 1 // yuv420 wants even dimensions; rgba does not care, but the scaler does
 	h &^= 1
-	args := videoArgs(src, w, h, offset, hw, behind, live)
+	args := videoArgs(src, w, h, offset, hw, behind, live, referer)
 	cmd := exec.Command(bin, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -317,13 +329,22 @@ func OpenVideo(src string, w, h int, offset time.Duration, hw, behind, live bool
 	return &Video{cmd: cmd, out: stdout, W: w, H: h, FrameBytes: w * h * 4, stderr: stderr}, nil
 }
 
-// videoArgs builds the ffmpeg command line for one video decoder.
-func videoArgs(src string, w, h int, offset time.Duration, hw, behind, live bool) []string {
+// inputArgs builds the ffmpeg options that open src at the right place for a
+// decoder. Every decoder, single-stream or combined, starts from this so a live
+// feed is opened the same way on every path.
+func inputArgs(src, referer string, offset time.Duration, hw, behind, live bool) []string {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
 	// A network source that drops should reconnect itself: without this a dead
 	// socket freezes the picture until the player is reopened.
 	args = append(args, netArgs(src)...)
 	args = append(args, httpArgs(src)...)
+	args = append(args, refererArgs(src, referer)...)
+	if IsURL(src) {
+		// The default five-second analyze reads several seconds of a live feed
+		// before the first output packet. One to two seconds is enough to find
+		// the streams and cuts the startup wait.
+		args = append(args, "-analyzeduration", "1500000", "-probesize", "1000000")
+	}
 	if live && IsURL(src) {
 		// Pacing an HLS input at its native rate keeps the decoder from using
 		// the whole buffer on one playlist burst. The player still starts behind
@@ -333,8 +354,11 @@ func videoArgs(src string, w, h int, offset time.Duration, hw, behind, live bool
 	if behind && IsHLS(src) {
 		// Without this ffmpeg stays pinned to the live edge and can only deliver
 		// what the playlist has published, so the picture is always one segment
-		// away from a freeze. Starting a few segments back gives it a backlog.
-		args = append(args, "-live_start_index", "-3")
+		// away from a freeze. Two segments back gives it a backlog without -3's
+		// start mismatch on playlists whose audio timestamps precede video: at
+		// -3 ffmpeg began video a whole segment earlier than audio, starving the
+		// sound and stalling the picture.
+		args = append(args, "-live_start_index", "-2")
 	}
 	if hw {
 		// "auto" asks for whatever the platform offers (VideoToolbox, D3D11,
@@ -345,8 +369,12 @@ func videoArgs(src string, w, h int, offset time.Duration, hw, behind, live bool
 	if offset > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(offset.Seconds(), 'f', 3, 64))
 	}
-	return append(args,
-		"-i", src,
+	return append(args, "-i", src)
+}
+
+// videoArgs builds the ffmpeg command line for one video decoder.
+func videoArgs(src string, w, h int, offset time.Duration, hw, behind, live bool, referer string) []string {
+	return append(inputArgs(src, referer, offset, hw, behind, live),
 		"-an",
 		"-vf", fmt.Sprintf("scale=%d:%d", w, h),
 		"-f", "rawvideo", "-pix_fmt", "rgba",
@@ -440,7 +468,7 @@ type PCM struct {
 // OpenPCM starts decoding the audio of src at rate and channels, from offset.
 // track selects the audio stream, 0 being the first, which is how a film's
 // language tracks are offered.
-func OpenPCM(src string, rate, channels int, offset time.Duration, track int) (*PCM, error) {
+func OpenPCM(src string, rate, channels int, offset time.Duration, track int, referer string) (*PCM, error) {
 	bin, err := FFmpeg()
 	if err != nil {
 		return nil, err
@@ -453,6 +481,7 @@ func OpenPCM(src string, rate, channels int, offset time.Duration, track int) (*
 	}
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
 	args = append(args, httpArgs(src)...)
+	args = append(args, refererArgs(src, referer)...)
 	if offset > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(offset.Seconds(), 'f', 3, 64))
 	}

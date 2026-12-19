@@ -2229,6 +2229,56 @@ read the scale off a freshly allocated `Theme`; on the gallery page that was
   where its reconnect options handle it. The process deadline stays as a
   backstop, but on a ten-second-segment feed the player now rides a network dip
   without restarting behind the live edge.
+- **A live picture follows the sound, not the frame queue.** Two separate
+  decoders have no shared PTS, so the video clock used to chase the queue depth:
+  after a dip it played faster while the audio kept real time, and the picture
+  drifted late. The audio device is now the master clock (bytes queued minus
+  bytes still held), frames are shown when the sound reaches their content time,
+  and past a 300 ms drift guard stale frames are dropped to rejoin the sound.
+  Queue depth is only the soundless fallback's pace, not the rate of a feed with
+  sound.
+- **A live video with sound decodes both from one ffmpeg process.** Separate
+  audio and video decoders meant two connections, two live starts and two
+  reconnect schedules, so a dip could leave the sound ahead of the picture no
+  matter how the video was paced. The live player now starts one ffmpeg process
+  with both raw outputs, so demuxing and packet order share one timeline and a
+  drop reopens both together from the same live edge. ffmpeg has only one
+  stdout, so the two output pipes are loopback TCP connections (`internal/media/av.go`);
+  the video queue still provides backpressure, keeping decoder lead bounded
+  instead of letting the process run ahead into an unbounded buffer. iOS keeps
+  AVFoundation's separate readers, and recorded files keep the split decoders.
+- **Live quality is a full frame cushion with uniform frame times.** The 32 MB
+  live frame budget held only ~0.3 s at 720p, so a normal HLS segment fetch or
+  decoder pause starved the picture even on a fast connection; the live budget
+  is now 256 MB (~2.9 s at 720p, the full four seconds at lower resolutions),
+  enough to cover a slow next-segment open. The combined live decoder also lets
+  that bounded queue pace ffmpeg instead of `-re`: wall-clock pacing only filled
+  half the cushion and broke on segment refresh jitter. A live `fps` filter
+  resamples picture timestamps to the nominal rate so a stream advertising
+  25 fps but delivering 23.5 cannot advance its frame clock faster than the
+  sound and stutter when the queue empties.
+- **A live HLS feed starts two segments back, not three.** ffmpeg's
+  `-live_start_index -3` started video one segment earlier than audio on
+  playlists whose audio packets precede video timestamps at each segment
+  boundary (Harbor's 6-second segments): video queued six seconds ahead, the
+  bounded video output blocked ffmpeg before it wrote enough audio, the sound
+  device drained, and the picture froze after half a second. `-2` starts both
+  streams on the same segment and still keeps a two-segment backlog ahead of the
+  live edge.
+- **Startup does not wait for a full live cushion.** The first frame used to
+  wait for the half-queue reserve (seconds at lower resolutions), and the probe
+  decoded half a second of output after ffmpeg had already printed the stream
+  banner. The first frame now starts after a quarter second of picture while
+  the queue keeps filling, the probe uses `-t 0` with a short analyze window,
+  and network inputs analyze/probe one to one-and-a-half seconds instead of
+  ffmpeg's five, cutting channel-switch loading from several seconds.
+- **Stopping a player kills its decoder instead of waiting for the read
+  deadline.** Channel switches close the old player on the UI goroutine, and a
+  live decoder blocked in a network read kept that goroutine waiting up to the
+  twenty-second stall bound, freezing the window. A watcher closes the active
+  ffmpeg decoder as soon as the player's stop channel fires, so the blocked read
+  returns and the new channel starts at once. iOS keeps the old path because
+  AVFoundation's reader is not safe to close from another goroutine.
 - **The atlases and the per-node tables start where the app is, not where it
   could end up.** The image atlas began at 2048² (16 MB of pixels plus the GPU
   copy) even in an app with no pictures; it now starts at 512² and grows, the

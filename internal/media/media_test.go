@@ -28,7 +28,7 @@ func fixture(t *testing.T) string {
 
 func TestProbeAndDecode(t *testing.T) {
 	path := fixture(t)
-	info, err := Probe(path)
+	info, err := Probe(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestProbeAndDecode(t *testing.T) {
 		t.Fatalf("duration = %v", info.Duration)
 	}
 
-	v, err := OpenVideo(path, 80, 44, 0, false, false, false)
+	v, err := OpenVideo(path, 80, 44, 0, false, false, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestProbeAndDecode(t *testing.T) {
 // a recorded film smooth.
 func TestLiveVideoIsPacedNotBursty(t *testing.T) {
 	src := "https://example.com/live.m3u8"
-	args := videoArgs(src, 640, 360, 0, false, true, true)
+	args := videoArgs(src, 640, 360, 0, false, true, true, "")
 	input, paced := slices.Index(args, "-i"), slices.Index(args, "-re")
 	if paced < 0 || input < 0 || paced > input {
 		t.Fatalf("-re is not an input option for a live feed: %v", args)
@@ -97,11 +97,11 @@ func TestLiveVideoIsPacedNotBursty(t *testing.T) {
 	}
 	// A live source without HLS (behind dropped) is still paced, just not at a
 	// segment index.
-	plain := videoArgs("rtsp://example.com/live", 640, 360, 0, false, false, true)
+	plain := videoArgs("rtsp://example.com/live", 640, 360, 0, false, false, true, "")
 	if slices.Index(plain, "-re") < 0 {
 		t.Fatalf("a live non-HLS source was not paced: %v", plain)
 	}
-	file := videoArgs("/tmp/clip.mp4", 640, 360, 0, false, false, false)
+	file := videoArgs("/tmp/clip.mp4", 640, 360, 0, false, false, false, "")
 	if slices.Index(file, "-re") >= 0 {
 		t.Fatalf("a recorded file was paced: %v", file)
 	}
@@ -109,7 +109,7 @@ func TestLiveVideoIsPacedNotBursty(t *testing.T) {
 
 func TestPCMDecodes(t *testing.T) {
 	path := fixture(t)
-	p, err := OpenPCM(path, 48000, 2, 0, 0)
+	p, err := OpenPCM(path, 48000, 2, 0, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestPCMDecodes(t *testing.T) {
 }
 
 func TestMissingFileReportsTheReason(t *testing.T) {
-	_, err := Probe("/nonexistent/nope.mp4")
+	_, err := Probe("/nonexistent/nope.mp4", "")
 	if err == nil {
 		t.Fatal("probing a missing file reported no error")
 	}

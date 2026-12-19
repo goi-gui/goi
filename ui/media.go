@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/goi-gui/goi/internal/img"
@@ -41,16 +42,21 @@ const (
 	// is what runs out, so the seconds are clamped to these.
 	maxVideoBufferBytes = 16 << 20
 	// maxLiveBufferBytes is the same budget for a live feed. A feed arrives in
-	// segments with gaps between them, so the seconds the design asks for only
-	// help if the bytes are allowed; a live buffer is also short-lived, because
-	// it never holds more than the seconds it names.
-	maxLiveBufferBytes = 32 << 20
+	// segments with gaps between them, and opening the next HLS segment can
+	// pause the decoder for a couple of seconds even on a fast connection: at
+	// 720p a 32 MB queue held only ~0.3 s and 128 MB ~1.4 s, both shorter than
+	// that pause. 256 MB holds nearly three seconds at 720p and the design's
+	// full four seconds at lower resolutions.
+	maxLiveBufferBytes = 256 << 20
 	// minVideoFrames keeps a buffer useful at a low frame rate.
 	minVideoFrames = 2
-	// reserveSeconds is the cushion a live player keeps: how much it gathers
-	// before the first frame, and the depth it steers back to when the feed hands
-	// over segments with gaps between them.
+	// reserveSeconds is the cushion a live player keeps: the depth it steers
+	// back to when the feed hands over segments with gaps between them.
 	reserveSeconds = 3.0
+	// liveStartSeconds is how little picture is gathered before the first frame
+	// shows. The combined decoder keeps filling its queue while the picture
+	// plays, so waiting for the whole cushion only added startup latency.
+	liveStartSeconds = 0.25
 	// liveDefaultBuffer is the default for a live feed. An HLS or DASH source
 	// hands over a whole segment at a time and then waits, so 1.5 seconds cannot
 	// cover the gap between two segments: the picture drains its queue and
@@ -75,6 +81,11 @@ const (
 	// decoders that were merely waiting for the next segment and restarted them
 	// behind the live edge. Twenty seconds covers the common target durations.
 	decoderStallTimeout = 20 * time.Second
+	// liveDrift is how far the sound may lead the shown frame on a live feed
+	// before the picture skips ahead instead of playing the backlog late. A
+	// network dip leaves stale frames queued while the device keeps playing;
+	// past this guard the picture jumps to the frame nearest the sound.
+	liveDrift = 300 * time.Millisecond
 )
 
 // mediaPlayer is one running decoder for one node.
@@ -82,8 +93,9 @@ type mediaPlayer struct {
 	node tree.Node
 	m    *tree.Media
 
-	src  string
-	info media.Info
+	src     string
+	referer string
+	info    media.Info
 
 	// frame is the current video frame, which is also what the node paints.
 	frame *img.Data
@@ -94,6 +106,10 @@ type mediaPlayer struct {
 	// audio is the playback device; nil when the file has no sound or the
 	// machine has none.
 	audio *platform.AudioStream
+	// audioQueued is every byte handed to the device, guarded by mu. The
+	// device's played position is this minus what it still holds, which is the
+	// master clock for a live picture.
+	audioQueued int64
 	// gated holds the device paused until the first picture is ready, so a
 	// decoder that opens faster than the other cannot start playback ahead.
 	gated bool
@@ -136,6 +152,13 @@ type mediaPlayer struct {
 	// live is a feed with no length: its decoder is retried after a drop, and
 	// the newest frame is preferred over the oldest.
 	live bool
+	// combined is a live video with sound that decodes both from one ffmpeg
+	// process, so both share a connection and a timeline.
+	combined bool
+	// av is the running combined decoder, for a track switch to interrupt it,
+	// and restartAV tells its pump to reopen without the retry delay.
+	av        *media.AV
+	restartAV bool
 	// behind is whether to ask an HLS feed to start behind the live edge; it
 	// drops to false when the demuxer refuses the option.
 	behind bool
@@ -152,6 +175,10 @@ type mediaPlayer struct {
 	startAt     time.Time
 	shown       bool
 	lastFrameAt time.Time
+	// liveClock is the content time of the frame at the head of a live queue.
+	// With sound it is compared against the device's played position instead
+	// of driving the rate from the queue depth.
+	liveClock time.Duration
 	// wake asks the frame loop to look again. The pump calls it when a frame
 	// lands in an empty queue, so a player waiting for a frame resumes on that
 	// frame instead of on the next scheduled tick.
@@ -264,8 +291,9 @@ func (a *App) probeMedia(n tree.Node, m *tree.Media) {
 		return // one probe per src, however many nodes share it
 	}
 	a.decoders.probes[src] = true
+	referer := m.Referer.Get()
 	go func() {
-		info, err := media.Probe(path)
+		info, err := media.Probe(path, referer)
 		a.Post(func() { a.finishProbe(src, info, err) })
 	}()
 }
@@ -353,14 +381,14 @@ func (a *App) startPlayer(n tree.Node) (*mediaPlayer, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &mediaPlayer{node: n, m: m, src: path, volume: 1, muted: m.Muted.Get(),
+	p := &mediaPlayer{node: n, m: m, src: path, referer: m.Referer.Get(), volume: 1, muted: m.Muted.Get(),
 		stop: make(chan struct{}), audioStop: make(chan struct{}),
 		track: int(m.AudioTrack.Get()), wake: a.wakeFrames}
 	p.volume = clampUnit(m.Volume.Get())
 	p.muted = m.Muted.Get()
 	info := a.decoders.info[src]
 	if info.Width == 0 && info.Height == 0 && !info.HasAudio {
-		probed, err := media.Probe(path)
+		probed, err := media.Probe(path, p.referer)
 		if err != nil {
 			return nil, err
 		}
@@ -423,6 +451,8 @@ func (a *App) startPlayer(n tree.Node) (*mediaPlayer, error) {
 			}
 		}
 	}
+
+	p.combined = p.live && p.frames != nil && p.info.HasAudio && p.audio != nil && media.CombinedSupported()
 
 	a.media = append(a.media, p)
 	p.start()
@@ -546,8 +576,13 @@ func (p *mediaPlayer) startPicture() {
 }
 
 // start launches the two pumps: video frames into the queue, audio into the
-// device.
+// device. A combined live player runs one pump for its one decoder.
 func (p *mediaPlayer) start() {
+	if p.combined {
+		p.wg.Add(1)
+		go p.pumpAV()
+		return
+	}
 	p.wg.Add(1)
 	go p.pumpVideo()
 	p.startAudio(p.opened)
@@ -606,7 +641,7 @@ func (p *mediaPlayer) pumpVideo() {
 // decodeVideo runs one decoder to its end and reports whether the player was
 // closed while it ran, plus how many frames it produced.
 func (p *mediaPlayer) decodeVideo() (stopped bool, frames int) {
-	dec, err := media.OpenVideo(p.src, p.frame.W, p.frame.H, p.opened, p.hw, p.behind, p.live)
+	dec, err := media.OpenVideo(p.src, p.frame.W, p.frame.H, p.opened, p.hw, p.behind, p.live, p.referer)
 	if err != nil {
 		if !p.hw {
 			p.fail(err)
@@ -614,6 +649,8 @@ func (p *mediaPlayer) decodeVideo() (stopped bool, frames int) {
 		}
 		return false, 0
 	}
+	stopWatch := closeDecOnStop(dec, p.stop)
+	defer stopWatch()
 	defer dec.Close()
 	if p.live {
 		dec.SetReadTimeout(decoderStallTimeout)
@@ -706,10 +743,12 @@ func (p *mediaPlayer) pumpAudio(at time.Duration, track int) {
 // decodeAudio feeds one decoder's samples into the device, and reports whether
 // the pump was stopped while it ran.
 func (p *mediaPlayer) decodeAudio(at time.Duration, track int) (stopped bool) {
-	dec, err := media.OpenPCM(p.src, audioRate, audioChannels, at, track)
+	dec, err := media.OpenPCM(p.src, audioRate, audioChannels, at, track, p.referer)
 	if err != nil {
 		return true // a silent file is not a failure
 	}
+	stopWatch := closeDecOnStop(dec, p.stop, p.audioStop)
+	defer stopWatch()
 	defer dec.Close()
 	if p.live {
 		dec.SetReadTimeout(decoderStallTimeout)
@@ -731,12 +770,199 @@ func (p *mediaPlayer) decodeAudio(at time.Duration, track int) (stopped bool) {
 		}
 		n, err := dec.Read(chunk)
 		if n > 0 {
-			p.audio.Queue(volumeScale(chunk[:n], p.volume, p.muted))
+			p.queueAudio(volumeScale(chunk[:n], p.volume, p.muted))
 		}
 		if err != nil {
 			return false
 		}
 	}
+}
+
+// pumpAV runs the single live decoder, reopening it after a drop the way the
+// two-stream pumps do. It also marks the sound dead when it exits, so the gate
+// waiting on a silent start is never held forever.
+func (p *mediaPlayer) pumpAV() {
+	defer p.wg.Done()
+	defer func() {
+		p.mu.Lock()
+		p.audioDead = true
+		p.mu.Unlock()
+	}()
+	if p.frames == nil || p.audio == nil {
+		return
+	}
+	for {
+		stopped, frames := p.decodeAV()
+		if stopped {
+			return
+		}
+		if p.takeAVRestart() {
+			continue
+		}
+		if frames == 0 && p.behind {
+			p.behind = false
+			continue
+		}
+		if frames == 0 && p.hw {
+			p.hw = false
+			continue
+		}
+		if !p.live {
+			return
+		}
+		select {
+		case <-p.stop:
+			return
+		case <-time.After(liveRetry):
+		}
+	}
+}
+
+func (p *mediaPlayer) setAV(dec *media.AV) {
+	p.mu.Lock()
+	p.av = dec
+	p.mu.Unlock()
+}
+
+func (p *mediaPlayer) takeAVRestart() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	restart := p.restartAV
+	p.restartAV = false
+	return restart
+}
+
+func (p *mediaPlayer) avRestartPending() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.restartAV
+}
+
+// decodeAV reads one combined decoder's video queue and audio device in two
+// goroutines; either failing closes the process so both stop together and the
+// pump reopens one fresh connection from the live edge, keeping sound and
+// picture on the same timeline.
+func (p *mediaPlayer) decodeAV() (stopped bool, frames int) {
+	p.mu.Lock()
+	track := p.track
+	p.mu.Unlock()
+	fps := p.info.FPS
+	if fps <= 0 {
+		fps = 30
+	}
+	dec, err := media.OpenAV(p.src, p.frame.W, p.frame.H, audioRate, audioChannels, p.opened, p.hw, p.behind, p.live, track, fps, p.referer)
+	if err != nil {
+		if !p.hw {
+			p.fail(err)
+			return true, 0
+		}
+		return false, 0
+	}
+	stopWatch := closeDecOnStop(dec, p.stop)
+	defer stopWatch()
+	defer dec.Close()
+	if p.avRestartPending() {
+		_ = dec.Close()
+		return false, 0
+	}
+	if p.live {
+		dec.SetReadTimeout(decoderStallTimeout)
+	}
+	p.setAV(dec)
+	defer p.setAV(nil)
+
+	var frameCount atomic.Int64
+	localStop := make(chan struct{})
+	var finishOnce sync.Once
+	finish := func() {
+		finishOnce.Do(func() {
+			close(localStop)
+			_ = dec.Close()
+		})
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for {
+			var buf []byte
+			select {
+			case <-p.stop:
+				return
+			case <-localStop:
+				return
+			case buf = <-p.free:
+			}
+			if _, err := dec.ReadVideo(buf); err != nil {
+				select {
+				case p.free <- buf:
+				default:
+				}
+				finish()
+				return
+			}
+			if frameCount.Add(1) == 1 {
+				p.mu.Lock()
+				p.hardware = p.hw
+				p.mu.Unlock()
+			}
+			p.mu.Lock()
+			p.lastFrameAt = time.Now()
+			p.mu.Unlock()
+			select {
+			case <-p.stop:
+				select {
+				case p.free <- buf:
+				default:
+				}
+				return
+			case <-localStop:
+				select {
+				case p.free <- buf:
+				default:
+				}
+				return
+			case p.frames <- buf:
+			}
+			if len(p.frames) == 1 && p.wake != nil {
+				p.wake()
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		chunk := make([]byte, 16*1024)
+		leadBytes := p.audioLead()
+		for {
+			if p.haltAudio() {
+				return
+			}
+			for p.audio.Queued() > leadBytes {
+				select {
+				case <-p.stop:
+					return
+				case <-localStop:
+					return
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+			n, err := dec.ReadAudio(chunk)
+			if n > 0 {
+				p.queueAudio(volumeScale(chunk[:n], p.volume, p.muted))
+			}
+			if err != nil {
+				finish()
+				return
+			}
+		}
+	}()
+	wg.Wait()
+	select {
+	case <-p.stop:
+		return true, int(frameCount.Load())
+	default:
+	}
+	return false, int(frameCount.Load())
 }
 
 // haltAudio reports whether the pump should stop: the whole player closed, or
@@ -750,6 +976,54 @@ func (p *mediaPlayer) haltAudio() bool {
 	default:
 		return false
 	}
+}
+
+// queueAudio counts bytes as they enter the device so the UI can tell how much
+// has been played, then hands them over.
+func (p *mediaPlayer) queueAudio(pcm []byte) {
+	if p.audio == nil || len(pcm) == 0 {
+		return
+	}
+	p.mu.Lock()
+	n := int64(len(pcm))
+	p.audioQueued += n
+	if err := p.audio.Queue(pcm); err != nil {
+		p.audioQueued -= n
+	}
+	p.mu.Unlock()
+}
+
+// audioPlayed is how much sound the device has consumed since it was opened:
+// every byte queued minus the bytes it still holds. Pausing leaves it still,
+// which is what the picture follows, and a flush does not move it back.
+func (p *mediaPlayer) audioPlayed() time.Duration {
+	if p.audio == nil {
+		return 0
+	}
+	p.mu.Lock()
+	total := p.audioQueued
+	queued := int64(p.audio.Queued())
+	p.mu.Unlock()
+	if queued > total {
+		queued = total
+	}
+	if total <= queued {
+		return 0
+	}
+	return time.Duration(float64(total-queued) / float64(audioRate*audioChannels*2) * float64(time.Second))
+}
+
+// audioMaster reports whether the sound device can be the live clock. A pump
+// that stopped and left no sound behind hands pacing back to the queue, so the
+// picture does not freeze at the position the sound died.
+func (p *mediaPlayer) audioMaster() bool {
+	if p.audio == nil || !p.info.HasAudio {
+		return false
+	}
+	p.mu.Lock()
+	dead := p.audioDead
+	p.mu.Unlock()
+	return !dead || p.audio.Queued() > 0
 }
 
 // audioLead is how many bytes of sound the device may hold: the design's buffer
@@ -837,6 +1111,18 @@ func (p *mediaPlayer) switchAudio(track int, at time.Duration) {
 		return
 	}
 	if track == p.track {
+		return
+	}
+	if p.combined {
+		p.mu.Lock()
+		p.track = track
+		p.restartAV = true
+		dec := p.av
+		p.mu.Unlock()
+		p.audio.Flush()
+		if dec != nil {
+			_ = dec.Close()
+		}
 		return
 	}
 	p.haltAudioPump()
@@ -1177,15 +1463,15 @@ func (a *App) tickMedia(dt float64) (bool, time.Duration) {
 		// A video paints the next decoded frame when its time comes; whatever
 		// else is queued stays buffered for the frames after it.
 		if v, ok := p.node.(*tree.Video); ok && p.info.HasVideo {
-			if p.live {
-				// A live feed is paced by the rate it actually delivers, not by
-				// the container's claim and not by "as fast as frames arrive":
-				// the first drains the buffer (24 fps reported as 25), the second
-				// shows a segment in half its duration and then freezes. The
-				// deadline is absolute for the same reason a file's is.
+			if p.live && p.audioMaster() {
+				// A live feed with sound follows the device's played position,
+				// not the frame queue: the queue only decides when a frame is
+				// waiting. A dip that drains it leaves the sound playing, so
+				// past liveDrift the picture drops the stale frames and rejoins
+				// the sound instead of running late until the queue refills.
 				now := time.Now()
-				period := p.livePeriod()
-				if p.nextFrame.IsZero() {
+				period := p.framePeriod()
+				if !p.shown {
 					if p.waitingForReserve() || !p.audioReady() {
 						if wait == 0 || wait > frameRetry {
 							wait = frameRetry
@@ -1199,10 +1485,83 @@ func (a *App) tickMedia(dt float64) (bool, time.Duration) {
 						p.startPicture()
 						v.Base().MarkDirty(tree.DirtyPaint)
 						changed = true
+						p.liveClock = period
+						p.nextFrame = now
+					}
+				} else {
+					played := p.audioPlayed()
+					drop, due := liveAudioStep(played, p.liveClock, period)
+					if drop > 0 {
+						dropped := p.dropFrames(drop)
+						p.liveClock += time.Duration(dropped) * period
+					}
+					if due && len(p.frames) > 0 {
+						starved := len(p.frames) == 1
+						if p.takeFrame() {
+							v.Data.Gen++
+							m.Buffering = false
+							p.shown = true
+							v.Base().MarkDirty(tree.DirtyPaint)
+							changed = true
+							if starved {
+								// The decoder ran dry: the frame that just
+								// arrived is the live picture now, so anchor
+								// the clock to the sound rather than carrying
+								// a stale nominal cadence.
+								p.liveClock = played + period
+							} else {
+								p.liveClock += period
+							}
+							p.nextFrame = now
+						}
+					}
+				}
+				if !p.shown {
+					if wait == 0 || wait > frameRetry {
+						wait = frameRetry
+					}
+				} else if d := p.liveClock - p.audioPlayed(); d > 0 {
+					if wait == 0 || d < wait {
+						wait = d
+					}
+				} else if wait == 0 || wait > frameRetry {
+					// Due but nothing decoded: the pump wakes the loop when a
+					// frame lands; this is the fallback for a lost wake-up.
+					wait = frameRetry
+				}
+				if got := time.Duration(float64(p.buffered()) * float64(p.framePeriod())); got != m.Buffered {
+					m.Buffered = got
+					m.Base().MarkDirty(tree.DirtyPaint)
+				}
+				continue
+			}
+			if p.live {
+				// A live feed without a sound clock is paced by the rate it
+				// actually delivers, not by the container's claim and not by
+				// "as fast as frames arrive": the first drains the buffer (24
+				// fps reported as 25), the second shows a segment in half its
+				// duration and then freezes. The deadline is absolute for the
+				// same reason a file's is.
+				now := time.Now()
+				period := p.livePeriod()
+				if p.nextFrame.IsZero() {
+					if p.waitingForReserve() || !p.audioReady() {
+						if wait == 0 || wait > frameRetry {
+							wait = frameRetry
+						}
+						continue
+					}
+					if p.takePacedLiveFrame() {
+						v.Data.Gen++
+						m.Buffering = false
+						p.shown = true
+						p.startPicture()
+						v.Base().MarkDirty(tree.DirtyPaint)
+						changed = true
 						p.nextFrame = now.Add(period)
 					}
 				} else if !now.Before(p.nextFrame) {
-					if p.takeFrame() {
+					if p.takePacedLiveFrame() {
 						v.Data.Gen++
 						m.Buffering = false
 						p.shown = true
@@ -1232,16 +1591,6 @@ func (a *App) tickMedia(dt float64) (bool, time.Duration) {
 			}
 			period := p.framePeriod()
 			now := time.Now()
-			if p.live && !p.shown && p.waitingForReserve() {
-				// A feed delivering a segment at a time arrives in bursts. Playing
-				// the first frame as soon as it lands leaves no reserve, so every
-				// pause between segments shows as a freeze; wait for a cushion
-				// first, which is what makes the picture continuous afterwards.
-				if wait == 0 || wait > frameRetry {
-					wait = frameRetry
-				}
-				continue
-			}
 			if p.nextFrame.IsZero() && !p.audioReady() {
 				// The first frame waits for the sound, so a fast decoder does
 				// not show the picture while the audio is still connecting.
@@ -1376,6 +1725,9 @@ func (p *mediaPlayer) waitingForReserve() bool {
 		return false
 	}
 	want := p.liveTargetFrames()
+	if start := int(liveStartSeconds / p.framePeriod().Seconds()); start < want {
+		want = start
+	}
 	if want < 1 || len(p.frames) >= want {
 		return false
 	}
@@ -1406,13 +1758,29 @@ func (p *mediaPlayer) liveTargetFrames() int {
 	return target
 }
 
-// livePeriod is the frame period a live feed is paced at. The container's rate
-// is a starting point, not the truth: a stream that runs a little faster than
-// it claims would drain the buffer a frame at a time, and one that runs slower
-// would fill it until the picture lagged forever. So the queue depth is the
-// feedback — above half means the player is behind and plays faster, below half
-// means it is ahead and slows down — which settles the picture at the source's
-// real rate without measuring it.
+// liveAudioStep decides what a live picture does with the frame at the head of
+// its queue when the sound device is the clock. next is that frame's content
+// time, played is how far the device has played, and period is one frame's
+// duration. Under normal play the frame is due when the sound reaches it; once
+// the sound has run more than liveDrift ahead, drop says how many stale frames
+// to skip so the picture rejoins the sound instead of playing a backlog late.
+func liveAudioStep(played, next, period time.Duration) (drop int, due bool) {
+	if period <= 0 || played < next {
+		return 0, false
+	}
+	if played-next > liveDrift {
+		return int((played - next) / period), true
+	}
+	return 0, true
+}
+
+// livePeriod is the frame period a live feed without a sound clock is paced at.
+// The container's rate is a starting point, not the truth: a stream that runs a
+// little faster than it claims would drain the buffer a frame at a time, and
+// one that runs slower would fill it until the picture lagged forever. So the
+// queue depth is the feedback — above half means the player is behind and plays
+// faster, below half means it is ahead and slows down — which settles the
+// picture at the source's real rate without measuring it.
 func (p *mediaPlayer) livePeriod() time.Duration {
 	period := p.framePeriod()
 	if p.frames == nil {
@@ -1443,13 +1811,49 @@ func (p *mediaPlayer) framePeriod() time.Duration {
 	return time.Duration(float64(time.Second) / fps)
 }
 
+// dropFrames throws away frames from the head of the queue and reports how
+// many it actually dropped, so a caller keeping a frame clock can advance it.
+func (p *mediaPlayer) dropFrames(n int) int {
+	dropped := 0
+	for ; dropped < n; dropped++ {
+		select {
+		case buf := <-p.frames:
+			p.free <- buf
+		default:
+			return dropped
+		}
+	}
+	return dropped
+}
+
+// takePacedLiveFrame takes a frame for a live feed with no sound clock, where
+// the queue depth is the only pacing feedback. A queue above the cushion is lag
+// to shed near the live edge rather than drift away with; shedding it in
+// eighths of the excess, one take at a time, is a frame skip here and there
+// instead of a jump of a second when the queue hits a threshold.
+func (p *mediaPlayer) takePacedLiveFrame() bool {
+	if p.frames != nil {
+		target := p.liveTargetFrames()
+		if n := len(p.frames); n > target+8 {
+			p.dropFrames((n - target + 7) / 8)
+		}
+	}
+	return p.takeFrame()
+}
+
 // takeFrame moves a decoded frame into the node's canvas.
 func (p *mediaPlayer) takeFrame() bool {
 	if p.frames == nil || p.frame == nil {
 		return false
 	}
-	buf, ok := p.nextFrameBuf()
-	if !ok || len(buf) != len(p.frame.Pix) {
+	var buf []byte
+	select {
+	case buf = <-p.frames:
+	default:
+		return false
+	}
+	if len(buf) != len(p.frame.Pix) {
+		p.free <- buf
 		return false
 	}
 	// Swap instead of copying: the decoded buffer becomes the canvas and the
@@ -1458,41 +1862,6 @@ func (p *mediaPlayer) takeFrame() bool {
 	p.frame.Pix, buf = buf, p.frame.Pix
 	p.free <- buf
 	return true
-}
-
-// nextFrameBuf takes the next frame in order. A live feed plays the queue the
-// same way a file does and only skips ahead when the queue is nearly full, which
-// is what separates a burst from a backlog: an HLS server hands over a whole
-// segment at once, and jumping to its last frame turned every burst into a jump
-// and every gap into a freeze.
-func (p *mediaPlayer) nextFrameBuf() ([]byte, bool) {
-	var buf []byte
-	select {
-	case buf = <-p.frames:
-	default:
-		return nil, false
-	}
-	if !p.live {
-		return buf, true
-	}
-	// A queue above the cushion is lag the player should shed near the live
-	// edge rather than drift away with. Shedding it in eighths of the excess, one
-	// take at a time, is a one-frame skip here and there instead of a jump of a
-	// second when the queue hits a threshold.
-	target := p.liveTargetFrames()
-	if n := len(p.frames); n > target+8 {
-		drop := (n - target + 7) / 8
-		for i := 0; i < drop; i++ {
-			select {
-			case next := <-p.frames:
-				p.free <- buf
-				buf = next
-			default:
-				return buf, true
-			}
-		}
-	}
-	return buf, true
 }
 
 // ended reports whether the decoder reached the end of the file.
