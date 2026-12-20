@@ -289,6 +289,8 @@ var eventDefs = []EventDef{
 	{Name: "onOK", Payload: []syntax.Field{stringParam("value")}},
 	// A snackbar's action label, with the label itself as the payload.
 	{Name: "onAction", Payload: []syntax.Field{stringParam("value")}},
+	// A Command child's action when the palette runs it; no payload.
+	{Name: "run"},
 	// Gestures and pointer positions carry no payload a design can use.
 	{Name: "onDoubleTap"},
 	{Name: "onLongPress"},
@@ -751,6 +753,16 @@ var elements = func() []Element {
 			Prop{Name: "to", Type: TypeString, Dirty: DirtyLayout, Default: ""},
 			Prop{Name: "value", Type: TypeNumber, Dirty: DirtyLayout, Default: 0.0},
 		)},
+		// Command is one row of a CommandPalette, written in the design. Like a
+		// ChartSeries it is authoring data: the palette turns it into a command
+		// and the element leaves the tree. Its `run` event is its action.
+		{Name: "Command", Attrs: withCommon(
+			Prop{Name: "label", Type: TypeString, Dirty: DirtyPaint, Default: ""},
+			Prop{Name: "detail", Type: TypeString, Dirty: DirtyPaint, Default: ""},
+			Prop{Name: "icon", Type: TypeString, Dirty: DirtyPaint, Default: ""},
+			Prop{Name: "shortcut", Type: TypeString, Dirty: DirtyPaint, Default: ""},
+			Prop{Name: "keywords", Type: TypeString, Dirty: DirtyPaint, Default: ""},
+		)},
 	}
 	// Media players. They are not Material components: their chrome is a control
 	// bar, not a shape from the type scale, so the properties are declared here
@@ -963,6 +975,9 @@ var elements = func() []Element {
 		}
 		if out[i].Name == "Snackbar" || out[i].Name == "Banner" {
 			out[i].Events = append(out[i].Events, "onAction")
+		}
+		if out[i].Name == "Command" {
+			out[i].Events = append(out[i].Events, "run")
 		}
 		if _, ok := componentdef.Lookup(out[i].Name); ok {
 			for _, ev := range eventDefs {

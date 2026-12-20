@@ -234,6 +234,65 @@ func TestCommandPalettePropsAndSemantics(t *testing.T) {
 	_ = in
 }
 
+// TestPaletteDesignCommandsRun: Command children written in the design become
+// the palette's rows, an id is optional, and Enter runs the inline handler or
+// the store handler the row names.
+func TestPaletteDesignCommandsRun(t *testing.T) {
+	_, win, in := inputFixture(t, `store S {
+	onHome func()
+	onPick func(id string)
+}
+Window {
+	CommandPalette {
+		id: palette
+		Command {
+			id:    home
+			label: "Home"
+			run:   store.S.onHome
+		}
+		Command {
+			label:    "Open settings"
+			detail:   "Change preferences"
+			keywords: "prefs"
+			run:      func() { store.S.onPick("settings") }
+		}
+	}
+}`, 600, 480)
+	p := MustByID[*CommandPalette](win, "palette")
+	if p.CommandCount() != 2 {
+		t.Fatalf("commands = %d, want 2", p.CommandCount())
+	}
+	home := 0
+	var picked []string
+	if err := win.Store("S").SetHandler("onHome", func() { home++ }); err != nil {
+		t.Fatal(err)
+	}
+	if err := win.Store("S").SetHandler("onPick", func(id string) { picked = append(picked, id) }); err != nil {
+		t.Fatal(err)
+	}
+
+	p.Open()
+	for _, r := range "settings" {
+		in.Char(r)
+	}
+	in.key(KeyEnter, Mods{})
+	if len(picked) != 1 || picked[0] != "settings" || home != 0 {
+		t.Fatalf("settings run: picked=%v home=%d", picked, home)
+	}
+	if p.IsOpen() {
+		t.Fatal("Enter left the palette open")
+	}
+
+	p.Open()
+	for _, r := range "home" {
+		in.Char(r)
+	}
+	in.key(KeyEnter, Mods{})
+	if home != 1 {
+		t.Fatalf("home handler ran %d times, want 1", home)
+	}
+}
+
 // TestClosedPaletteDoesNotTakePointer: a palette placed over the page is
 // invisible while closed, so the control underneath keeps its press.
 func TestClosedPaletteDoesNotTakePointer(t *testing.T) {

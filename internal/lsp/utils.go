@@ -26,6 +26,8 @@ func childElement(parent string) string {
 		return "Text"
 	case parent == "SankeyChart":
 		return "SankeyLink"
+	case parent == "CommandPalette":
+		return "Command"
 	case componentdef.Chart(parent):
 		return "ChartSeries"
 	}

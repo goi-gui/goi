@@ -348,6 +348,11 @@ func (t *Tree) ApplyExpressions() {
 	for _, c := range t.dynamicCharts {
 		c.syncData()
 	}
+	// A palette's command list is a copy of its design Command cells, so a
+	// cell that just changed has to reach the list before it is read.
+	for _, p := range t.dynamicPalettes {
+		p.syncCommands()
+	}
 	// Block conditions may read the same properties; both passes use the
 	// values as they are now, so they run together.
 	t.applyConds()

@@ -146,6 +146,12 @@ type Tree struct {
 	// dynamicCharts lists the charts whose data reads a store field or an
 	// expression, so the frame loop can rebuild them once those are resolved.
 	dynamicCharts []*Chart
+	// dynamicPalettes lists the palettes whose design Command cells are
+	// expressions, so the frame loop can refresh their command lists.
+	dynamicPalettes []*CommandPalette
+	// retained holds detached authoring nodes whose expressions still have to
+	// resolve, so prune keeps them in exprNodes.
+	retained map[*NodeBase]struct{}
 	// eachs lists the {#each} blocks, so setting a list rebuilds the blocks
 	// that walk it.
 	eachs []*eachBlock
@@ -1138,6 +1144,8 @@ func newNode(name string) Node {
 			Colors:   ListProp[schema.ListColor]{parse: listParse[schema.ListColor](schema.TypeColor)},
 			Color:    newProp(nil, "color", DirtyPaint, uint32(0)),
 		}
+	case "Command":
+		return newPaletteCommand()
 	}
 	if c := newM3Component(name); c != nil {
 		return c

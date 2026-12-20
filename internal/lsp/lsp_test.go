@@ -412,6 +412,35 @@ func TestCompletionSankeyOffersOnlyLinks(t *testing.T) {
 	}
 }
 
+// TestCompletionPaletteOffersOnlyCommands: a CommandPalette takes Command
+// children, not ordinary elements.
+func TestCompletionPaletteOffersOnlyCommands(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "Window {\n\tCommandPalette {\n\t\t\n\t}\n}\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	res := c.request("textDocument/completion", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     at(t, src, "\t\t\n", 2),
+	})
+	var list completionList
+	if err := json.Unmarshal(res, &list); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]bool{}
+	for _, it := range list.Items {
+		labels[it.Label] = true
+	}
+	if !labels["Command"] {
+		t.Fatalf("Command missing from a CommandPalette: %v", list.Items)
+	}
+	if labels["Button"] || labels["Text"] || labels["ChartSeries"] {
+		t.Fatalf("a non-Command element completed inside a CommandPalette: %v", list.Items)
+	}
+}
+
 // TestSVGVocabulary is the same guard for a newer element: the design must stop
 // being squiggled, and completion must offer it. A goipls binary installed before
 // SVG existed reported `unknown element "SVG"`, and only a rebuild fixed it.

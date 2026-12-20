@@ -67,7 +67,7 @@ var Kinds = []Kind{
 	{"Menubar", true},
 	{"MenuButton", true},
 	{"Popover", true},
-	{"CommandPalette", false},
+	{"CommandPalette", true},
 	{"Snackbar", false},
 	{"Banner", false},
 	{"Tooltip", true},

@@ -56,6 +56,19 @@ func (v *validator) walk(e *syntax.Element, parent string) {
 	if e.Name == "SankeyLink" && parent != "SankeyChart" {
 		v.add(e.NameAt, e.NameAt+syntax.Pos(len(e.Name)), "SankeyLink must be a direct child of a SankeyChart", "")
 	}
+	// A palette's children are its commands, and only its children: a Command
+	// anywhere else is data with nothing to belong to.
+	if e.Name == "Command" && parent != "CommandPalette" {
+		v.add(e.NameAt, e.NameAt+syntax.Pos(len(e.Name)), "Command must be a direct child of a CommandPalette", "")
+	}
+	if e.Name == "CommandPalette" {
+		for _, m := range e.Members {
+			if x, ok := m.(*syntax.Element); ok && x.Name != "Command" {
+				v.add(x.NameAt, x.NameAt+syntax.Pos(len(x.Name)),
+					"CommandPalette children are its commands, so each one is a Command", "")
+			}
+		}
+	}
 	if e.Name == "SankeyChart" {
 		for _, m := range e.Members {
 			if x, ok := m.(*syntax.Element); ok && x.Name != "SankeyLink" {

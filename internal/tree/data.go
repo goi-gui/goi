@@ -1203,6 +1203,15 @@ func (t *Tree) live(b *NodeBase) bool {
 	return false
 }
 
+// retain keeps a detached authoring node in the expression pass across prune:
+// its cells still feed the node that adopted it.
+func (t *Tree) retain(b *NodeBase) {
+	if t.retained == nil {
+		t.retained = map[*NodeBase]struct{}{}
+	}
+	t.retained[b] = struct{}{}
+}
+
 // prune drops registrations of nodes that are no longer in the tree, which is
 // what a rebuilt {#each} leaves behind.
 func (t *Tree) prune() {
@@ -1210,6 +1219,12 @@ func (t *Tree) prune() {
 	keepExprs := t.exprNodes[:0]
 	for _, b := range t.exprNodes {
 		if live(b) {
+			keepExprs = append(keepExprs, b)
+			continue
+		}
+		// A detached authoring node (a palette's Command) keeps its cells alive
+		// for its owner, so its expressions still resolve after a list rebuild.
+		if _, ok := t.retained[b]; ok {
 			keepExprs = append(keepExprs, b)
 		}
 	}

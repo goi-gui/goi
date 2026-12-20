@@ -576,6 +576,12 @@ func (t *Tree) bindEvent(b *NodeBase, name string, p *syntax.Property) error {
 			return fmt.Errorf("%s does not have onHover", b.node.Kind())
 		}
 		c.HoverPoint.On(func(i int) { fire([]any{float64(i)}) })
+	case "run":
+		c, ok := b.node.(*PaletteCommand)
+		if !ok {
+			return fmt.Errorf("%s does not have run", b.node.Kind())
+		}
+		c.Run.On(func(struct{}) { fire(nil) })
 	default:
 		return fmt.Errorf("%s.%s: unknown event", b.node.Kind(), name)
 	}
