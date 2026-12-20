@@ -63,7 +63,7 @@ func TestCameraViewTreePropsAndPaint(t *testing.T) {
 	if cv.Data == nil || cv.Data.W != 4 || cv.Data.H != 2 {
 		t.Fatalf("frame = %+v", cv.Data)
 	}
-	list := &paint.List{Theme: LightTheme()}
+	list := &paint.List{Theme: M3LightTheme()}
 	list.Build(win.T(), 300, 200)
 	found := false
 	for _, op := range list.Ops {

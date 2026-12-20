@@ -702,6 +702,17 @@ func themeFor(w *Window) *m3.Theme {
 	}
 	name := w.tree.Root.Theme.Get()
 	if w.app != nil {
+		// An untouched default follows the desktop. Any theme named by the
+		// design or set by Go is explicit and wins.
+		if !w.tree.Root.Theme.Written() && (name == "light" || name == "dark") {
+			dark := name == "dark"
+			if mode := w.tree.SystemMode(); mode == tree.ModeDark {
+				dark = true
+			} else if mode == tree.ModeLight {
+				dark = false
+			}
+			return w.app.defaultTheme(dark)
+		}
 		if t, ok := w.app.themes[name]; ok {
 			return t
 		}

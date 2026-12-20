@@ -188,7 +188,7 @@ func TestBidiRichTextStyleCaretAndPreeditOrder(t *testing.T) {
 	if pre.M3().Preedit != "مر" || pre.M3().PreeditCaret != 0 {
 		t.Fatalf("preedit state = %q %d", pre.M3().Preedit, pre.M3().PreeditCaret)
 	}
-	list := &paint.List{Theme: LightTheme(), Measure: meas, CaretFace: face}
+	list := &paint.List{Theme: M3LightTheme(), Measure: meas, CaretFace: face}
 	list.Build(win2.T(), 420, 120)
 	var preeditLeft, preeditW, caretX float64
 	foundPre, foundCaret := false, false
@@ -201,7 +201,7 @@ func TestBidiRichTextStyleCaretAndPreeditOrder(t *testing.T) {
 	}
 	// Find the caret fill (2dp wide Primary rounded rect) on the value line.
 	for _, op := range list.Ops {
-		if op.Kind == paint.Fill && math.Abs(float64(op.Rect[2])-2) < 0.01 && op.Color == LightTheme().Colors.Primary {
+		if op.Kind == paint.Fill && math.Abs(float64(op.Rect[2])-2) < 0.01 && op.Color == M3LightTheme().Colors.Primary {
 			caretX = float64(op.Rect[0])
 			foundCaret = true
 		}
@@ -218,7 +218,7 @@ func TestBidiRichTextStyleCaretAndPreeditOrder(t *testing.T) {
 	in2.Preedit("مر", len("مر"))
 	list.Build(win2.T(), 420, 120)
 	for _, op := range list.Ops {
-		if op.Kind == paint.Fill && math.Abs(float64(op.Rect[2])-2) < 0.01 && op.Color == LightTheme().Colors.Primary {
+		if op.Kind == paint.Fill && math.Abs(float64(op.Rect[2])-2) < 0.01 && op.Color == M3LightTheme().Colors.Primary {
 			caretX = float64(op.Rect[0])
 		}
 	}

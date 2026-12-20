@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"github.com/goi-gui/goi/internal/accent"
 	"io/fs"
 	"sync"
 	"time"
@@ -30,6 +31,15 @@ type App struct {
 	setupGen  int
 	// setupPump runs the mounted setup instances' effects for a frame.
 	setupPump func() error
+
+	// accent is the desktop accent read once at startup and refreshed while the
+	// app runs. Only the UI goroutine writes it after the initial read.
+	accentColor accent.Color
+	accentOK    bool
+	palette     accent.Palette
+	paletteOK   bool
+	accentRead  bool
+	accentStop  chan struct{}
 
 	win    *Window
 	assets fs.FS
@@ -628,6 +638,7 @@ func (a *App) Run() error {
 	if a.driver == nil {
 		return errors.New("ui: Run needs a platform driver (use NewApp)")
 	}
+	a.startSystemAccent()
 	// An app configures VSync and MaxFPS after LoadWindow, so the start of the
 	// loop is where the values it will actually use are known.
 	if goiDebug() {

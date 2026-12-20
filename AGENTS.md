@@ -57,7 +57,7 @@ and `ui` on top.
 - `internal/componentdef` is the single list of component kinds and their
   properties; the schema and the node tree both read it.
 - `internal/m3` is internal: user-facing theme work goes through the aliases in
-  `ui` (`ui.Theme`, `ui.Colors`, `ui.LightTheme()`, `ui.DarkTheme()`).
+  `ui` (`ui.Theme`, `ui.Colors`, `ui.M3LightTheme()`, `ui.M3DarkTheme()`).
 
 ## Adding a property (the step people miss)
 

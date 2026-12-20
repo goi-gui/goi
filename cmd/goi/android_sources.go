@@ -906,6 +906,7 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.util.Base64;
+import android.util.TypedValue;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -1132,6 +1133,7 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         goiFontScale(newConfig.fontScale);
+        goiAccentColor(accentColor());
     }
 
     // onResume reads the system's remove-animations setting, which the user
@@ -1140,6 +1142,7 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
     public void onResume() {
         super.onResume();
         goiReducedMotion(reduceMotionEnabled());
+        goiAccentColor(accentColor());
     }
 
     // reduceMotionEnabled is Android's "Remove animations" switch: either
@@ -1151,6 +1154,25 @@ public class MainActivity extends org.libsdl.app.SDLActivity {
                 Settings.Global.TRANSITION_ANIMATION_SCALE, 1f);
         return animator == 0f || transition == 0f;
     }
+
+    // accentColor is the system accent: Android 12's Material You resource,
+    // or the theme's colorAccent on older releases. 0 means unavailable.
+    private int accentColor() {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                return getColor(android.R.color.system_accent1_500);
+            }
+            TypedValue tv = new TypedValue();
+            if (getTheme().resolveAttribute(android.R.attr.colorAccent, tv, true) &&
+                    tv.type >= TypedValue.TYPE_FIRST_COLOR_INT && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
+                return tv.data;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
+    private static native void goiAccentColor(int color);
 
     private static native void goiBack();
 

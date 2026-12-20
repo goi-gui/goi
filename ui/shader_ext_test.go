@@ -42,7 +42,7 @@ func TestShaderExtendedAPIAndErrorPaint(t *testing.T) {
 	if sh.Error == "" {
 		t.Fatal("error not recorded")
 	}
-	list := &paint.List{Theme: LightTheme()}
+	list := &paint.List{Theme: M3LightTheme()}
 	list.Build(win.T(), 300, 200)
 	foundText, foundFill := false, false
 	for _, op := range list.Ops {

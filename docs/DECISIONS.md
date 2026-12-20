@@ -520,7 +520,7 @@ batch. This is what the display list will feed.
   resolved scheme's `Dark` flag, because a custom "midnight" theme is still a
   dark theme for `app.dark`; before the driver resolves one, the tree falls back
   to the old name convention so a bare `tree.BuildSource` test still works.
-  `ui.Theme`/`ui.Colors` are aliases and `ui.LightTheme()`/`ui.DarkTheme()` are
+  `ui.Theme`/`ui.Colors` are aliases and `ui.M3LightTheme()`/`ui.M3DarkTheme()` are
   the public entry points, so the `internal/m3` package stays internal.
 - **A theme is defined on the window, after it loads.** `ui.WithTheme` had to run
   before `LoadWindow`, which put the scheme's name in Go and its value in options

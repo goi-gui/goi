@@ -109,6 +109,11 @@ func (a *App) OpenWindow(entry string) (*Window, error) {
 		fontFaces:        root.fontFaces,
 		fontVariables:    root.fontVariables,
 		themes:           root.themes,
+		accentColor:      root.accentColor,
+		accentOK:         root.accentOK,
+		palette:          root.palette,
+		paletteOK:        root.paletteOK,
+		accentRead:       true,
 		language:         root.language,
 		fallbackLanguage: root.fallbackLanguage,
 		debugUI:          root.debugUI,
@@ -141,6 +146,10 @@ func (a *App) closeSelf() {
 		return
 	}
 	a.closed = true
+	if a.accentStop != nil {
+		close(a.accentStop)
+		a.accentStop = nil
+	}
 	a.stopSetups()
 	ClearBackgroundTasks()
 	a.CloseCameraViews()

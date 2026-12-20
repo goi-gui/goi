@@ -56,20 +56,28 @@ const (
 // optional blur and spread, a colour and whether it paints inside the shape.
 type Shadow = tree.ShadowLayer
 
-// Theme is a complete Material 3 colour scheme. Start from LightTheme or
-// DarkTheme and change the roles you want, or build one from a single seed
+// Theme is a complete Material 3 colour scheme. Start from M3LightTheme or
+// M3DarkTheme and change the roles you want, or build one from a single seed
 // colour with NewThemeFromSeed, then register it with Window.DefineTheme.
 type Theme = m3.Theme
 
 // Colors is the set of Material 3 colour roles, as 0xRRGGBBAA.
 type Colors = m3.Colors
 
-// LightTheme returns the baseline light scheme. Copy it before editing, so the
-// built-in one stays intact.
-func LightTheme() *Theme { return m3.Light() }
+// M3LightTheme returns the baseline Material 3 light scheme. Copy it before
+// editing, so the built-in one stays intact.
+func M3LightTheme() *Theme { return m3.Light() }
 
-// DarkTheme returns the baseline dark scheme.
-func DarkTheme() *Theme { return m3.Dark() }
+// M3DarkTheme returns the baseline Material 3 dark scheme.
+func M3DarkTheme() *Theme { return m3.Dark() }
+
+// OSLightTheme builds the light scheme from the desktop accent colour. Without
+// a readable accent it returns M3LightTheme.
+func OSLightTheme() *Theme { return osThemeNow(false) }
+
+// OSDarkTheme builds the dark scheme from the desktop accent colour. Without a
+// readable accent it returns M3DarkTheme.
+func OSDarkTheme() *Theme { return osThemeNow(true) }
 
 // NewThemeFromSeed builds a complete light or dark scheme from one seed colour,
 // so an app can theme itself from a brand colour without naming every role. The

@@ -56,7 +56,7 @@ func TestColorSpaceConversionAndCapture16(t *testing.T) {
 	if p3 == orig {
 		t.Error("P3 conversion was a no-op")
 	}
-	if ThemeInColorSpace(LightTheme(), ColorSpaceDisplayP3).Colors.Primary == LightTheme().Colors.Primary {
+	if ThemeInColorSpace(M3LightTheme(), ColorSpaceDisplayP3).Colors.Primary == M3LightTheme().Colors.Primary {
 		t.Error("ThemeInColorSpace did not convert roles")
 	}
 	src := image.NewRGBA(image.Rect(0, 0, 2, 1))
