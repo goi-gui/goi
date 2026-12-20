@@ -3,6 +3,7 @@ package paint
 import (
 	"math"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/m3"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -119,14 +120,14 @@ func (l *List) paintColorPicker(c *tree.Component, r tree.Rect, clip tree.Rect) 
 
 	// The picked point: a white ring with a dark outer edge, visible on both a
 	// pale corner and a saturated one.
-	mx := clampf(cl.SV.X+s*cl.SV.W, cl.SV.X+9, cl.SV.Right()-9)
-	my := clampf(cl.SV.Y+(1-v)*cl.SV.H, cl.SV.Y+9, cl.SV.Bottom()-9)
+	mx := chart.Clamp(cl.SV.X+s*cl.SV.W, cl.SV.X+9, cl.SV.Right()-9)
+	my := chart.Clamp(cl.SV.Y+(1-v)*cl.SV.H, cl.SV.Y+9, cl.SV.Bottom()-9)
 	l.fillRect(tree.Rect{X: mx - 10, Y: my - 10, W: 20, H: 20}, 0, 10, 0x000000FF, 1, clip)
 	l.fillRect(tree.Rect{X: mx - 9, Y: my - 9, W: 18, H: 18}, 0, 9, 0xFFFFFFFF, 2, clip)
 	l.fillRect(cl.SV, 0, 12, col.OutlineVariant, 1, clip)
 
 	l.fillShape(cl.Hue, 0, hueGradient(), [4]float64{6, 6, 6, 6}, 0, 0, clip)
-	hx := clampf(cl.Hue.X+h/360*cl.Hue.W, cl.Hue.X+8, cl.Hue.Right()-8)
+	hx := chart.Clamp(cl.Hue.X+h/360*cl.Hue.W, cl.Hue.X+8, cl.Hue.Right()-8)
 	hy := cl.Hue.Y + cl.Hue.H/2
 	l.fillRect(tree.Rect{X: hx - 9, Y: hy - 9, W: 18, H: 18}, 0, 9, 0x000000FF, 1, clip)
 	l.fillRect(tree.Rect{X: hx - 8, Y: hy - 8, W: 16, H: 16}, 0, 8, 0xFFFFFFFF, 2, clip)
@@ -139,7 +140,7 @@ func (l *List) paintColorPicker(c *tree.Component, r tree.Rect, clip tree.Rect) 
 		{At: 1, Color: tree.HSVColorA(h, s, v, 1)},
 	}}
 	l.fillShape(cl.Alpha, 0, alphaGradient, [4]float64{6, 6, 6, 6}, 0, 0, clip)
-	ax := clampf(cl.Alpha.X+cp.Alpha*cl.Alpha.W, cl.Alpha.X+8, cl.Alpha.Right()-8)
+	ax := chart.Clamp(cl.Alpha.X+cp.Alpha*cl.Alpha.W, cl.Alpha.X+8, cl.Alpha.Right()-8)
 	ay := cl.Alpha.Y + cl.Alpha.H/2
 	l.fillRect(tree.Rect{X: ax - 9, Y: ay - 9, W: 18, H: 18}, 0, 9, 0x000000FF, 1, clip)
 	l.fillRect(tree.Rect{X: ax - 8, Y: ay - 8, W: 16, H: 16}, 0, 8, 0xFFFFFFFF, 2, clip)

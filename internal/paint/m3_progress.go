@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -89,15 +90,15 @@ func (l *List) paintWavyBar(tr tree.Rect, frac, stroke float64, clip tree.Rect) 
 	phase := l.wavePhase()
 	cx, cy := tr.X, tr.Y+tr.H/2
 	mid := cy
-	point := func(x float64) chartPoint {
-		return chartPoint{X: cx + x, Y: mid + amplitude*math.Sin(x/wavelength*2*math.Pi-phase)}
+	point := func(x float64) chart.Point {
+		return chart.Point{X: cx + x, Y: mid + amplitude*math.Sin(x/wavelength*2*math.Pi-phase)}
 	}
 	if w <= stroke {
 		l.chartDot(point(w/2), stroke/2, col.Primary, clip)
 		return
 	}
 	step := math.Max(0.75, 2.0/l.deviceScale())
-	var prev chartPoint
+	var prev chart.Point
 	for x := 0.0; ; x += step {
 		p := point(x)
 		if x > 0 {
@@ -168,7 +169,7 @@ func (l *List) progressArc(cx, cy, mid, thickness, start, end float64, color uin
 		return
 	}
 	for _, a := range []float64{start, end} {
-		l.chartDot(chartPoint{X: cx + mid*math.Sin(a), Y: cy - mid*math.Cos(a)}, thickness/2, color, clip)
+		l.chartDot(chart.Point{X: cx + mid*math.Sin(a), Y: cy - mid*math.Cos(a)}, thickness/2, color, clip)
 	}
 }
 
@@ -197,14 +198,14 @@ func (l *List) paintWavyRing(r tree.Rect, frac, thickness float64, clip tree.Rec
 	}
 	end := frac * 2 * math.Pi
 	phase := l.wavePhase()
-	point := func(t float64) chartPoint {
+	point := func(t float64) chart.Point {
 		rad := rr + amplitude*math.Sin(t*waves-phase)
-		return chartPoint{X: cx + rad*math.Sin(t), Y: cy - rad*math.Cos(t)}
+		return chart.Point{X: cx + rad*math.Sin(t), Y: cy - rad*math.Cos(t)}
 	}
 	// A step of about two device pixels of arc keeps the ribbon smooth whatever
 	// the ring's size and the panel's ratio.
 	step := math.Max(2*math.Pi/240, (2.0/l.deviceScale())/rr)
-	var prev chartPoint
+	var prev chart.Point
 	for t := 0.0; ; t += step {
 		p := point(t)
 		if t > 0 {

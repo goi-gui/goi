@@ -4,1086 +4,19 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"sync"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/m3"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
-// Chart metrics in dp. The gutters are fixed rather than measured from the
-// labels, so paint and hit-testing agree without both holding a text measurer.
-const (
-	chartPad     = 8.0
-	chartAxisL   = 44.0 // room for the value labels on the left
-	chartAxisB   = 22.0 // room for the category labels below
-	chartCatL    = 64.0 // room for the category labels on a horizontal bar
-	chartLegendH = 22.0
-	chartTicks   = 4 // intervals between the value labels
-	chartDotR    = 3.0
-	chartLineW   = 2.0
-)
-
-// chartPoint is a position in window space; the chart keeps its own so the
-// geometry does not depend on a layout type that may change.
-type chartPoint struct{ X, Y float64 }
-
-// ChartLayout is where a chart draws. It is a pure function of the box, the
-// data and the properties, so paint and hit-testing cannot drift apart.
-type ChartLayout struct {
-	Box    tree.Rect // the whole element
-	Plot   tree.Rect // the data area, excluding the axis labels
-	Legend tree.Rect // the key strip, empty when the legend is off
-
-	Min, Max float64
-	// Baseline is the position of value 0: a y for a vertical chart, an x for a
-	// horizontal bar.
-	Baseline float64
-	// Ticks is the value scale, bottom to top.
-	Ticks []ChartTick
-	// CatPos is the centre of each category along the main axis.
-	CatPos []float64
-	// Points holds each series' point positions: [series][category].
-	Points [][]chartPoint
-	// Bars holds each bar: [series][category].
-	Bars [][]tree.Rect
-	// Slices holds the pie geometry, in data order.
-	Slices []ChartSlice
-	// Horizontal is a bar chart that runs left to right.
-	Horizontal bool
-
-	// Radar is the centre and radius of a radar chart, and Spokes the outer
-	// end of each category axis.
-	CX, CY, Radius float64
-	Spokes         []chartPoint
-	// Gauge is the arc of a gauge: its box, sweep and the value it shows.
-	Gauge GaugeGeometry
-
-	// Candles holds one OHLC candle geometry per category.
-	Candles []ChartCandle
-	// Cells holds one heatmap cell per [row/series][column/category].
-	Cells [][]tree.Rect
-	// Funnel holds one bounding rect per stage, with the top and bottom widths
-	// of its trapezoid.
-	Funnel                  []tree.Rect
-	FunnelTop, FunnelBottom []float64
-	// Tiles holds one treemap tile per category; empty for zero values.
-	Tiles []tree.Rect
-}
-
-// GaugeGeometry is where a GaugeChart draws: a ring arc around a centre, with
-// the number inside.
-type GaugeGeometry struct {
-	CX, CY, Radius, Thickness float64
-	Start, End                float64
-	Value, Min, Max           float64
-}
-
-// ChartTick is one value label and the grid line it sits on.
-type ChartTick struct {
-	Value float64
-	Label string
-	Pos   float64
-}
-
-// ChartCandle is one candlestick: its vertical prices mapped to the plot and
-// the body rectangle between open and close.
-type ChartCandle struct {
-	Index                         int
-	X, OpenY, HighY, LowY, CloseY float64
-	Body                          tree.Rect
-	Up                            bool
-}
-
-// ChartSlice is one wedge: angles in radians, 0 at 12 o'clock and growing
-// clockwise, the way the painter's arc reads them.
-type ChartSlice struct {
-	Series, Index     int
-	Start, End        float64
-	CX, CY, Outer, In float64
-}
-
-type chartLayoutKey struct {
-	chart      *tree.Chart
-	rect       tree.Rect
-	version    uint64
-	lo, hi     int
-	hiddenHash uint64
-	grid       bool
-	legend     bool
-	axis       bool
-	stacked    bool
-	horizontal bool
-	min, max   float64
-	inner      float64
-	start      float64
-	barGap     float64
-}
-
-type chartLayoutEntry struct {
-	key    chartLayoutKey
-	layout ChartLayout
-}
-
-var (
-	chartLayoutMu    sync.Mutex
-	chartLayoutCache = map[*tree.Chart]chartLayoutEntry{}
-)
-
-func chartLayoutKeyFor(c *tree.Chart, r tree.Rect) chartLayoutKey {
-	lo, hi := c.ViewRange()
-	var hh uint64 = 1469598103934665603
-	for _, h := range c.Hidden {
-		hh *= 1099511628211
-		if h {
-			hh ^= 1
-		}
-	}
-	return chartLayoutKey{
-		chart: c, rect: r, version: c.DataRevision(), lo: lo, hi: hi, hiddenHash: hh,
-		grid: c.Grid.Get(), legend: c.Legend.Get(), axis: c.Axis.Get(), stacked: c.Stacked.Get(),
-		horizontal: c.Horizontal.Get(), min: c.Min.Get(), max: c.Max.Get(),
-		inner: c.InnerRadius.Get(), start: c.StartAngle.Get(), barGap: c.BarGap.Get(),
-	}
-}
-
-// ChartLayoutOf computes the geometry of one chart. A chart with no data still
-// gets a box, so a design can lay out before Go hands the values over. Results
-// are cached per chart until data, zoom, visibility or geometry changes, so
-// hover/selection repaints do not rebuild the whole layout.
-func ChartLayoutOf(c *tree.Chart, r tree.Rect) ChartLayout {
-	if c == nil {
-		return ChartLayout{Box: r}
-	}
-	key := chartLayoutKeyFor(c, r)
-	chartLayoutMu.Lock()
-	if e, ok := chartLayoutCache[c]; ok && e.key == key {
-		lay := e.layout
-		chartLayoutMu.Unlock()
-		return lay
-	}
-	chartLayoutMu.Unlock()
-	lay := computeChartLayout(c, r)
-	chartLayoutMu.Lock()
-	if len(chartLayoutCache) >= 256 {
-		clear(chartLayoutCache)
-	}
-	chartLayoutCache[c] = chartLayoutEntry{key: key, layout: lay}
-	chartLayoutMu.Unlock()
-	return lay
-}
-
-func computeChartLayout(c *tree.Chart, r tree.Rect) ChartLayout {
-	l := ChartLayout{Box: r, Horizontal: c.Horizontal.Get()}
-	if r.W <= 0 || r.H <= 0 {
-		return l
-	}
-	inner := tree.Rect{X: r.X + chartPad, Y: r.Y + chartPad,
-		W: maxf(r.W-2*chartPad, 0), H: maxf(r.H-2*chartPad, 0)}
-	pie := c.Node().Kind() == "PieChart"
-	keys := len(c.Data.Series)
-	if pie {
-		keys = len(c.Data.Categories)
-	}
-	if c.Legend.Get() && keys > 1 {
-		l.Legend = tree.Rect{X: inner.X, Y: inner.Y, W: inner.W, H: minf(chartLegendH, inner.H/3)}
-		inner.Y += l.Legend.H
-		inner.H = maxf(inner.H-l.Legend.H, 0)
-	}
-	switch c.Node().Kind() {
-	case "PieChart":
-		l.LayoutPie(c, inner)
-		return l
-	case "GaugeChart":
-		l.LayoutGauge(c, inner)
-		return l
-	case "RadarChart":
-		l.LayoutRadar(c, inner)
-		return l
-	case "HeatmapChart":
-		l.LayoutHeatmap(c, inner)
-		return l
-	case "FunnelChart":
-		l.LayoutFunnel(c, inner)
-		return l
-	case "TreemapChart":
-		l.LayoutTreemap(c, inner)
-		return l
-	}
-	l.Plot = tree.Rect{X: inner.X, Y: inner.Y, W: inner.W, H: inner.H}
-	if c.Axis.Get() {
-		if l.Horizontal {
-			l.Plot.X += chartCatL
-			l.Plot.W = maxf(l.Plot.W-chartCatL, 0)
-			l.Plot.H = maxf(l.Plot.H-chartAxisB, 0)
-		} else {
-			l.Plot.X += chartAxisL
-			l.Plot.W = maxf(l.Plot.W-chartAxisL, 0)
-			l.Plot.H = maxf(l.Plot.H-chartAxisB, 0)
-		}
-	}
-	if l.Plot.W <= 0 || l.Plot.H <= 0 {
-		return l
-	}
-
-	n := c.CategoryCount()
-	l.Min, l.Max, l.Baseline = chartRange(c, tree.Rect{X: l.Plot.X, Y: l.Plot.Y, W: l.Plot.W, H: l.Plot.H})
-	l.Ticks, l.Min, l.Max = chartScale(l.Min, l.Max, l.Plot, l.Horizontal)
-	l.Baseline = chartPos(l, 0)
-
-	l.CatPos = make([]float64, n)
-	for i := 0; i < n; i++ {
-		if l.Horizontal {
-			l.CatPos[i] = l.Plot.Y + (float64(i)+0.5)*l.Plot.H/float64(n)
-		} else {
-			l.CatPos[i] = l.Plot.X + (float64(i)+0.5)*l.Plot.W/float64(n)
-		}
-	}
-
-	kind := c.Node().Kind()
-	if kind == "CandlestickChart" {
-		l.layoutCandles(c, n)
-		return l
-	}
-	if kind == "BarChart" {
-		l.layoutBars(c, n)
-		return l
-	}
-	l.Points = make([][]chartPoint, len(c.Data.Series))
-	stackedArea := c.Stacked.Get() && kind == "AreaChart"
-	for s := range c.Data.Series {
-		pts := make([]chartPoint, n)
-		for i := 0; i < n; i++ {
-			v := valueAt(c, s, i, stackedArea)
-			pts[i] = chartPoint{X: l.CatPos[i], Y: chartPos(l, v)}
-		}
-		l.Points[s] = pts
-	}
-	return l
-}
-
-// LayoutPie fills in the wedges for a pie or donut.
-func (l *ChartLayout) LayoutPie(c *tree.Chart, inner tree.Rect) {
-	l.Plot = inner
-	if len(c.Data.Series) == 0 {
-		return
-	}
-	values := c.Data.Series[0].Values
-	total := 0.0
-	for i, v := range values {
-		if v > 0 && !c.SeriesHidden(i) {
-			total += v
-		}
-	}
-	cx, cy := inner.X+inner.W/2, inner.Y+inner.H/2
-	outer := minf(inner.W, inner.H) / 2
-	if outer <= 0 || total <= 0 {
-		return
-	}
-	in := clamp01(c.InnerRadius.Get()) * outer
-	angle := c.StartAngle.Get() * math.Pi / 180
-	l.Slices = make([]ChartSlice, len(values))
-	for i, v := range values {
-		frac := 0.0
-		if v > 0 && !c.SeriesHidden(i) {
-			frac = v / total
-		}
-		end := angle + frac*2*math.Pi
-		l.Slices[i] = ChartSlice{
-			Series: 0, Index: i, Start: angle, End: end,
-			CX: cx, CY: cy, Outer: outer, In: in,
-		}
-		angle = end
-	}
-	l.Min, l.Max = 0, total
-}
-
-// LayoutRadar places one spoke per category and each series' point along it.
-// The spokes start at 12 o'clock and run clockwise, the way the other charts
-// read their angles.
-func (l *ChartLayout) LayoutRadar(c *tree.Chart, inner tree.Rect) {
-	l.Plot = inner
-	n := c.CategoryCount()
-	if n == 0 {
-		return
-	}
-	l.CX, l.CY = inner.X+inner.W/2, inner.Y+inner.H/2
-	// Leave room for the category labels at the end of each spoke.
-	l.Radius = minf(inner.W, inner.H)/2 - 26
-	if l.Radius <= 8 {
-		return
-	}
-	l.Spokes = make([]chartPoint, n)
-	for i := range l.Spokes {
-		a := -math.Pi/2 + 2*math.Pi*float64(i)/float64(n)
-		l.Spokes[i] = chartPoint{
-			X: l.CX + math.Cos(a)*l.Radius,
-			Y: l.CY + math.Sin(a)*l.Radius,
-		}
-	}
-	l.Min, l.Max, l.Baseline = chartRange(c, l.Plot)
-	l.Ticks, l.Min, l.Max = chartScale(l.Min, l.Max,
-		tree.Rect{X: l.CX - l.Radius, Y: l.CY - l.Radius, W: 2 * l.Radius, H: 2 * l.Radius}, false)
-	l.Points = make([][]chartPoint, len(c.Data.Series))
-	for s := range c.Data.Series {
-		pts := make([]chartPoint, n)
-		for i := 0; i < n; i++ {
-			v, _ := c.DataAt(s, i)
-			frac := 0.0
-			if l.Max > l.Min {
-				frac = clampf((v-l.Min)/(l.Max-l.Min), 0, 1)
-			}
-			pts[i] = chartPoint{
-				X: l.CX + (l.Spokes[i].X-l.CX)*frac,
-				Y: l.CY + (l.Spokes[i].Y-l.CY)*frac,
-			}
-		}
-		l.Points[s] = pts
-	}
-}
-
-// candleValues reads the Open, High, Low and Close values for one candle.
-// Missing higher/lower/close values fall back to the open so a short series
-// still draws a flat candle.
-func candleValues(c *tree.Chart, i int) (open, high, low, close float64) {
-	open, _ = c.DataAt(0, i)
-	high, ok := c.DataAt(1, i)
-	if !ok {
-		high = open
-	}
-	low, ok = c.DataAt(2, i)
-	if !ok {
-		low = open
-	}
-	close, ok = c.DataAt(3, i)
-	if !ok {
-		close = open
-	}
-	if high < math.Max(open, close) {
-		high = math.Max(open, close)
-	}
-	if low > math.Min(open, close) {
-		low = math.Min(open, close)
-	}
-	return open, high, low, close
-}
-
-// layoutCandles maps the OHLC values onto the category columns and stores each
-// candle's wick ends and body rectangle.
-func (l *ChartLayout) layoutCandles(c *tree.Chart, n int) {
-	l.Candles = make([]ChartCandle, n)
-	band := l.Plot.W / float64(max(n, 1))
-	bodyW := clampf(band*0.55, 2, 22)
-	for i := 0; i < n; i++ {
-		o, h, lo, cl := candleValues(c, i)
-		x := l.CatPos[i]
-		cd := ChartCandle{
-			Index: i, X: x,
-			OpenY: chartPos(*l, o), HighY: chartPos(*l, h),
-			LowY: chartPos(*l, lo), CloseY: chartPos(*l, cl),
-			Up: cl >= o,
-		}
-		top, bot := math.Min(cd.OpenY, cd.CloseY), math.Max(cd.OpenY, cd.CloseY)
-		cd.Body = tree.Rect{
-			X: x - bodyW/2,
-			Y: top,
-			W: bodyW,
-			H: math.Max(bot-top, 1.5),
-		}
-		l.Candles[i] = cd
-	}
-}
-
-// LayoutHeatmap lays the matrix cells across the plot, reserving a left gutter
-// for row labels and a bottom strip for column labels when axis is on.
-func (l *ChartLayout) LayoutHeatmap(c *tree.Chart, inner tree.Rect) {
-	l.Plot = inner
-	if c.Axis.Get() {
-		l.Plot.X += chartCatL
-		l.Plot.W = maxf(l.Plot.W-chartCatL, 0)
-		l.Plot.H = maxf(l.Plot.H-chartAxisB, 0)
-	}
-	rows := len(c.Data.Series)
-	cols := c.CategoryCount()
-	if rows == 0 || cols == 0 || l.Plot.W <= 0 || l.Plot.H <= 0 {
-		return
-	}
-	lo, hi := math.Inf(1), math.Inf(-1)
-	for s := range c.Data.Series {
-		for i := 0; i < cols; i++ {
-			if v, ok := c.DataAt(s, i); ok {
-				lo, hi = math.Min(lo, v), math.Max(hi, v)
-			}
-		}
-	}
-	if math.IsInf(lo, 1) {
-		lo, hi = 0, 1
-	}
-	if v := c.Min.Get(); v != 0 {
-		lo = v
-	}
-	if v := c.Max.Get(); v != 0 {
-		hi = v
-	}
-	if hi <= lo {
-		hi = lo + 1
-	}
-	l.Min, l.Max = lo, hi
-	gap := 0.0
-	if c.Grid.Get() {
-		gap = 2
-	}
-	cellW := l.Plot.W / float64(cols)
-	cellH := l.Plot.H / float64(rows)
-	inset := gap / 2
-	l.Cells = make([][]tree.Rect, rows)
-	for s := 0; s < rows; s++ {
-		l.Cells[s] = make([]tree.Rect, cols)
-		for i := 0; i < cols; i++ {
-			l.Cells[s][i] = tree.Rect{
-				X: l.Plot.X + float64(i)*cellW + inset,
-				Y: l.Plot.Y + float64(s)*cellH + inset,
-				W: maxf(cellW-gap, 0),
-				H: maxf(cellH-gap, 0),
-			}
-		}
-	}
-}
-
-// LayoutFunnel stacks one centred trapezoid per category, wider for larger
-// values. The last stage tapers slightly so the funnel closes at the bottom.
-func (l *ChartLayout) LayoutFunnel(c *tree.Chart, inner tree.Rect) {
-	l.Plot = inner
-	n := c.CategoryCount()
-	if n == 0 || inner.W <= 0 || inner.H <= 0 {
-		return
-	}
-	values := make([]float64, n)
-	maxV := 0.0
-	for i := 0; i < n; i++ {
-		if v, ok := c.DataAt(0, i); ok && v > 0 {
-			values[i] = v
-			if v > maxV {
-				maxV = v
-			}
-		}
-	}
-	if maxV <= 0 {
-		return
-	}
-	gap := 4.0
-	if n > 1 && gap*float64(n-1) > inner.H*0.5 {
-		gap = inner.H * 0.5 / float64(n-1)
-	}
-	stageH := (inner.H - gap*float64(n-1)) / float64(n)
-	if stageH <= 0 {
-		return
-	}
-	l.Min, l.Max = 0, maxV
-	l.Funnel = make([]tree.Rect, n)
-	l.FunnelTop = make([]float64, n)
-	l.FunnelBottom = make([]float64, n)
-	cx := inner.X + inner.W/2
-	for i := 0; i < n; i++ {
-		top := values[i] / maxV * inner.W
-		bottom := 0.0
-		if i+1 < n {
-			bottom = values[i+1] / maxV * inner.W
-			if bottom > top {
-				bottom = top
-			}
-		} else {
-			bottom = top * 0.82
-		}
-		w := math.Max(top, bottom)
-		l.FunnelTop[i], l.FunnelBottom[i] = top, bottom
-		l.Funnel[i] = tree.Rect{
-			X: cx - w/2,
-			Y: inner.Y + float64(i)*(stageH+gap),
-			W: w,
-			H: stageH,
-		}
-	}
-}
-
-type treemapItem struct {
-	idx  int
-	area float64
-}
-
-// LayoutTreemap lays positive first-series values out with the squarified
-// treemap algorithm, then insets each tile for the grid gap.
-func (l *ChartLayout) LayoutTreemap(c *tree.Chart, inner tree.Rect) {
-	l.Plot = inner
-	n := c.CategoryCount()
-	if n == 0 || inner.W <= 0 || inner.H <= 0 {
-		return
-	}
-	tiles := make([]tree.Rect, n)
-	items := make([]treemapItem, 0, n)
-	total := 0.0
-	maxV := 0.0
-	for i := 0; i < n; i++ {
-		v, ok := c.DataAt(0, i)
-		if !ok || v <= 0 {
-			continue
-		}
-		items = append(items, treemapItem{idx: i, area: v})
-		total += v
-		if v > maxV {
-			maxV = v
-		}
-	}
-	if total <= 0 {
-		return
-	}
-	area := inner.W * inner.H
-	for i := range items {
-		items[i].area = items[i].area / total * area
-	}
-	slicesSortTreemap(items)
-	squarify(items, inner, tiles)
-	gap := 0.0
-	if c.Grid.Get() {
-		gap = 2
-	}
-	if gap > 0 {
-		for i := range tiles {
-			t := &tiles[i]
-			if t.W <= 0 || t.H <= 0 {
-				continue
-			}
-			if t.W <= gap || t.H <= gap {
-				*t = tree.Rect{}
-				continue
-			}
-			t.X += gap / 2
-			t.Y += gap / 2
-			t.W -= gap
-			t.H -= gap
-		}
-	}
-	l.Min, l.Max = 0, maxV
-	l.Tiles = tiles
-}
-
-func slicesSortTreemap(items []treemapItem) {
-	for i := 1; i < len(items); i++ {
-		for j := i; j > 0 && items[j].area > items[j-1].area; j-- {
-			items[j], items[j-1] = items[j-1], items[j]
-		}
-	}
-}
-
-func squarify(items []treemapItem, rect tree.Rect, out []tree.Rect) {
-	if len(items) == 0 || rect.W <= 0 || rect.H <= 0 {
-		return
-	}
-	if len(items) == 1 {
-		out[items[0].idx] = rect
-		return
-	}
-	side := math.Min(rect.W, rect.H)
-	rowEnd := 1
-	rowSum := items[0].area
-	pos := 1
-	for pos < len(items) {
-		if worstTreemapRatioRange(items, rowEnd+1, rowSum+items[pos].area, side) <= worstTreemapRatioRange(items, rowEnd, rowSum, side) {
-			rowEnd++
-			rowSum += items[pos].area
-			pos++
-		} else {
-			break
-		}
-	}
-	row := items[:rowEnd]
-	if rect.W >= rect.H {
-		rowW := rowSum / rect.H
-		if rowW > rect.W {
-			rowW = rect.W
-		}
-		y := rect.Y
-		for k, it := range row {
-			h := it.area / rowW
-			if k == len(row)-1 {
-				h = rect.Bottom() - y
-			}
-			out[it.idx] = tree.Rect{X: rect.X, Y: y, W: rowW, H: h}
-			y += h
-		}
-		rest := tree.Rect{X: rect.X + rowW, Y: rect.Y, W: maxf(rect.W-rowW, 0), H: rect.H}
-		squarify(items[pos:], rest, out)
-		return
-	}
-	rowH := rowSum / rect.W
-	if rowH > rect.H {
-		rowH = rect.H
-	}
-	x := rect.X
-	for k, it := range row {
-		w := it.area / rowH
-		if k == len(row)-1 {
-			w = rect.Right() - x
-		}
-		out[it.idx] = tree.Rect{X: x, Y: rect.Y, W: w, H: rowH}
-		x += w
-	}
-	rest := tree.Rect{X: rect.X, Y: rect.Y + rowH, W: rect.W, H: maxf(rect.H-rowH, 0)}
-	squarify(items[pos:], rest, out)
-}
-
-func worstTreemapRatioRange(items []treemapItem, end int, sum, side float64) float64 {
-	if sum <= 0 || side <= 0 || end <= 0 || end > len(items) {
-		return math.Inf(1)
-	}
-	maxA, minA := items[0].area, items[0].area
-	for i := 1; i < end; i++ {
-		a := items[i].area
-		if a > maxA {
-			maxA = a
-		}
-		if a < minA {
-			minA = a
-		}
-	}
-	if minA <= 0 {
-		return math.Inf(1)
-	}
-	s2 := side * side
-	sum2 := sum * sum
-	return math.Max(s2*maxA/sum2, sum2/(s2*minA))
-}
-
-// gaugeSweep is how far a gauge arc runs: 240 degrees, leaving the gap at the
-// bottom so the ends read as a scale rather than a ring.
-const gaugeSweep = 240.0 * math.Pi / 180
-
-// LayoutGauge places the arc and reads the single value it shows.
-func (l *ChartLayout) LayoutGauge(c *tree.Chart, inner tree.Rect) {
-	l.Plot = inner
-	l.CX, l.CY = inner.X+inner.W/2, inner.Y+inner.H/2
-	l.Radius = minf(inner.W, inner.H) / 2
-	if l.Radius <= 0 {
-		return
-	}
-	l.Gauge = GaugeGeometry{
-		CX: l.CX, CY: l.CY,
-		Radius:    l.Radius,
-		Thickness: clampf(l.Radius*0.18, 6, 24),
-		Start:     c.StartAngle.Get()*math.Pi/180 - gaugeSweep/2,
-	}
-	l.Gauge.End = l.Gauge.Start + gaugeSweep
-	v, _ := c.DataAt(0, 0)
-	lo, hi := c.Min.Get(), c.Max.Get()
-	if lo == 0 && hi == 0 {
-		lo, hi = 0, math.Max(v, 1)
-	}
-	if hi <= lo {
-		hi = lo + 1
-	}
-	l.Gauge.Value, l.Gauge.Min, l.Gauge.Max = v, lo, hi
-	l.Min, l.Max = lo, hi
-}
-
-// layoutBars places grouped or stacked bars, vertical or horizontal.
-func (l *ChartLayout) layoutBars(c *tree.Chart, n int) {
-	layout := *l
-	ns := len(c.Data.Series)
-	l.Bars = make([][]tree.Rect, ns)
-	stacked := c.Stacked.Get()
-	group := l.Plot.W / float64(max(n, 1))
-	if l.Horizontal {
-		group = l.Plot.H / float64(max(n, 1))
-	}
-	for s := range c.Data.Series {
-		l.Bars[s] = make([]tree.Rect, n)
-	}
-	for i := 0; i < n; i++ {
-		pos := l.CatPos[i]
-		base := l.Baseline
-		for s := 0; s < ns; s++ {
-			v, _ := c.DataAt(s, i)
-			var r tree.Rect
-			if stacked {
-				end := chartPos(layout, valueAt(c, s, i, true))
-				if l.Horizontal {
-					r = tree.Rect{X: minf(base, end), Y: pos - group*0.4,
-						W: math.Abs(end - base), H: group * 0.8}
-				} else {
-					r = tree.Rect{X: pos - group*0.4, Y: minf(base, end),
-						W: group * 0.8, H: math.Abs(end - base)}
-				}
-				base = end
-			} else if l.Horizontal {
-				w := group * 0.8 / float64(max(ns, 1))
-				x := pos - group*0.4 + float64(s)*w
-				end := chartPos(layout, v)
-				r = tree.Rect{X: minf(l.Baseline, end), Y: x, W: math.Abs(end - l.Baseline), H: w}
-			} else {
-				// A vertical chart has room for a gap between the bars of one
-				// group; a horizontal one does not, so the property is ignored
-				// there. The gap shrinks to nothing before it can eat a bar.
-				gap := math.Max(0, c.BarGap.Get())
-				w := (group*0.8 - gap*float64(max(ns-1, 0))) / float64(max(ns, 1))
-				if w < 1 {
-					gap, w = 0, group*0.8/float64(max(ns, 1))
-				}
-				x := pos - group*0.4 + float64(s)*(w+gap)
-				end := chartPos(layout, v)
-				r = tree.Rect{X: x, Y: minf(l.Baseline, end), W: w, H: math.Abs(end - l.Baseline)}
-			}
-			l.Bars[s][i] = r
-		}
-	}
-}
-
-// valueAt returns one value, or the running sum up to series s in a stacked
-// chart.
-func valueAt(c *tree.Chart, s, i int, stacked bool) float64 {
-	if !stacked {
-		v, _ := c.DataAt(s, i)
-		return v
-	}
-	sum := 0.0
-	for k := 0; k <= s; k++ {
-		if c.SeriesHidden(k) {
-			continue
-		}
-		v, _ := c.DataAt(k, i)
-		sum += v
-	}
-	return sum
-}
-
-// chartRange is the lowest and highest value the data needs, widened to include
-// zero when the drawing is anchored at the baseline.
-func chartRange(c *tree.Chart, plot tree.Rect) (lo, hi, baseline float64) {
-	lo, hi = math.Inf(1), math.Inf(-1)
-	kind := c.Node().Kind()
-	stacked := c.Stacked.Get() && (kind == "BarChart" || kind == "AreaChart")
-	n := c.CategoryCount()
-	for i := 0; i < n; i++ {
-		if stacked {
-			sum := 0.0
-			for s := range c.Data.Series {
-				if c.SeriesHidden(s) {
-					continue
-				}
-				v, _ := c.DataAt(s, i)
-				sum += v
-			}
-			lo, hi = math.Min(lo, math.Min(sum, 0)), math.Max(hi, math.Max(sum, 0))
-			continue
-		}
-		for s := range c.Data.Series {
-			if c.SeriesHidden(s) {
-				continue
-			}
-			v, _ := c.DataAt(s, i)
-			lo, hi = math.Min(lo, v), math.Max(hi, v)
-		}
-	}
-	if math.IsInf(lo, 1) {
-		lo, hi = 0, 1
-	}
-	if min := c.Min.Get(); min != 0 {
-		lo = min
-	}
-	if max := c.Max.Get(); max != 0 {
-		hi = max
-	}
-	if c.Min.Get() == 0 && c.Max.Get() == 0 {
-		// Bars and areas sit on zero; a line may float above it, but a range
-		// with no zero in it would magnify noise, so it keeps zero in view.
-		switch kind {
-		case "BarChart", "AreaChart":
-			lo, hi = math.Min(lo, 0), math.Max(hi, 0)
-		}
-	}
-	if kind == "RadarChart" && c.Min.Get() == 0 {
-		// A radar's shape is its distance from the centre, so zero belongs on
-		// the scale even when a `max` pins the other end.
-		lo = math.Min(lo, 0)
-	}
-	if hi <= lo {
-		hi = lo + 1
-	}
-	_ = plot
-	baseline = 0
-	return lo, hi, baseline
-}
-
-// chartScale rounds the value range out to whole ticks and returns them with
-// the range they span.
-func chartScale(lo, hi float64, plot tree.Rect, horizontal bool) ([]ChartTick, float64, float64) {
-	step := niceStep((hi - lo) / chartTicks)
-	lo = math.Floor(lo/step) * step
-	hi = math.Ceil(hi/step) * step
-	if hi <= lo {
-		hi = lo + step
-	}
-	var ticks []ChartTick
-	for v := lo; v <= hi+step/2; v += step {
-		var pos float64
-		frac := (v - lo) / (hi - lo)
-		if horizontal {
-			pos = plot.X + frac*plot.W
-		} else {
-			pos = plot.Bottom() - frac*plot.H
-		}
-		ticks = append(ticks, ChartTick{Value: v, Label: chartValueLabel(v), Pos: pos})
-	}
-	return ticks, lo, hi
-}
-
-// niceStep rounds a raw step up to 1, 2 or 5 times a power of ten, which is the
-// scale ticks people read.
-func niceStep(raw float64) float64 {
-	if raw <= 0 || math.IsNaN(raw) || math.IsInf(raw, 0) {
-		return 1
-	}
-	pow := math.Pow(10, math.Floor(math.Log10(raw)))
-	if pow <= 0 || math.IsInf(pow, 0) || math.IsNaN(pow) {
-		return 1
-	}
-	switch f := raw / pow; {
-	case f <= 1:
-		return pow
-	case f <= 2:
-		return 2 * pow
-	case f <= 5:
-		return 5 * pow
-	}
-	return 10 * pow
-}
-
-// chartPos maps a value to its position along the value axis.
-func chartPos(l ChartLayout, v float64) float64 {
-	frac := 0.0
-	if l.Max > l.Min {
-		frac = (v - l.Min) / (l.Max - l.Min)
-	}
-	if l.Horizontal {
-		return l.Plot.X + frac*l.Plot.W
-	}
-	return l.Plot.Bottom() - frac*l.Plot.H
-}
-
-// chartValueLabel formats a tick: whole numbers stay whole, thousands get a k,
-// and anything else keeps two decimals at most.
-func chartValueLabel(v float64) string {
-	a := math.Abs(v)
-	switch {
-	case a >= 1_000_000:
-		return trimZero(strconv.FormatFloat(v/1_000_000, 'f', 1, 64)) + "M"
-	case a >= 1000:
-		return trimZero(strconv.FormatFloat(v/1000, 'f', 1, 64)) + "k"
-	case v == math.Trunc(v):
-		return strconv.FormatFloat(v, 'f', 0, 64)
-	}
-	return trimZero(strconv.FormatFloat(v, 'f', 2, 64))
-}
-
-// trimZero drops a trailing ".0" a one-decimal format leaves behind.
-func trimZero(s string) string {
-	for _, suffix := range []string{".0", ".00"} {
-		if len(s) > len(suffix) && s[len(s)-len(suffix):] == suffix {
-			return s[:len(s)-len(suffix)]
-		}
-	}
-	return s
-}
-
-// chartHit finds the point under a position: the slice for a pie, otherwise the
-// nearest category and, for bars, the bar that contains the point.
-func chartHit(c *tree.Chart, r tree.Rect, x, y float64) (series, index int) {
-	l := ChartLayoutOf(c, r)
-	if c.Node().Kind() == "PieChart" {
-		return pieHit(l, x, y)
-	}
-	switch c.Node().Kind() {
-	case "CandlestickChart":
-		if len(l.CatPos) == 0 || !l.Plot.Contains(x, y) {
-			return -1, -1
-		}
-		best, bestD := -1, math.Inf(1)
-		for i, p := range l.CatPos {
-			if d := math.Abs(p - x); d < bestD {
-				best, bestD = i, d
-			}
-		}
-		return 0, best
-	case "HeatmapChart":
-		for s, row := range l.Cells {
-			for i, cell := range row {
-				if cell.W > 0 && cell.H > 0 && contains(cell, x, y) {
-					return s, i
-				}
-			}
-		}
-		return -1, -1
-	case "FunnelChart":
-		for i, stage := range l.Funnel {
-			if stage.W > 0 && stage.H > 0 && contains(stage, x, y) {
-				return 0, i
-			}
-		}
-		return -1, -1
-	case "TreemapChart":
-		for i, tile := range l.Tiles {
-			if tile.W > 0 && tile.H > 0 && contains(tile, x, y) {
-				return 0, i
-			}
-		}
-		return -1, -1
-	case "RadarChart":
-		return radarHit(l, c, x, y)
-	case "GaugeChart":
-		// One value, so any press on the dial picks it.
-		if l.Plot.Contains(x, y) {
-			return 0, 0
-		}
-		return -1, -1
-	}
-	if len(l.CatPos) == 0 {
-		return -1, -1
-	}
-	// The nearest category along the main axis.
-	best, bestD := -1, math.Inf(1)
-	for i, p := range l.CatPos {
-		d := math.Abs(p - x)
-		if l.Horizontal {
-			d = math.Abs(p - y)
-		}
-		if d < bestD {
-			best, bestD = i, d
-		}
-	}
-	if best < 0 {
-		return -1, -1
-	}
-	if c.Node().Kind() == "BarChart" {
-		for s := range l.Bars {
-			if s < len(l.Bars) && best < len(l.Bars[s]) && contains(l.Bars[s][best], x, y) {
-				return s, best
-			}
-		}
-		// Inside the strip but between the bars: keep the category, and let
-		// paint highlight the group.
-		if l.Plot.Contains(x, y) {
-			return 0, best
-		}
-		return -1, -1
-	}
-	// A line, area or scatter chart: the series whose point is closest.
-	bs, bd := 0, math.Inf(1)
-	for s := range l.Points {
-		if best >= len(l.Points[s]) || c.SeriesHidden(s) {
-			continue
-		}
-		p := l.Points[s][best]
-		d := math.Hypot(p.X-x, p.Y-y)
-		if d < bd {
-			bs, bd = s, d
-		}
-	}
-	if !l.Plot.Contains(x, y) {
-		return -1, -1
-	}
-	return bs, best
-}
-
-// radarHit picks the spoke the pointer is nearest in angle, then the series'
-// point closest to it.
-func radarHit(l ChartLayout, c *tree.Chart, x, y float64) (series, index int) {
-	if len(l.Spokes) == 0 {
-		return -1, -1
-	}
-	best, bestD := -1, math.Inf(1)
-	for i, sp := range l.Spokes {
-		d := math.Hypot(sp.X-x, sp.Y-y)
-		if d < bestD {
-			best, bestD = i, d
-		}
-	}
-	if best < 0 || !l.Plot.Contains(x, y) {
-		return -1, -1
-	}
-	bs, bd := 0, math.Inf(1)
-	for s := range l.Points {
-		if best >= len(l.Points[s]) || c.SeriesHidden(s) {
-			continue
-		}
-		p := l.Points[s][best]
-		if d := math.Hypot(p.X-x, p.Y-y); d < bd {
-			bs, bd = s, d
-		}
-	}
-	return bs, best
-}
-
-// pieHit finds the wedge under a position, respecting the hole of a donut.
-func pieHit(l ChartLayout, x, y float64) (series, index int) {
-	for i, s := range l.Slices {
-		dx, dy := x-s.CX, y-s.CY
-		r := math.Hypot(dx, dy)
-		// The very centre is where every wedge meets: leave it out so a press
-		// there does not pick one arbitrary slice.
-		if r < math.Max(s.In, 6) || r > s.Outer {
-			continue
-		}
-		// atan2 measured from 12 o'clock, growing clockwise.
-		angle := math.Atan2(dx, -dy)
-		if angle < 0 {
-			angle += 2 * math.Pi
-		}
-		span := s.End - s.Start
-		if span >= 2*math.Pi-1e-9 {
-			return s.Series, i
-		}
-		start := math.Mod(s.Start, 2*math.Pi)
-		if start < 0 {
-			start += 2 * math.Pi
-		}
-		rel := angle - start
-		if rel < 0 {
-			rel += 2 * math.Pi
-		}
-		if rel <= span+1e-9 {
-			return s.Series, i
-		}
-	}
-	return -1, -1
-}
-
-// ChartHit is chartHit for the input layer, which must land on the same point
-// the painter drew.
-func ChartHit(c *tree.Chart, r tree.Rect, x, y float64) (series, index int) {
-	return chartHit(c, r, x, y)
-}
-
-// clampf holds v between lo and hi.
-func clampf(v, lo, hi float64) float64 {
-	if hi < lo {
-		return lo
-	}
-	return math.Max(lo, math.Min(hi, v))
-}
-
-// contains reports whether a point is inside a rect.
-func contains(r tree.Rect, x, y float64) bool {
-	return x >= r.X && x <= r.Right() && y >= r.Y && y <= r.Bottom()
-}
-
-// ---------------------------------------------------------------- painting
-
-// paintChart draws the surface, the axes, the series and the hover state.
 func (l *List) paintChart(c *tree.Chart, r tree.Rect, clip tree.Rect) {
 	if c.Background() != 0 || c.BorderThickness() > 0 {
 		l.paintBox(c.Base(), r, clip)
 	}
 	area := chartArea(r)
 	cl := intersect(clip, area)
-	lay := ChartLayoutOf(c, r)
+	lay := chart.LayoutOf(c, r)
 	col := l.Theme.Colors
 	axisStyle := l.style("labelSmall")
 
@@ -1134,15 +67,15 @@ func (l *List) paintChart(c *tree.Chart, r tree.Rect, clip tree.Rect) {
 			} else {
 				// Keep the top and bottom labels inside the plot, so the legend
 				// above it does not overwrite one.
-				y := clampf(t.Pos-8, lay.Plot.Y, lay.Plot.Bottom()-16)
-				box := tree.Rect{X: lay.Plot.X - chartAxisL + 2, Y: y, W: chartAxisL - 10, H: 16}
+				y := chart.Clamp(t.Pos-8, lay.Plot.Y, lay.Plot.Bottom()-16)
+				box := tree.Rect{X: lay.Plot.X - chart.AxisL + 2, Y: y, W: chart.AxisL - 10, H: 16}
 				l.textIn(t.Label, axisStyle, chartText(c, col.OnSurfaceVariant), box, AlignEnd, cl)
 			}
 		}
 		for i, p := range lay.CatPos {
 			label := c.CategoryLabel(i)
 			if lay.Horizontal {
-				box := tree.Rect{X: lay.Plot.X - chartCatL + 4, Y: p - 8, W: chartCatL - 10, H: 16}
+				box := tree.Rect{X: lay.Plot.X - chart.CatL + 4, Y: p - 8, W: chart.CatL - 10, H: 16}
 				l.textIn(label, axisStyle, chartText(c, col.OnSurfaceVariant), box, AlignEnd, cl)
 			} else {
 				box := tree.Rect{X: p - 40, Y: lay.Plot.Bottom() + 2, W: 80, H: 16}
@@ -1296,7 +229,7 @@ func pieColors(c *tree.Chart, t m3.Theme) []uint32 {
 }
 
 // paintRadar draws the rings, the spokes, and one polygon per series.
-func (l *List) paintRadar(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
+func (l *List) paintRadar(c *tree.Chart, lay chart.Layout, clip tree.Rect, style m3.TextStyle) {
 	if len(lay.Spokes) < 3 || lay.Radius <= 0 {
 		return
 	}
@@ -1312,9 +245,9 @@ func (l *List) paintRadar(c *tree.Chart, lay ChartLayout, clip tree.Rect, style 
 			if frac <= 0 {
 				continue
 			}
-			ring := make([]chartPoint, len(lay.Spokes))
+			ring := make([]chart.Point, len(lay.Spokes))
 			for i, sp := range lay.Spokes {
-				ring[i] = chartPoint{X: lay.CX + (sp.X-lay.CX)*frac, Y: lay.CY + (sp.Y-lay.CY)*frac}
+				ring[i] = chart.Point{X: lay.CX + (sp.X-lay.CX)*frac, Y: lay.CY + (sp.Y-lay.CY)*frac}
 			}
 			for i := range ring {
 				l.chartSegment(ring[i], ring[(i+1)%len(ring)], withAlpha(chartGrid(c, col.OutlineVariant), 0.45), 1, clip)
@@ -1323,7 +256,7 @@ func (l *List) paintRadar(c *tree.Chart, lay ChartLayout, clip tree.Rect, style 
 	}
 	if c.Axis.Get() {
 		for i, sp := range lay.Spokes {
-			l.chartSegment(chartPoint{X: lay.CX, Y: lay.CY}, sp, withAlpha(chartGrid(c, col.OutlineVariant), 0.45), 1, clip)
+			l.chartSegment(chart.Point{X: lay.CX, Y: lay.CY}, sp, withAlpha(chartGrid(c, col.OutlineVariant), 0.45), 1, clip)
 			dx, dy := sp.X-lay.CX, sp.Y-lay.CY
 			d := math.Hypot(dx, dy)
 			if d == 0 {
@@ -1343,17 +276,17 @@ func (l *List) paintRadar(c *tree.Chart, lay ChartLayout, clip tree.Rect, style 
 		color := seriesColor(c, *l.Theme, pal, s)
 		// The wash inside the polygon is what makes two series read apart.
 		for i := range pts {
-			l.fillTriangle(chartPoint{X: lay.CX, Y: lay.CY}, pts[i], pts[(i+1)%len(pts)],
+			l.fillTriangle(chart.Point{X: lay.CX, Y: lay.CY}, pts[i], pts[(i+1)%len(pts)],
 				withAlpha(color, 0.16), clip)
 		}
 		for i := range pts {
-			l.chartSegment(pts[i], pts[(i+1)%len(pts)], color, chartLineW, clip)
+			l.chartSegment(pts[i], pts[(i+1)%len(pts)], color, chart.LineW, clip)
 		}
 		if c.Points.Get() {
 			for i, p := range pts {
-				radius := chartDotR
+				radius := chart.DotR
 				if c.HoverIndex == i && c.HoverSeries == s {
-					radius = chartDotR + 2
+					radius = chart.DotR + 2
 				}
 				l.chartDot(p, radius, color, clip)
 			}
@@ -1362,14 +295,14 @@ func (l *List) paintRadar(c *tree.Chart, lay ChartLayout, clip tree.Rect, style 
 			for i, p := range pts {
 				v, _ := c.DataAt(s, i)
 				box := tree.Rect{X: p.X - 20, Y: p.Y - 18, W: 40, H: 16}
-				l.textIn(chartValueLabel(v), style, chartText(c, col.OnSurfaceVariant), box, AlignCenter, clip)
+				l.textIn(chart.ValueLabel(v), style, chartText(c, col.OnSurfaceVariant), box, AlignCenter, clip)
 			}
 		}
 	}
 }
 
 // paintGauge draws the track, the filled part and the number in the middle.
-func (l *List) paintGauge(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
+func (l *List) paintGauge(c *tree.Chart, lay chart.Layout, clip tree.Rect) {
 	g := lay.Gauge
 	if g.Radius <= 0 {
 		return
@@ -1384,7 +317,7 @@ func (l *List) paintGauge(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
 		EndAngle:   float32(g.End),
 		Clip:       clipArr(clip),
 	})
-	frac := clampf((g.Value-g.Min)/(g.Max-g.Min), 0, 1)
+	frac := chart.Clamp((g.Value-g.Min)/(g.Max-g.Min), 0, 1)
 	color := pointColor(c, *l.Theme, seriesPalette(*l.Theme), 0, 0)
 	if frac > 0 {
 		l.Ops = append(l.Ops, Op{
@@ -1398,7 +331,7 @@ func (l *List) paintGauge(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
 	}
 	// The number is the point of a gauge, so it is always written.
 	style := l.style("headlineSmall")
-	label := chartValueLabel(g.Value)
+	label := chart.ValueLabel(g.Value)
 	tw := textWidth(l, label, style)
 	nbox := tree.Rect{X: g.CX - tw/2 - 4, Y: g.CY - style.Size*0.8, W: tw + 8, H: style.Size * 1.6}
 	l.textIn(label, style, chartText(c, col.OnSurface), nbox, AlignCenter, clip)
@@ -1407,13 +340,13 @@ func (l *List) paintGauge(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
 // fillTriangle fills a triangle with the same rounded-rect pipeline, by
 // drawing a thin column per device column: a radar's wash needs a polygon no
 // shape kind offers.
-func (l *List) fillTriangle(a, b, c chartPoint, color uint32, clip tree.Rect) {
+func (l *List) fillTriangle(a, b, c chart.Point, color uint32, clip tree.Rect) {
 	minX := math.Min(a.X, math.Min(b.X, c.X))
 	maxX := math.Max(a.X, math.Max(b.X, c.X))
 	if maxX-minX < 1 {
 		return
 	}
-	edges := [][2]chartPoint{{a, b}, {b, c}, {c, a}}
+	edges := [][2]chart.Point{{a, b}, {b, c}, {c, a}}
 	for x := minX; x < maxX; x += 1 {
 		lo, hi := math.Inf(1), math.Inf(-1)
 		for _, e := range edges {
@@ -1437,7 +370,7 @@ func (l *List) fillTriangle(a, b, c chartPoint, color uint32, clip tree.Rect) {
 }
 
 // paintBars draws every bar, the hovered one lighter.
-func (l *List) paintBars(c *tree.Chart, lay ChartLayout, clip tree.Rect, pal []uint32) {
+func (l *List) paintBars(c *tree.Chart, lay chart.Layout, clip tree.Rect, pal []uint32) {
 	// A bar has its own corner and outline; an unset barRadius follows the
 	// node's radius, which is where it used to come from.
 	rad := c.Base().Radii()[0]
@@ -1475,7 +408,7 @@ func (l *List) paintBars(c *tree.Chart, lay ChartLayout, clip tree.Rect, pal []u
 }
 
 // paintLines draws the line of each series, its points, and the hovered point.
-func (l *List) paintLines(c *tree.Chart, lay ChartLayout, clip tree.Rect, pal []uint32) {
+func (l *List) paintLines(c *tree.Chart, lay chart.Layout, clip tree.Rect, pal []uint32) {
 	for s, pts := range lay.Points {
 		if c.SeriesHidden(s) {
 			continue
@@ -1486,19 +419,19 @@ func (l *List) paintLines(c *tree.Chart, lay ChartLayout, clip tree.Rect, pal []
 				l.paintSmooth(pts, color, clip)
 			} else {
 				for i := 1; i < len(pts); i++ {
-					l.chartSegment(pts[i-1], pts[i], color, chartLineW, clip)
+					l.chartSegment(pts[i-1], pts[i], color, chart.LineW, clip)
 				}
 			}
 		}
 		if c.Points.Get() {
 			for i, p := range pts {
-				radius := chartDotR
+				radius := chart.DotR
 				col := color
 				if c.HoverIndex == i && c.HoverSeries == s {
-					radius, col = chartDotR+2, lighten(color, 0.2)
+					radius, col = chart.DotR+2, lighten(color, 0.2)
 				}
 				if c.SelectedIndex == i && (c.SelectedSeries == s || c.SelectedSeries < 0) {
-					l.chartRing(p, chartDotR+3, l.Theme.Colors.OnSurface, clip)
+					l.chartRing(p, chart.DotR+3, l.Theme.Colors.OnSurface, clip)
 				}
 				l.chartDot(p, radius, col, clip)
 			}
@@ -1508,14 +441,14 @@ func (l *List) paintLines(c *tree.Chart, lay ChartLayout, clip tree.Rect, pal []
 	if c.HoverSeries >= 0 && c.HoverSeries < len(lay.Points) {
 		pts := lay.Points[c.HoverSeries]
 		if c.HoverIndex >= 0 && c.HoverIndex < len(pts) {
-			l.chartRing(pts[c.HoverIndex], chartDotR+4, l.Theme.Colors.OnSurface, clip)
+			l.chartRing(pts[c.HoverIndex], chart.DotR+4, l.Theme.Colors.OnSurface, clip)
 		}
 	}
 }
 
 // paintSmooth draws a curve through the points with Catmull-Rom segments, which
 // reads as a smooth line without overshooting the data.
-func (l *List) paintSmooth(pts []chartPoint, color uint32, clip tree.Rect) {
+func (l *List) paintSmooth(pts []chart.Point, color uint32, clip tree.Rect) {
 	if len(pts) < 2 {
 		return
 	}
@@ -1543,8 +476,8 @@ func (l *List) paintSmooth(pts []chartPoint, color uint32, clip tree.Rect) {
 			t2, t3 := t*t, t*t*t
 			x := 0.5 * ((2 * p1.X) + (-p0.X+p2.X)*t + (2*p0.X-5*p1.X+4*p2.X-p3.X)*t2 + (-p0.X+3*p1.X-3*p2.X+p3.X)*t3)
 			y := 0.5 * ((2 * p1.Y) + (-p0.Y+p2.Y)*t + (2*p0.Y-5*p1.Y+4*p2.Y-p3.Y)*t2 + (-p0.Y+3*p1.Y-3*p2.Y+p3.Y)*t3)
-			next := chartPoint{X: x, Y: y}
-			l.chartSegment(prev, next, color, chartLineW, clip)
+			next := chart.Point{X: x, Y: y}
+			l.chartSegment(prev, next, color, chart.LineW, clip)
 			prev = next
 		}
 	}
@@ -1552,7 +485,7 @@ func (l *List) paintSmooth(pts []chartPoint, color uint32, clip tree.Rect) {
 
 // paintAreas fills the space under each line with thin columns, which is the
 // area a trapezoid would cover at every x.
-func (l *List) paintAreas(c *tree.Chart, lay ChartLayout, clip tree.Rect, pal []uint32) {
+func (l *List) paintAreas(c *tree.Chart, lay chart.Layout, clip tree.Rect, pal []uint32) {
 	for s, pts := range lay.Points {
 		if len(pts) < 2 || c.SeriesHidden(s) {
 			continue
@@ -1590,7 +523,7 @@ func (l *List) paintAreas(c *tree.Chart, lay ChartLayout, clip tree.Rect, pal []
 
 // chartSegment draws one line segment as a thin rounded quad turned about its
 // start, which the shape shader supports directly.
-func (l *List) chartSegment(a, b chartPoint, color uint32, width float64, clip tree.Rect) {
+func (l *List) chartSegment(a, b chart.Point, color uint32, width float64, clip tree.Rect) {
 	dx, dy := b.X-a.X, b.Y-a.Y
 	length := math.Hypot(dx, dy)
 	if length <= 0.01 {
@@ -1611,7 +544,7 @@ func (l *List) chartSegment(a, b chartPoint, color uint32, width float64, clip t
 }
 
 // chartDot is a filled circle at a point.
-func (l *List) chartDot(p chartPoint, radius float64, color uint32, clip tree.Rect) {
+func (l *List) chartDot(p chart.Point, radius float64, color uint32, clip tree.Rect) {
 	l.Ops = append(l.Ops, Op{
 		Kind: Fill, Shape: Circle,
 		Rect:  [4]float32{float32(p.X - radius), float32(p.Y - radius), float32(radius * 2), float32(radius * 2)},
@@ -1621,7 +554,7 @@ func (l *List) chartDot(p chartPoint, radius float64, color uint32, clip tree.Re
 
 // chartRing is a circle outline at a point, drawn as a slightly larger dot in
 // the ring colour with the chart's own colour punched through.
-func (l *List) chartRing(p chartPoint, radius float64, color uint32, clip tree.Rect) {
+func (l *List) chartRing(p chart.Point, radius float64, color uint32, clip tree.Rect) {
 	l.Ops = append(l.Ops, Op{
 		Kind: Fill, Shape: Arc,
 		Rect:       [4]float32{float32(p.X - radius), float32(p.Y - radius), float32(radius * 2), float32(radius * 2)},
@@ -1634,7 +567,7 @@ func (l *List) chartRing(p chartPoint, radius float64, color uint32, clip tree.R
 }
 
 // paintPie draws the wedges, the hovered one pulled out by a few dp.
-func (l *List) paintPie(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
+func (l *List) paintPie(c *tree.Chart, lay chart.Layout, clip tree.Rect) {
 	pal := seriesPalette(*l.Theme)
 	for i, s := range lay.Slices {
 		outer, cx, cy := s.Outer, s.CX, s.CY
@@ -1660,7 +593,7 @@ func (l *List) paintPie(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
 			v, _ := c.DataAt(s.Series, i)
 			mid := (s.Start + s.End) / 2
 			rr := (s.Outer + s.In) / 2
-			label := chartValueLabel(v)
+			label := chart.ValueLabel(v)
 			x := s.CX + math.Sin(mid)*rr
 			y := s.CY - math.Cos(mid)*rr
 			box := tree.Rect{X: x - 24, Y: y - 8, W: 48, H: 16}
@@ -1673,10 +606,10 @@ func (l *List) paintPie(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
 }
 
 // paintChartValues writes the value beside each bar or point.
-func (l *List) paintChartValues(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle, pal []uint32) {
+func (l *List) paintChartValues(c *tree.Chart, lay chart.Layout, clip tree.Rect, style m3.TextStyle, pal []uint32) {
 	col := chartText(c, l.Theme.Colors.OnSurfaceVariant)
 	write := func(v float64, r tree.Rect, horizontal bool) {
-		label := chartValueLabel(v)
+		label := chart.ValueLabel(v)
 		box := tree.Rect{X: r.X - 20, Y: r.Y - 16, W: 80, H: 16}
 		align := AlignStart
 		if horizontal {
@@ -1711,7 +644,7 @@ func (l *List) paintChartValues(c *tree.Chart, lay ChartLayout, clip tree.Rect, 
 			// A stack reads as its total, a group as the bar that reaches
 			// furthest.
 			if c.Stacked.Get() {
-				label = valueAt(c, len(lay.Bars)-1, i, true)
+				label = chart.ValueAt(c, len(lay.Bars)-1, i, true)
 			} else {
 				label, _ = c.DataAt(at, i)
 			}
@@ -1733,7 +666,7 @@ func (l *List) paintChartValues(c *tree.Chart, lay ChartLayout, clip tree.Rect, 
 }
 
 // paintLegend draws the series key along the top strip.
-func (l *List) paintLegend(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle, colors []uint32) {
+func (l *List) paintLegend(c *tree.Chart, lay chart.Layout, clip tree.Rect, style m3.TextStyle, colors []uint32) {
 	// Recorded every frame: a chart whose legend was turned off must not keep
 	// the clickable boxes of the last frame that had one.
 	c.LegendHits = c.LegendHits[:0]
@@ -1776,7 +709,7 @@ func (l *List) paintLegend(c *tree.Chart, lay ChartLayout, clip tree.Rect, style
 
 // paintChartBrush draws the brush selection band across the plot in either
 // orientation, clamped to the current zoom range.
-func (l *List) paintChartBrush(c *tree.Chart, lay ChartLayout, clip tree.Rect, alpha float64) {
+func (l *List) paintChartBrush(c *tree.Chart, lay chart.Layout, clip tree.Rect, alpha float64) {
 	blo, bhi, ok := c.BrushSelection()
 	if !ok || lay.Plot.W <= 0 || lay.Plot.H <= 0 {
 		return
@@ -1810,7 +743,7 @@ func (l *List) paintChartBrush(c *tree.Chart, lay ChartLayout, clip tree.Rect, a
 
 // paintCandles draws each candle's wick and body. Rising candles use the
 // scheme primary and falling candles the error role.
-func (l *List) paintCandles(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
+func (l *List) paintCandles(c *tree.Chart, lay chart.Layout, clip tree.Rect) {
 	if len(lay.Candles) == 0 {
 		return
 	}
@@ -1835,7 +768,7 @@ func (l *List) paintCandles(c *tree.Chart, lay ChartLayout, clip tree.Rect) {
 
 // mixColor blends two 0xRRGGBBAA colours, t=0 giving a and t=1 giving b.
 func mixColor(a, b uint32, t float64) uint32 {
-	t = clampf(t, 0, 1)
+	t = chart.Clamp(t, 0, 1)
 	mix := func(x, y uint32) uint32 {
 		return uint32(float64(x) + (float64(y)-float64(x))*t)
 	}
@@ -1846,7 +779,7 @@ func mixColor(a, b uint32, t float64) uint32 {
 }
 
 // paintHeatmap draws the matrix cells, their optional values and axis labels.
-func (l *List) paintHeatmap(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
+func (l *List) paintHeatmap(c *tree.Chart, lay chart.Layout, clip tree.Rect, style m3.TextStyle) {
 	if len(lay.Cells) == 0 {
 		return
 	}
@@ -1868,8 +801,8 @@ func (l *List) paintHeatmap(c *tree.Chart, lay ChartLayout, clip tree.Rect, styl
 			if s < len(c.Data.Series) && c.Data.Series[s].Label != "" {
 				label = c.Data.Series[s].Label
 			}
-			label = l.ellipsize(label, chartCatL-10, style)
-			box := tree.Rect{X: lay.Plot.X - chartCatL + 4, Y: row[0].Y + row[0].H/2 - 8, W: chartCatL - 10, H: 16}
+			label = l.ellipsize(label, chart.CatL-10, style)
+			box := tree.Rect{X: lay.Plot.X - chart.CatL + 4, Y: row[0].Y + row[0].H/2 - 8, W: chart.CatL - 10, H: 16}
 			l.textIn(label, style, labelColor, box, AlignEnd, clip)
 		}
 	}
@@ -1888,7 +821,7 @@ func (l *List) paintHeatmap(c *tree.Chart, lay ChartLayout, clip tree.Rect, styl
 				continue
 			}
 			v, _ := c.DataAt(s, i)
-			t := clampf((v-lay.Min)/span, 0, 1)
+			t := chart.Clamp((v-lay.Min)/span, 0, 1)
 			fill := mixColor(low, high, t)
 			if c.HoverSeries == s && c.HoverIndex == i {
 				fill = lighten(fill, 0.18)
@@ -1899,7 +832,7 @@ func (l *List) paintHeatmap(c *tree.Chart, lay ChartLayout, clip tree.Rect, styl
 			}
 			l.fillRect(cell, fill, 4, border, bw, clip)
 			if c.Values.Get() && cell.W >= 18 && cell.H >= 14 {
-				text := l.ellipsize(chartValueLabel(v), maxf(cell.W-6, 0), style)
+				text := l.ellipsize(chart.ValueLabel(v), maxf(cell.W-6, 0), style)
 				l.textIn(text, style, chartText(c, contrastInk(fill)), cell, AlignCenter, clip)
 			}
 		}
@@ -1929,7 +862,7 @@ func (l *List) fillTrapezoid(r tree.Rect, topW, bottomW float64, color uint32, c
 }
 
 // paintFunnel draws the stacked stages and their centred labels.
-func (l *List) paintFunnel(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
+func (l *List) paintFunnel(c *tree.Chart, lay chart.Layout, clip tree.Rect, style m3.TextStyle) {
 	if len(lay.Funnel) == 0 {
 		return
 	}
@@ -1946,7 +879,7 @@ func (l *List) paintFunnel(c *tree.Chart, lay ChartLayout, clip tree.Rect, style
 		v, _ := c.DataAt(0, i)
 		label := c.CategoryLabel(i)
 		if c.Values.Get() && lay.Max > 0 {
-			label += "  " + chartValueLabel(v) + " (" + strconv.Itoa(int(math.Round(v/lay.Max*100))) + "%)"
+			label += "  " + chart.ValueLabel(v) + " (" + strconv.Itoa(int(math.Round(v/lay.Max*100))) + "%)"
 		}
 		w := math.Max(lay.FunnelTop[i], lay.FunnelBottom[i]) - 8
 		if w <= 8 {
@@ -1958,7 +891,7 @@ func (l *List) paintFunnel(c *tree.Chart, lay ChartLayout, clip tree.Rect, style
 }
 
 // paintTreemap draws the squarified tiles and their labels.
-func (l *List) paintTreemap(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
+func (l *List) paintTreemap(c *tree.Chart, lay chart.Layout, clip tree.Rect, style m3.TextStyle) {
 	if len(lay.Tiles) == 0 {
 		return
 	}
@@ -1989,7 +922,7 @@ func (l *List) paintTreemap(c *tree.Chart, lay ChartLayout, clip tree.Rect, styl
 		label := l.ellipsize(c.CategoryLabel(i), box.W, style)
 		if box.H >= 32 && c.Values.Get() {
 			l.textIn(label, style, fg, tree.Rect{X: box.X, Y: box.Y + 2, W: box.W, H: 16}, AlignStart, clip)
-			l.textIn(chartValueLabel(v), style, fg, tree.Rect{X: box.X, Y: box.Y + 18, W: box.W, H: 16}, AlignStart, clip)
+			l.textIn(chart.ValueLabel(v), style, fg, tree.Rect{X: box.X, Y: box.Y + 18, W: box.W, H: 16}, AlignStart, clip)
 			continue
 		}
 		if box.H >= 12 {
@@ -2000,12 +933,12 @@ func (l *List) paintTreemap(c *tree.Chart, lay ChartLayout, clip tree.Rect, styl
 
 // paintChartTooltip draws the point under the pointer as a small panel: the
 // category and the value, or the slice's share.
-func (l *List) paintChartTooltip(c *tree.Chart, lay ChartLayout, clip tree.Rect, style m3.TextStyle) {
+func (l *List) paintChartTooltip(c *tree.Chart, lay chart.Layout, clip tree.Rect, style m3.TextStyle) {
 	if c.HoverIndex < 0 {
 		return
 	}
 	var text string
-	var anchor chartPoint
+	var anchor chart.Point
 	kind := c.Node().Kind()
 	if kind == "PieChart" {
 		if c.HoverIndex >= len(lay.Slices) {
@@ -2013,33 +946,33 @@ func (l *List) paintChartTooltip(c *tree.Chart, lay ChartLayout, clip tree.Rect,
 		}
 		s := lay.Slices[c.HoverIndex]
 		v, _ := c.DataAt(s.Series, c.HoverIndex)
-		text = c.CategoryLabel(c.HoverIndex) + "  " + chartValueLabel(v)
+		text = c.CategoryLabel(c.HoverIndex) + "  " + chart.ValueLabel(v)
 		mid := (s.Start + s.End) / 2
 		rr := (s.Outer + s.In) / 2
-		anchor = chartPoint{X: s.CX + math.Sin(mid)*rr, Y: s.CY - math.Cos(mid)*rr}
+		anchor = chart.Point{X: s.CX + math.Sin(mid)*rr, Y: s.CY - math.Cos(mid)*rr}
 	} else if kind == "HeatmapChart" {
 		if c.HoverSeries < 0 || c.HoverSeries >= len(lay.Cells) || c.HoverIndex < 0 || c.HoverIndex >= len(lay.Cells[c.HoverSeries]) {
 			return
 		}
 		cell := lay.Cells[c.HoverSeries][c.HoverIndex]
-		anchor = chartPoint{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2}
+		anchor = chart.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2}
 		text = c.CategoryLabel(c.HoverIndex)
 		if c.HoverSeries < len(c.Data.Series) && c.Data.Series[c.HoverSeries].Label != "" {
 			text += " · " + c.Data.Series[c.HoverSeries].Label
 		}
 		if v, ok := c.DataAt(c.HoverSeries, c.HoverIndex); ok {
-			text += ": " + chartValueLabel(v)
+			text += ": " + chart.ValueLabel(v)
 		}
 	} else if kind == "CandlestickChart" {
 		if c.HoverIndex < 0 || c.HoverIndex >= len(lay.Candles) {
 			return
 		}
 		cd := lay.Candles[c.HoverIndex]
-		anchor = chartPoint{X: cd.X, Y: cd.Body.Y}
-		o, h, lo, cl := candleValues(c, cd.Index)
-		text = c.CategoryLabel(cd.Index) + "  O " + chartValueLabel(o) +
-			"  H " + chartValueLabel(h) + "  L " + chartValueLabel(lo) +
-			"  C " + chartValueLabel(cl)
+		anchor = chart.Point{X: cd.X, Y: cd.Body.Y}
+		o, h, lo, cl := chart.CandleValues(c, cd.Index)
+		text = c.CategoryLabel(cd.Index) + "  O " + chart.ValueLabel(o) +
+			"  H " + chart.ValueLabel(h) + "  L " + chart.ValueLabel(lo) +
+			"  C " + chart.ValueLabel(cl)
 	} else if kind == "FunnelChart" || kind == "TreemapChart" {
 		if c.HoverIndex < 0 {
 			return
@@ -2056,10 +989,10 @@ func (l *List) paintChartTooltip(c *tree.Chart, lay ChartLayout, clip tree.Rect,
 			}
 			rect = lay.Tiles[c.HoverIndex]
 		}
-		anchor = chartPoint{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+		anchor = chart.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
 		text = c.CategoryLabel(c.HoverIndex)
 		if v, ok := c.DataAt(0, c.HoverIndex); ok {
-			text += ": " + chartValueLabel(v)
+			text += ": " + chart.ValueLabel(v)
 		}
 	} else {
 		if c.HoverSeries < 0 || c.HoverSeries >= len(lay.Points) {
@@ -2072,14 +1005,14 @@ func (l *List) paintChartTooltip(c *tree.Chart, lay ChartLayout, clip tree.Rect,
 		anchor = pts[c.HoverIndex]
 		if len(lay.Bars) > 0 && c.HoverSeries < len(lay.Bars) && c.HoverIndex < len(lay.Bars[c.HoverSeries]) {
 			b := lay.Bars[c.HoverSeries][c.HoverIndex]
-			anchor = chartPoint{X: b.X + b.W/2, Y: b.Y}
+			anchor = chart.Point{X: b.X + b.W/2, Y: b.Y}
 		}
 		text = c.CategoryLabel(c.HoverIndex)
 		if s := c.Data.Series; c.HoverSeries < len(s) && s[c.HoverSeries].Label != "" {
 			text += " · " + s[c.HoverSeries].Label
 		}
 		if v, ok := c.DataAt(c.HoverSeries, c.HoverIndex); ok {
-			text += ": " + chartValueLabel(v)
+			text += ": " + chart.ValueLabel(v)
 		}
 	}
 	tw := textWidth(l, text, style)

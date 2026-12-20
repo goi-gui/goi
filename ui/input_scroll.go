@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/paint"
 	"github.com/goi-gui/goi/internal/platform"
 	"github.com/goi-gui/goi/internal/tree"
@@ -124,7 +125,7 @@ func (i *interactor) Scroll(dx, dy float64, shift bool) {
 		total := c.TotalCategories()
 		if total >= 3 {
 			r := absoluteRect(i.hit(i.cursorX, i.cursorY))
-			lay := paint.ChartLayoutOf(c, r)
+			lay := chart.LayoutOf(c, r)
 			if lay.Plot.W > 0 && lay.Plot.H > 0 && lay.Plot.Contains(i.cursorX, i.cursorY) {
 				lo, hi := c.ZoomRange()
 				n := hi - lo

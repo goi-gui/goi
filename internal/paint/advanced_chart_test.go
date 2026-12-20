@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -19,7 +20,7 @@ func TestHeatmapChartLayoutHitAndPaint(t *testing.T) {
 	tr, l := chartNode(t, "HeatmapChart", "grid: true axis: true values: true", data, 300, 200)
 	c := core(t, tr)
 	r := c.Base().Bounds()
-	lay := ChartLayoutOf(c, r)
+	lay := chart.LayoutOf(c, r)
 	if len(lay.Cells) != 2 || len(lay.Cells[0]) != 3 {
 		t.Fatalf("cells = %d rows, want 2x3", len(lay.Cells))
 	}
@@ -28,13 +29,13 @@ func TestHeatmapChartLayoutHitAndPaint(t *testing.T) {
 			if cell.W <= 0 || cell.H <= 0 {
 				t.Fatalf("cell %d,%d has size %vx%v", s, i, cell.W, cell.H)
 			}
-			hs, hi := ChartHit(c, r, cell.X+cell.W/2, cell.Y+cell.H/2)
+			hs, hi := chart.Hit(c, r, cell.X+cell.W/2, cell.Y+cell.H/2)
 			if hs != s || hi != i {
 				t.Fatalf("hit in cell %d,%d = (%d,%d)", s, i, hs, hi)
 			}
 		}
 	}
-	if s, i := ChartHit(c, r, r.X+1, r.Y+1); s != -1 || i != -1 {
+	if s, i := chart.Hit(c, r, r.X+1, r.Y+1); s != -1 || i != -1 {
 		t.Fatalf("outside heatmap hit = (%d,%d)", s, i)
 	}
 	if lay.Max != 6 || lay.Min != 1 {
@@ -62,7 +63,7 @@ func TestFunnelChartLayoutHitAndPaint(t *testing.T) {
 	tr, l := chartNode(t, "FunnelChart", "values: true", data, 300, 220)
 	c := core(t, tr)
 	r := c.Base().Bounds()
-	lay := ChartLayoutOf(c, r)
+	lay := chart.LayoutOf(c, r)
 	if len(lay.Funnel) != 3 {
 		t.Fatalf("stages = %d, want 3", len(lay.Funnel))
 	}
@@ -73,7 +74,7 @@ func TestFunnelChartLayoutHitAndPaint(t *testing.T) {
 		if stage.X < r.X || stage.X+stage.W > r.Right()+0.01 {
 			t.Fatalf("stage %d spills out of the chart: %+v", i, stage)
 		}
-		if hs, hi := ChartHit(c, r, stage.X+stage.W/2, stage.Y+stage.H/2); hs != 0 || hi != i {
+		if hs, hi := chart.Hit(c, r, stage.X+stage.W/2, stage.Y+stage.H/2); hs != 0 || hi != i {
 			t.Fatalf("stage %d hit = (%d,%d)", i, hs, hi)
 		}
 	}
@@ -104,7 +105,7 @@ func TestTreemapChartLayoutHitAndPaint(t *testing.T) {
 	tr, l := chartNode(t, "TreemapChart", "grid: true values: true", data, 320, 220)
 	c := core(t, tr)
 	r := c.Base().Bounds()
-	lay := ChartLayoutOf(c, r)
+	lay := chart.LayoutOf(c, r)
 	if len(lay.Tiles) != 4 {
 		t.Fatalf("tiles = %d, want 4", len(lay.Tiles))
 	}
@@ -114,7 +115,7 @@ func TestTreemapChartLayoutHitAndPaint(t *testing.T) {
 			t.Fatalf("tile %d has size %vx%v", i, tile.W, tile.H)
 		}
 		areas[i] = tile.W * tile.H
-		if hs, hi := ChartHit(c, r, tile.X+tile.W/2, tile.Y+tile.H/2); hs != 0 || hi != i {
+		if hs, hi := chart.Hit(c, r, tile.X+tile.W/2, tile.Y+tile.H/2); hs != 0 || hi != i {
 			t.Fatalf("tile %d hit = (%d,%d)", i, hs, hi)
 		}
 		if tile.X < r.X-0.01 || tile.Y < r.Y-0.01 || tile.X+tile.W > r.Right()+0.01 || tile.Y+tile.H > r.Bottom()+0.01 {
@@ -148,11 +149,11 @@ func TestTreemapChartLayoutHitAndPaint(t *testing.T) {
 	tz, _ := chartNode(t, "TreemapChart", "", zero, 300, 200)
 	cz := core(t, tz)
 	rz := cz.Base().Bounds()
-	lz := ChartLayoutOf(cz, rz)
+	lz := chart.LayoutOf(cz, rz)
 	if len(lz.Tiles) != 3 || lz.Tiles[1].W != 0 || lz.Tiles[1].H != 0 {
 		t.Fatalf("zero-value tile = %+v", lz.Tiles)
 	}
-	if s, i := ChartHit(cz, rz, rz.X+rz.W/2, rz.Y+rz.H/2); s == 0 && i == 1 {
+	if s, i := chart.Hit(cz, rz, rz.X+rz.W/2, rz.Y+rz.H/2); s == 0 && i == 1 {
 		t.Fatal("an empty tile was hit")
 	}
 }
@@ -170,7 +171,7 @@ func TestCandlestickChartLayoutHitAndPaint(t *testing.T) {
 	tr, l := chartNode(t, "CandlestickChart", "grid: true axis: true", data, 320, 220)
 	c := core(t, tr)
 	r := c.Base().Bounds()
-	lay := ChartLayoutOf(c, r)
+	lay := chart.LayoutOf(c, r)
 	if len(lay.Candles) != 3 {
 		t.Fatalf("candles = %d, want 3", len(lay.Candles))
 	}
@@ -189,7 +190,7 @@ func TestCandlestickChartLayoutHitAndPaint(t *testing.T) {
 		if cd.Body.W <= 0 || cd.Body.H <= 0 {
 			t.Fatalf("candle %d body = %+v", i, cd.Body)
 		}
-		if hs, hi := ChartHit(c, r, cd.X, cd.Body.Y+cd.Body.H/2); hs != 0 || hi != i {
+		if hs, hi := chart.Hit(c, r, cd.X, cd.Body.Y+cd.Body.H/2); hs != 0 || hi != i {
 			t.Fatalf("candle %d hit = (%d,%d)", i, hs, hi)
 		}
 	}

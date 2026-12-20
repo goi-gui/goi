@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goi-gui/goi/internal/paint"
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -38,7 +38,7 @@ func TestChartWheelZoomAndPan(t *testing.T) {
 		}
 	}
 	r := absoluteRect(node)
-	lay := paint.ChartLayoutOf(c, r)
+	lay := chart.LayoutOf(c, r)
 	cx, cy := lay.Plot.X+lay.Plot.W/2, lay.Plot.Y+lay.Plot.H/2
 	in.MouseMove(cx, cy)
 	in.Scroll(0, 1, false) // zoom in around the middle
@@ -50,7 +50,7 @@ func TestChartWheelZoomAndPan(t *testing.T) {
 	// Panning left/right shifts the visible window.
 	c.SetZoomRange(2, 6)
 	r = absoluteRect(node)
-	lay = paint.ChartLayoutOf(c, r)
+	lay = chart.LayoutOf(c, r)
 	cx, cy = lay.Plot.X+lay.Plot.W/2, lay.Plot.Y+lay.Plot.H/2
 	in.MouseDown(cx, cy, 0, false)
 	in.MouseMove(cx+90, cy)
@@ -73,7 +73,7 @@ func TestChartBrushDragAndClick(t *testing.T) {
 	var brushed [2]int
 	c.OnBrush(func(lo, hi int) { brushed = [2]int{lo, hi} })
 	r := absoluteRect(node)
-	lay := paint.ChartLayoutOf(c, r)
+	lay := chart.LayoutOf(c, r)
 	y := lay.Plot.Y + lay.Plot.H/2
 	in.MouseDown(lay.CatPos[2], y, 0, false)
 	in.MouseMove(lay.CatPos[6], y)

@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/paint"
 	"github.com/goi-gui/goi/internal/platform"
 	"github.com/goi-gui/goi/internal/tree"
@@ -652,7 +653,7 @@ func (i *interactor) MouseMove(x, y float64) {
 					c.SetBrushRange(lo, hi)
 				}
 			} else if c.Zoomable.Get() && c.Zoomed() {
-				lay := paint.ChartLayoutOf(c, r)
+				lay := chart.LayoutOf(c, r)
 				total := c.TotalCategories()
 				n := i.chartPanHi - i.chartPanLo
 				if n < 1 {

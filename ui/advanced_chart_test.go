@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"github.com/goi-gui/goi/internal/paint"
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -19,7 +19,7 @@ func TestAdvancedChartsClickAndHover(t *testing.T) {
 				},
 			})
 			r := absoluteRect(c.Node())
-			lay := paint.ChartLayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
+			lay := chart.LayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
 			var x, y float64
 			wantSeries, wantIndex := 0, 1
 			switch kind {
@@ -62,7 +62,7 @@ func TestCandlestickChartClick(t *testing.T) {
 		},
 	})
 	r := absoluteRect(c.Node())
-	lay := paint.ChartLayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
+	lay := chart.LayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
 	cd := lay.Candles[1]
 	x, y := cd.X, cd.Body.Y+cd.Body.H/2
 	picked := -1

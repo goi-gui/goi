@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -20,7 +21,7 @@ func TestZoomedChartLayoutAndBrushBand(t *testing.T) {
 	c.SetZoomRange(2, 6)
 	c.SetBrushRange(3, 4)
 	r := c.Base().Bounds()
-	lay := ChartLayoutOf(c, r)
+	lay := chart.LayoutOf(c, r)
 	if len(lay.CatPos) != 4 {
 		t.Fatalf("visible categories = %d, want 4", len(lay.CatPos))
 	}
@@ -29,10 +30,10 @@ func TestZoomedChartLayoutAndBrushBand(t *testing.T) {
 	}
 	// The y coordinate of the first visible point must be the original c2
 	// value (20), not c0 (0).
-	if got := lay.Points[0][0].Y; math.Abs(got-chartPos(lay, 20)) > 0.01 {
-		t.Fatalf("first point Y = %v, want %v", got, chartPos(lay, 20))
+	if got := lay.Points[0][0].Y; math.Abs(got-chart.Pos(lay, 20)) > 0.01 {
+		t.Fatalf("first point Y = %v, want %v", got, chart.Pos(lay, 20))
 	}
-	if hs, hi := ChartHit(c, r, lay.CatPos[2], lay.Plot.Y+lay.Plot.H/2); hs != 0 || hi != 2 {
+	if hs, hi := chart.Hit(c, r, lay.CatPos[2], lay.Plot.Y+lay.Plot.H/2); hs != 0 || hi != 2 {
 		t.Fatalf("zoomed hit = (%d,%d), want category 2", hs, hi)
 	}
 	l := &List{}

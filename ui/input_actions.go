@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/paint"
 	"github.com/goi-gui/goi/internal/platform"
 	"github.com/goi-gui/goi/internal/tree"
@@ -387,7 +388,7 @@ func chartCore(n tree.Node) *tree.Chart {
 // chartCategoryAt maps a pointer to the nearest visible category in the
 // chart's plot, returning false outside its category axis.
 func chartCategoryAt(c *tree.Chart, r tree.Rect, x, y float64) (int, bool) {
-	lay := paint.ChartLayoutOf(c, r)
+	lay := chart.LayoutOf(c, r)
 	if len(lay.CatPos) == 0 || lay.Plot.W <= 0 || lay.Plot.H <= 0 {
 		return 0, false
 	}
@@ -476,7 +477,7 @@ func (i *interactor) updateChartHover(x, y float64) {
 		r := absoluteRect(n)
 		series, index := -1, -1
 		if hitRect(r, x, y) {
-			series, index = paint.ChartHit(c, r, x, y)
+			series, index = chart.Hit(c, r, x, y)
 		}
 		if series == c.HoverSeries && index == c.HoverIndex {
 			return
@@ -502,7 +503,7 @@ func (i *interactor) selectChartPoint(n tree.Node, x, y float64) {
 			return
 		}
 	}
-	series, index := paint.ChartHit(c, absoluteRect(n), x, y)
+	series, index := chart.Hit(c, absoluteRect(n), x, y)
 	if index < 0 {
 		return
 	}

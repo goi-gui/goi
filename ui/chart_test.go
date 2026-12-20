@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/paint"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -44,7 +45,7 @@ func TestChartHoverFollowsThePointer(t *testing.T) {
 	c.HoverPoint.On(func(i int) { hovered = append(hovered, i) })
 
 	r := absoluteRect(c.Node())
-	lay := paint.ChartLayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
+	lay := chart.LayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
 	bar := lay.Bars[0][1]
 	in.MouseMove(bar.X+bar.W/2, bar.Y+bar.H/2)
 	if c.HoverSeries != 0 || c.HoverIndex != 1 {
@@ -72,7 +73,7 @@ func TestChartClickSelectsAPoint(t *testing.T) {
 	c.OnSelect(func(i int) { picked = i })
 
 	r := absoluteRect(c.Node())
-	lay := paint.ChartLayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
+	lay := chart.LayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
 	bar := lay.Bars[0][2]
 	in.MouseDown(bar.X+bar.W/2, bar.Y+bar.H/2, 0, false)
 	in.MouseUp(bar.X+bar.W/2, bar.Y+bar.H/2, 0)
@@ -93,7 +94,7 @@ func TestChartClickWorksOnAPie(t *testing.T) {
 	c.OnSelect(func(i int) { picked = i })
 
 	r := absoluteRect(c.Node())
-	lay := paint.ChartLayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
+	lay := chart.LayoutOf(c, tree.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H})
 	s := lay.Slices[2]
 	mid := (s.Start + s.End) / 2
 	x := s.CX + math.Sin(mid)*(s.Outer*0.6)
@@ -137,7 +138,7 @@ func TestChartLegendClickHidesASeries(t *testing.T) {
 		t.Fatalf("hidden = %v, want only the first series off", c.Hidden)
 	}
 	// Hiding the higher series lowers the scale's top.
-	lay := paint.ChartLayoutOf(c, absoluteRect(c.Node()))
+	lay := chart.LayoutOf(c, absoluteRect(c.Node()))
 	if lay.Max > 20 {
 		t.Fatalf("scale max = %v, want it to follow the visible series", lay.Max)
 	}

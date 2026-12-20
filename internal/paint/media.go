@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/subtitle"
 	"github.com/goi-gui/goi/internal/text"
 	"github.com/goi-gui/goi/internal/tree"
@@ -208,12 +209,12 @@ func (l *List) videoSpinner(m *tree.Media, r tree.Rect, clip tree.Rect) {
 		const stroke, span = 4.0, 3 * math.Pi / 2
 		radius := d/2 - stroke
 		step := math.Max(0.04, 2.0/radius/l.deviceScale()) // about 2 device px of arc
-		var prev chartPoint
+		var prev chart.Point
 		started := false
 		for a := 0.0; a <= span; a += step {
 			theta := -math.Pi/2 + a + phase
 			rr := radius + stroke*0.35*math.Sin(6*a+phase*2)
-			p := chartPoint{X: cx + math.Cos(theta)*rr, Y: cy + math.Sin(theta)*rr}
+			p := chart.Point{X: cx + math.Cos(theta)*rr, Y: cy + math.Sin(theta)*rr}
 			if started {
 				l.chartSegment(prev, p, color, stroke, clip)
 			}
@@ -487,12 +488,12 @@ func (l *List) mediaWave(x0, x1, mid float64, color uint32, clip tree.Rect) {
 	// The wave travels while the player runs, so the bar looks alive without
 	// implying a position it does not have.
 	phase := l.wavePhase()
-	point := func(x float64) chartPoint {
-		return chartPoint{X: x, Y: mid + amplitude*math.Sin(x/wavelength*2*math.Pi-phase)}
+	point := func(x float64) chart.Point {
+		return chart.Point{X: x, Y: mid + amplitude*math.Sin(x/wavelength*2*math.Pi-phase)}
 	}
 	l.Animating = true
 	step := math.Max(0.75, 2.0/l.deviceScale())
-	var prev chartPoint
+	var prev chart.Point
 	for x := x0; ; x += step {
 		if x > x1 {
 			x = x1

@@ -3,6 +3,7 @@ package paint
 import (
 	"math"
 
+	"github.com/goi-gui/goi/internal/chart"
 	"github.com/goi-gui/goi/internal/m3"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -357,7 +358,7 @@ func (l *List) paintSankey(c *tree.Component, r tree.Rect, clip tree.Rect) {
 
 		label := n.Label
 		if sk.Values.Get() {
-			label += "  " + chartValueLabel(n.Value)
+			label += "  " + chart.ValueLabel(n.Value)
 		}
 		var box tree.Rect
 		align := AlignStart
@@ -394,16 +395,16 @@ func (l *List) paintSankey(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	// Hover tooltip.
 	if sk.HoverNode >= 0 && sk.HoverNode < len(lay.Nodes) {
 		n := lay.Nodes[sk.HoverNode]
-		text := n.Label + ": " + chartValueLabel(n.Value)
-		anchor := chartPoint{X: n.Rect.X + n.Rect.W/2, Y: n.Rect.Y}
+		text := n.Label + ": " + chart.ValueLabel(n.Value)
+		anchor := chart.Point{X: n.Rect.X + n.Rect.W/2, Y: n.Rect.Y}
 		l.paintSankeyTooltip(lay.Box, text, anchor, cl, style)
 	} else if sk.HoverLink >= 0 {
 		for _, lk := range lay.Links {
 			if lk.Index != sk.HoverLink {
 				continue
 			}
-			text := lay.Nodes[lk.Source].Label + " → " + lay.Nodes[lk.Target].Label + ": " + chartValueLabel(lk.Value)
-			anchor := chartPoint{
+			text := lay.Nodes[lk.Source].Label + " → " + lay.Nodes[lk.Target].Label + ": " + chart.ValueLabel(lk.Value)
+			anchor := chart.Point{
 				X: (lk.X1 + lk.X2) / 2,
 				Y: (sankeyBezierY(lk.Y1Top, lk.Y2Top, 0.5) + sankeyBezierY(lk.Y1Bot, lk.Y2Bot, 0.5)) / 2,
 			}
@@ -413,7 +414,7 @@ func (l *List) paintSankey(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	}
 }
 
-func (l *List) paintSankeyTooltip(boxBound tree.Rect, text string, anchor chartPoint, clip tree.Rect, style m3.TextStyle) {
+func (l *List) paintSankeyTooltip(boxBound tree.Rect, text string, anchor chart.Point, clip tree.Rect, style m3.TextStyle) {
 	col := l.Theme.Colors
 	tw := textWidth(l, text, style)
 	w, h := tw+16, 26.0
