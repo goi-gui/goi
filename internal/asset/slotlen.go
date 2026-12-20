@@ -144,6 +144,22 @@ func mapValue(v syntax.Value, fn func(*syntax.Call) syntax.Value) syntax.Value {
 			}
 		}
 		return x
+	case *syntax.Effect:
+		for i := range x.Entries {
+			x.Entries[i].Value = mapValue(x.Entries[i].Value, fn)
+		}
+		return x
+	case *syntax.Index:
+		x.Base = mapValue(x.Base, fn)
+		x.Key = mapValue(x.Key, fn)
+		return x
+	case *syntax.Shadow:
+		for i := range x.Layers {
+			if x.Layers[i].Color != nil {
+				x.Layers[i].Color = mapValue(x.Layers[i].Color, fn)
+			}
+		}
+		return x
 	}
 	return v
 }

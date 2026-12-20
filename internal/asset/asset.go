@@ -1208,8 +1208,9 @@ func substValue(v syntax.Value, props map[string]syntax.Value, src, from, caller
 					})
 					return x, false, diag
 				}
-				g.Src = callerSrc
-				callee = g
+				ref := copyValue(g).(*syntax.Ref)
+				ref.Src = callerSrc
+				callee = ref
 				changed = true
 			case *syntax.Ident:
 				// A setup function in the caller's file: `props.onOpen(…)` becomes
@@ -1262,6 +1263,54 @@ func substValue(v syntax.Value, props map[string]syntax.Value, src, from, caller
 		base, bc, diag := substValue(x.Base, props, src, from, callerSrc, callerScope, diag)
 		key, kc, diag := substValue(x.Key, props, src, from, callerSrc, callerScope, diag)
 		return &syntax.Index{At: x.At, Base: base, Key: key}, bc || kc, diag
+	case *syntax.List:
+		out := &syntax.List{At: x.At, Items: make([]syntax.Value, len(x.Items))}
+		changed := false
+		for i, it := range x.Items {
+			var itemChanged bool
+			out.Items[i], itemChanged, diag = substValue(it, props, src, from, callerSrc, callerScope, diag)
+			changed = changed || itemChanged
+		}
+		return out, changed, diag
+	case *syntax.Modifier:
+		out := &syntax.Modifier{At: x.At, Form: x.Form, Entries: make([]syntax.ModifierEntry, len(x.Entries))}
+		changed := false
+		for i, entry := range x.Entries {
+			var entryChanged bool
+			if entry.Cond != nil {
+				var cc bool
+				entry.Cond, cc, diag = substValue(entry.Cond, props, src, from, callerSrc, callerScope, diag)
+				entryChanged = entryChanged || cc
+			}
+			var vc bool
+			entry.Value, vc, diag = substValue(entry.Value, props, src, from, callerSrc, callerScope, diag)
+			entryChanged = entryChanged || vc
+			out.Entries[i] = entry
+			changed = changed || entryChanged
+		}
+		return out, changed, diag
+	case *syntax.Effect:
+		out := &syntax.Effect{At: x.At, Name: x.Name, Entries: make([]syntax.EffectEntry, len(x.Entries))}
+		changed := false
+		for i, entry := range x.Entries {
+			var entryChanged bool
+			entry.Value, entryChanged, diag = substValue(entry.Value, props, src, from, callerSrc, callerScope, diag)
+			out.Entries[i] = entry
+			changed = changed || entryChanged
+		}
+		return out, changed, diag
+	case *syntax.Shadow:
+		out := &syntax.Shadow{At: x.At, Layers: append([]syntax.ShadowLayer(nil), x.Layers...)}
+		changed := false
+		for i := range out.Layers {
+			if out.Layers[i].Color == nil {
+				continue
+			}
+			var cc bool
+			out.Layers[i].Color, cc, diag = substValue(out.Layers[i].Color, props, src, from, callerSrc, callerScope, diag)
+			changed = changed || cc
+		}
+		return out, changed, diag
 	}
 	return v, false, diag
 }
@@ -1389,44 +1438,5 @@ func copyMembers(members []syntax.Member) []syntax.Member {
 // copyValue clones a value, leaves included: expansion rewrites ids and the
 // references that name them, and two instances must not share those pointers.
 func copyValue(v syntax.Value) syntax.Value {
-	switch x := v.(type) {
-	case *syntax.Ident:
-		return &syntax.Ident{At: x.At, Val: x.Val}
-	case *syntax.String:
-		return &syntax.String{At: x.At, Val: x.Val}
-	case *syntax.Ref:
-		return &syntax.Ref{At: x.At, ID: x.ID, Prop: x.Prop, Path: append([]string(nil), x.Path...), Src: x.Src, Alpha: x.Alpha, HasAlpha: x.HasAlpha}
-	case *syntax.Map:
-		out := &syntax.Map{At: x.At, Entries: make([]syntax.MapEntry, len(x.Entries))}
-		for i, entry := range x.Entries {
-			entry.Value = copyValue(entry.Value)
-			out.Entries[i] = entry
-		}
-		return out
-	case *syntax.Binary:
-		return &syntax.Binary{At: x.At, Op: x.Op, Left: copyValue(x.Left), Right: copyValue(x.Right)}
-	case *syntax.Unary:
-		return &syntax.Unary{At: x.At, Op: x.Op, X: copyValue(x.X)}
-	case *syntax.Ternary:
-		return &syntax.Ternary{At: x.At, Cond: copyValue(x.Cond), Then: copyValue(x.Then), Else: copyValue(x.Else)}
-	case *syntax.Index:
-		return &syntax.Index{At: x.At, Base: copyValue(x.Base), Key: copyValue(x.Key)}
-	case *syntax.Call:
-		args := make([]syntax.Value, len(x.Args))
-		for i, a := range x.Args {
-			args[i] = copyValue(a)
-		}
-		var callee *syntax.Ref
-		if x.Callee != nil {
-			callee = &syntax.Ref{At: x.Callee.At, ID: x.Callee.ID, Prop: x.Callee.Prop, Path: append([]string(nil), x.Callee.Path...), Src: x.Callee.Src, Alpha: x.Callee.Alpha, HasAlpha: x.Callee.HasAlpha}
-		}
-		return &syntax.Call{At: x.At, Callee: callee, Name: x.Name, Args: args, CallerSrc: x.CallerSrc, CallerScope: x.CallerScope}
-	case *syntax.FuncLit:
-		out := *x
-		out.Params = append([]syntax.Field(nil), x.Params...)
-		out.Captures = append([]syntax.Field(nil), x.Captures...)
-		out.Props = append([]syntax.Prop(nil), x.Props...)
-		return &out
-	}
-	return v
+	return syntax.CloneValue(v)
 }

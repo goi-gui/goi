@@ -76,50 +76,28 @@ func setLiteralID(e *syntax.Element, id string) {
 // walkValues calls fn for every reference in the body: properties and block
 // conditions, however deeply nested in an expression.
 func walkValues(body *syntax.Element, fn func(*syntax.Ref)) {
-	var val func(syntax.Value)
-	val = func(v syntax.Value) {
-		switch x := v.(type) {
-		case *syntax.Ref:
-			fn(x)
-		case *syntax.Index:
-			val(x.Base)
-			val(x.Key)
-		case *syntax.Call:
-			for _, a := range x.Args {
-				val(a)
+	refs := func(v syntax.Value) {
+		syntax.WalkValue(v, func(x syntax.Value) {
+			if r, ok := x.(*syntax.Ref); ok {
+				fn(r)
 			}
-		case *syntax.Map:
-			for i := range x.Entries {
-				val(x.Entries[i].Value)
-			}
-		case *syntax.Binary:
-			val(x.Left)
-			val(x.Right)
-		case *syntax.Unary:
-			val(x.X)
-		case *syntax.Ternary:
-			val(x.Cond)
-			val(x.Then)
-			val(x.Else)
-
-		}
+		})
 	}
 	var members func([]syntax.Member)
 	members = func(ms []syntax.Member) {
 		for _, m := range ms {
 			switch x := m.(type) {
 			case *syntax.Property:
-				val(x.Value)
+				refs(x.Value)
 			case *syntax.Element:
 				members(x.Members)
 			case *syntax.Block:
-				val(x.Subject)
+				refs(x.Range)
+				refs(x.Subject)
 				for i := range x.Branches {
-					if x.Branches[i].Cond != nil {
-						val(x.Branches[i].Cond)
-					}
+					refs(x.Branches[i].Cond)
 					for _, v := range x.Branches[i].Vals {
-						val(v)
+						refs(v)
 					}
 					members(x.Branches[i].Members)
 				}

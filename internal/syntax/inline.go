@@ -61,38 +61,11 @@ func FuncLits(f *File) []*FuncLit {
 
 // WalkValueFuncs calls fn for each inline function nested in v.
 func WalkValueFuncs(v Value, fn func(*FuncLit)) {
-	switch x := v.(type) {
-	case *FuncLit:
-		fn(x)
-	case *List:
-		for _, it := range x.Items {
-			WalkValueFuncs(it, fn)
+	WalkValue(v, func(x Value) {
+		if lit, ok := x.(*FuncLit); ok {
+			fn(lit)
 		}
-	case *Map:
-		for _, e := range x.Entries {
-			WalkValueFuncs(e.Value, fn)
-		}
-	case *Modifier:
-		for _, e := range x.Entries {
-			WalkValueFuncs(e.Value, fn)
-		}
-	case *Binary:
-		WalkValueFuncs(x.Left, fn)
-		WalkValueFuncs(x.Right, fn)
-	case *Unary:
-		WalkValueFuncs(x.X, fn)
-	case *Ternary:
-		WalkValueFuncs(x.Cond, fn)
-		WalkValueFuncs(x.Then, fn)
-		WalkValueFuncs(x.Else, fn)
-	case *Index:
-		WalkValueFuncs(x.Base, fn)
-		WalkValueFuncs(x.Key, fn)
-	case *Call:
-		for _, a := range x.Args {
-			WalkValueFuncs(a, fn)
-		}
-	}
+	})
 }
 
 // MarkFuncLits records the file and its props on every inline function, so a
