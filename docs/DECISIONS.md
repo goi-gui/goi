@@ -4481,6 +4481,17 @@ second deadline covers an app that never draws.
   effect immediately. Platforms without native crop support fall back to the
   visible intersection.
 
+- **CommandPalette commands may be declared in the design.** A `Command` child
+  is authoring data like `ChartSeries`: the palette's `adopt` turns it into a
+  `Command` item and detaches the node, so layout and id lookups never see it.
+  Its cells stay as expression sources (kept alive in `Tree.retained` across
+  `prune`) and dynamic palettes rebuild their item list in `ApplyExpressions`.
+  `SetCommands` replaces design and Go commands; `AddCommands` appends after
+  the design commands. This keeps the palette's existing Go API working while
+  letting `.goi` files declare their own rows. Palette filtering is fuzzy:
+  tokens match as ordered subsequences and rank word-start/consecutive matches
+  first, with registration order breaking ties.
+
 - **Inline HTML reloads its source; WebView `keepAlive` keeps views mounted.**
   WebKit's native reload drops a page loaded with `webkit_web_view_load_html`
   to a blank page, so an inline-HTML `WebView` reloads its stored HTML and base
@@ -4488,3 +4499,10 @@ second deadline covers an app that never draws.
   an existing native view mounted and moves it offscreen while its node is
   outside the viewport or hidden, rather than destroying and recreating it on
   every scroll; removed nodes still destroy their view.
+
+- **Chart geometry lives in `internal/chart`; `paint` only draws it.** Where a
+  bar, point, slice or cell sits and what lies under a pointer is a pure
+  function of the chart data and its box, so it sits in its own package that
+  imports only `tree` and the standard library. That keeps it testable without
+  a canvas or font, and `paint` cannot leak drawing state into hit-testing
+  because the dependency runs one way.
