@@ -180,7 +180,7 @@ type AV struct{}
 func CombinedSupported() bool { return false }
 
 func OpenAV(src string, w, h, rate, channels int, offset time.Duration, hw, behind, live bool, track int, fps float64, referer string) (*AV, error) {
-	return nil, fmt.Errorf("media: combined decoder is not supported on iOS")
+	return nil, errors.New("media: combined decoder is not supported on iOS")
 }
 func (a *AV) SetReadTimeout(d time.Duration)  {}
 func (a *AV) Stderr() string                  { return "" }

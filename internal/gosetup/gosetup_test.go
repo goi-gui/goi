@@ -154,3 +154,30 @@ Window { }`))
 		t.Fatalf("props completion = %v", labels)
 	}
 }
+
+// TestFuncSignatureVariadic: a variadic inline parameter carries the marker on
+// the element type itself, so the signature must not deref a nil slice Elem.
+func TestFuncSignatureVariadic(t *testing.T) {
+	params := []syntax.Field{
+		{Name: "xs", Type: syntax.Type{Name: "string", Variadic: true}},
+	}
+	if got := FuncSignature(params, nil, nil); got != "func(xs ...string)" {
+		t.Fatalf("signature = %q, want func(xs ...string)", got)
+	}
+	sliceElem := &syntax.Type{Kind: syntax.TypeSlice, Elem: &syntax.Type{Name: "string"}}
+	params = []syntax.Field{{Name: "rows", Type: syntax.Type{Kind: syntax.TypeSlice, Elem: sliceElem, Variadic: true}}}
+	if got := FuncSignature(params, nil, nil); got != "func(rows ...[][]string)" {
+		t.Fatalf("signature = %q, want func(rows ...[][]string)", got)
+	}
+}
+
+func TestSetupFuncTypesMultiNameSpecs(t *testing.T) {
+	src := `func helper() int { return 1 }
+var a, b = helper, 1
+var f, g = func() {}, "text"
+`
+	types := SetupFuncTypes(src)
+	if types["a"] == nil || types["b"] != nil || types["f"] == nil || types["g"] != nil {
+		t.Fatalf("SetupFuncTypes = %+v", types)
+	}
+}

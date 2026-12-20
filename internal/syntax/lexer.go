@@ -552,7 +552,7 @@ func (l *lexer) endsValue() bool {
 		return false
 	}
 	switch l.toks[len(l.toks)-1].kind {
-	case tokNumber, tokIdent, tokBool, tokString, tokColor, tokPercent, tokRParen, tokRBrace:
+	case tokNumber, tokIdent, tokBool, tokString, tokColor, tokPercent, tokRParen, tokRBracket, tokRBrace:
 		return true
 	}
 	return false

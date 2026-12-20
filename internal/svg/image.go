@@ -5,6 +5,7 @@ package svg
 import (
 	"encoding/base64"
 	"image"
+	"image/draw"
 	"os"
 	"strings"
 
@@ -66,7 +67,9 @@ func drawImage(dst *image.RGBA, e *elem, m affine, scale float64) bool {
 	if err != nil || d.W <= 0 || d.H <= 0 {
 		return false
 	}
-	src := &image.RGBA{Pix: d.Pix, Stride: d.W * 4, Rect: image.Rect(0, 0, d.W, d.H)}
+	nrgba := &image.NRGBA{Pix: d.Pix, Stride: d.W * 4, Rect: image.Rect(0, 0, d.W, d.H)}
+	src := image.NewRGBA(nrgba.Rect)
+	draw.Draw(src, src.Bounds(), nrgba, image.Point{}, draw.Src)
 	x, _ := lengthPx(attr(e, "x"))
 	y, _ := lengthPx(attr(e, "y"))
 	w, wok := lengthPx(attr(e, "width"))

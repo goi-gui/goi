@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/gob"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -36,7 +37,7 @@ func registerGobTypes() {
 // or validating it again on startup.
 func EncodeCompiledBundle(b *Bundle) ([]byte, error) {
 	if b == nil || b.File == nil {
-		return nil, fmt.Errorf("asset: cannot compile an empty bundle")
+		return nil, errors.New("asset: cannot compile an empty bundle")
 	}
 	registerGobTypes()
 	// Sources are only for diagnostics against the original .goi files, which
@@ -106,7 +107,7 @@ func clearCompiledCode(f *syntax.File) func() {
 // DecodeCompiledBundle restores a bundle made by EncodeCompiledBundle.
 func DecodeCompiledBundle(data []byte) (*Bundle, error) {
 	if len(data) == 0 {
-		return nil, fmt.Errorf("asset: empty compiled design")
+		return nil, errors.New("asset: empty compiled design")
 	}
 	registerGobTypes()
 	zr, err := gzip.NewReader(bytes.NewReader(data))
@@ -123,7 +124,7 @@ func DecodeCompiledBundle(data []byte) (*Bundle, error) {
 		return nil, fmt.Errorf("asset: compiled design: %w", err)
 	}
 	if b.File == nil {
-		return nil, fmt.Errorf("asset: compiled design has no syntax tree")
+		return nil, errors.New("asset: compiled design has no syntax tree")
 	}
 	return &b, nil
 }

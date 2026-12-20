@@ -383,6 +383,35 @@ func TestCompletionChartOffersOnlySeries(t *testing.T) {
 	}
 }
 
+// TestCompletionSankeyOffersOnlyLinks guards the third data-carrying parent:
+// a SankeyChart takes SankeyLink children, not ordinary elements.
+func TestCompletionSankeyOffersOnlyLinks(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "Window {\n\tSankeyChart {\n\t\t\n\t}\n}\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+
+	res := c.request("textDocument/completion", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     at(t, src, "\t\t\n", 2),
+	})
+	var list completionList
+	if err := json.Unmarshal(res, &list); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]bool{}
+	for _, it := range list.Items {
+		labels[it.Label] = true
+	}
+	if !labels["SankeyLink"] {
+		t.Fatalf("SankeyLink missing from a SankeyChart: %v", list.Items)
+	}
+	if labels["Button"] || labels["Text"] || labels["ChartSeries"] {
+		t.Fatalf("a non-link element completed inside a SankeyChart: %v", list.Items)
+	}
+}
+
 // TestSVGVocabulary is the same guard for a newer element: the design must stop
 // being squiggled, and completion must offer it. A goipls binary installed before
 // SVG existed reported `unknown element "SVG"`, and only a rebuild fixed it.
@@ -4627,4 +4656,118 @@ func TestRouterIntellisense(t *testing.T) {
 	if !strings.Contains(inH.Contents.Value, "router.back()") {
 		t.Fatalf("inline router.back hover = %q", inH.Contents.Value)
 	}
+}
+
+// TestCodeActionDoesNotWrapAcrossIfArms: two elements in different arms share
+// a block pointer, but a single wrapper cannot span the brace between them.
+func TestCodeActionDoesNotWrapAcrossIfArms(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "Window {\n\tColumn {\n\t\tif app.dark {\n\t\t\tText { text: \"a\" }\n\t\t} else {\n\t\t\tText { text: \"b\" }\n\t\t}\n\t}\n}\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.initializeWithSnippets(true)
+	c.openDoc(uri, src)
+
+	from := strings.Index(src, "\t\t\tText { text: \"a\" }")
+	second := strings.Index(src, "\t\t\tText { text: \"b\" }")
+	to := second + len("\t\t\tText { text: \"b\" }")
+	res := c.request("textDocument/codeAction", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"range":        map[string]any{"start": pos(src, from), "end": pos(src, to)},
+		"context":      map[string]any{"diagnostics": []any{}},
+	})
+	var actions []struct {
+		Edit struct {
+			DocumentChanges []struct {
+				Edits []struct {
+					NewText string `json:"newText"`
+				} `json:"edits"`
+			} `json:"documentChanges"`
+		} `json:"edit"`
+	}
+	if err := json.Unmarshal(res, &actions); err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 || len(actions[0].Edit.DocumentChanges) != 1 {
+		t.Fatalf("actions = %+v", actions)
+	}
+	got := actions[0].Edit.DocumentChanges[0].Edits[0].NewText
+	if strings.Contains(got, "else") || strings.Contains(got, `text: "b"`) {
+		t.Fatalf("wrap crossed the if/else arm:\n%s", got)
+	}
+}
+
+// TestDefinitionOfGlobalStoreFieldJumpsToStoreFile: a global store is merged
+// into the bundle, so its offsets belong to the store file, not the open page.
+func TestDefinitionOfGlobalStoreFieldJumpsToStoreFile(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	store := "store Auth {\n\tdevice Device\n}\n\ntype Device struct {\n\tUsers []User\n}\n\ntype User struct {\n\tName string\n}\n"
+	storePath := filepath.Join(dir, "Auth.store.goi")
+	if err := os.WriteFile(storePath, []byte(store), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	page := "Window {\n\tColumn {\n\t\tText { text: store.Auth.device.Users }\n\t}\n}\n"
+	uri := writeDesign(t, dir, "Main.goi", page)
+	c.openDoc(uri, page)
+
+	atPos := func(marker string) position {
+		off := strings.Index(page, marker)
+		return pos(page, off)
+	}
+	res := c.request("textDocument/definition", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     atPos("Users"),
+	})
+	var locs []location
+	if err := json.Unmarshal(res, &locs); err != nil {
+		t.Fatal(err)
+	}
+	if len(locs) != 1 || locs[0].URI != pathToURI(storePath) {
+		t.Fatalf("Users definition = %+v, want %s", locs, pathToURI(storePath))
+	}
+	off := strings.Index(store, "Users []User")
+	want := pos(store, off)
+	if locs[0].Range.Start != want {
+		t.Fatalf("Users range = %+v, want %+v", locs[0].Range.Start, want)
+	}
+
+	// A setup selector resolves the nested field through the shape, not to
+	// the first field on the path.
+	setupPage := "setup {\n\tvar _ = store.Auth.device.Users\n}\n\nWindow { }\n"
+	setupURI := writeDesign(t, dir, "Setup.goi", setupPage)
+	c.openDoc(setupURI, setupPage)
+	res = c.request("textDocument/definition", map[string]any{
+		"textDocument": map[string]any{"uri": setupURI},
+		"position":     pos(setupPage, strings.Index(setupPage, "Users")),
+	})
+	locs = nil
+	if err := json.Unmarshal(res, &locs); err != nil {
+		t.Fatal(err)
+	}
+	if len(locs) != 1 || locs[0].URI != pathToURI(storePath) || locs[0].Range.Start != want {
+		t.Fatalf("setup Users definition = %+v, want %+v in %s", locs, want, storePath)
+	}
+}
+
+// TestCompletionMethodWithArgsInsertsPlaceholder: a transport method that
+// needs arguments gets a snippet with the caret inside the call instead of an
+// empty call the validator rejects.
+func TestCompletionMethodWithArgsInsertsPlaceholder(t *testing.T) {
+	c := newClient(t)
+	c.initializeWithSnippets(true)
+	dir := t.TempDir()
+	src := "Window {\n\tColumn {\n\t\tVideo { id: vid }\n\t\tButton { onClick: vid. }\n\t}\n}\n"
+	uri := writeDesign(t, dir, "main.goi", src)
+	c.openDoc(uri, src)
+	list := completionAt(t, c, uri, src, "onClick: vid.")
+	for _, it := range list.Items {
+		if it.Label == "vid.seek(…)" {
+			if it.InsertText != "func() { vid.seek($0) }" {
+				t.Fatalf("seek insert = %q, want func() { vid.seek($0) }", it.InsertText)
+			}
+			return
+		}
+	}
+	t.Fatalf("vid.seek(…) missing from %+v", list.Items)
 }

@@ -1,9 +1,5 @@
 package tree
 
-// Text selection state for text fields. The caret is the moving end and
-// SelAnchor the fixed end; the pair is enough to draw a range and to replace it.
-// Positions are byte offsets into Text and are snapped to rune boundaries.
-
 // Selection returns the selected byte range, or ok=false when nothing is
 // selected. The range is normalized, so start <= end.
 func (c *Component) Selection() (start, end int, ok bool) {

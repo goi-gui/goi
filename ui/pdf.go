@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"compress/zlib"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -138,7 +139,7 @@ func resolvePDFOptions(opt PDFOptions) (resolvedPDFOptions, error) {
 		}
 	}
 	if r.pageW <= 0 || r.pageH <= 0 {
-		return r, fmt.Errorf("ui: PDF page size must be positive")
+		return r, errors.New("ui: PDF page size must be positive")
 	}
 	if opt.Landscape {
 		r.pageW, r.pageH = r.pageH, r.pageW
@@ -295,10 +296,10 @@ func WritePDF(out io.Writer, img image.Image, opt PDFOptions) error {
 // page is raster; use PDFOptions.Vector with Window.SavePDF for selectable text.
 func WritePDFPages(out io.Writer, pages []PDFPage, opt PDFOptions) error {
 	if out == nil {
-		return fmt.Errorf("ui: WritePDF needs a writer")
+		return errors.New("ui: WritePDF needs a writer")
 	}
 	if len(pages) == 0 {
-		return fmt.Errorf("ui: WritePDF needs at least one page")
+		return errors.New("ui: WritePDF needs at least one page")
 	}
 	ro, err := resolvePDFOptions(opt)
 	if err != nil {

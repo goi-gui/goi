@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -128,7 +129,7 @@ func windowsMenuItemText(it MenuItem) string {
 func windowsBuildBar(menus []Menu, st *windowsMenuState) (uintptr, error) {
 	bar, _, _ := procCreateMenu.Call()
 	if bar == 0 {
-		return 0, fmt.Errorf("CreateMenu failed")
+		return 0, errors.New("CreateMenu failed")
 	}
 	for _, m := range menus {
 		sub, err := windowsBuildMenu(m.Items, st)
@@ -148,7 +149,7 @@ func windowsBuildBar(menus []Menu, st *windowsMenuState) (uintptr, error) {
 func windowsBuildMenu(items []MenuItem, st *windowsMenuState) (uintptr, error) {
 	menu, _, _ := procCreatePopupMenu.Call()
 	if menu == 0 {
-		return 0, fmt.Errorf("CreateMenu failed")
+		return 0, errors.New("CreateMenu failed")
 	}
 	for _, it := range items {
 		if it.Separator || (it.Label == "" && len(it.Submenu) == 0) {

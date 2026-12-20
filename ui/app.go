@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"sync"
@@ -625,7 +626,7 @@ func (a *App) drainPosted() {
 // It drives the primary window and every window opened with OpenWindow.
 func (a *App) Run() error {
 	if a.driver == nil {
-		return fmt.Errorf("ui: Run needs a platform driver (use NewApp)")
+		return errors.New("ui: Run needs a platform driver (use NewApp)")
 	}
 	// An app configures VSync and MaxFPS after LoadWindow, so the start of the
 	// loop is where the values it will actually use are known.

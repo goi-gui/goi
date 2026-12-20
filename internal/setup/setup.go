@@ -3,6 +3,7 @@
 package setup
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -102,18 +103,6 @@ type template struct {
 	ids        []string
 }
 
-// storesVisible lists the stores a setup block may read: every global store
-// plus the local store of the file it was written in.
-func storesVisible(stores []syntax.DataStore, src string) []syntax.DataStore {
-	out := make([]syntax.DataStore, 0, len(stores))
-	for _, st := range stores {
-		if st.Global || st.Src == src {
-			out = append(out, st)
-		}
-	}
-	return out
-}
-
 func scopeKey(src, scope string) string { return src + "\x00" + scope }
 
 // Scope is one file's interpreted setup declarations.
@@ -190,7 +179,7 @@ func NewFile(f *syntax.File) (*Registry, error) {
 		}
 		setups = append(setups, syntax.Setup{Src: src, Props: props})
 	}
-	return newRegistry(setups, f.Stores, f.Shapes, bySrc, idsBySrc(f))
+	return newRegistry(setups, f.Stores, f.Shapes, bySrc, setupcompile.IDsBySrc(f))
 }
 
 func newRegistry(setups []syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape, inlines map[string][]*syntax.FuncLit, ids map[string][]string) (*Registry, error) {
@@ -283,7 +272,7 @@ func (r *Registry) CompileAll() error {
 }
 
 func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataShape, inlines []*syntax.FuncLit, ids []string) (*Scope, error) {
-	vis := storesVisible(stores, st.Src)
+	vis := setupcompile.StoresVisible(stores, st.Src)
 	body, imports := gosetup.PrepareImports(st.Code)
 	imports = setupcompile.InlineImports(inlines, imports)
 	i := interp.New(interp.Options{})
@@ -540,7 +529,7 @@ func (s *Scope) storeData(name string) (any, bool) {
 
 func (s *Scope) storeCall(name string, args ...any) (any, error) {
 	if s == nil || s.call == nil {
-		return nil, fmt.Errorf("setup store is not bound to a window yet")
+		return nil, errors.New("setup store is not bound to a window yet")
 	}
 	s.flushLocal()
 	v, err := s.call(name, args)
@@ -1185,53 +1174,4 @@ func evalError(st syntax.Setup, err error) error {
 		}
 	}
 	return fmt.Errorf("%s:%d: %v", st.Src, st.Line, err)
-}
-
-// idsBySrc lists the element ids of each file, so an inline body can call a
-// node method such as `spin.pause()`.
-func idsBySrc(f *syntax.File) map[string][]string {
-	out := map[string][]string{}
-	if f == nil {
-		return out
-	}
-	seen := map[string]bool{}
-	var walkMembers func([]syntax.Member)
-	var walk func(*syntax.Element)
-	walkMembers = func(members []syntax.Member) {
-		for _, m := range members {
-			switch x := m.(type) {
-			case *syntax.Element:
-				walk(x)
-			case *syntax.Block:
-				for _, br := range x.Branches {
-					walkMembers(br.Members)
-				}
-			}
-		}
-	}
-	walk = func(e *syntax.Element) {
-		if e == nil {
-			return
-		}
-		for _, p := range e.Props() {
-			if p.Name != "id" {
-				continue
-			}
-			name := ""
-			switch v := p.Value.(type) {
-			case *syntax.String:
-				name = v.Val
-			case *syntax.Ident:
-				name = v.Val
-			}
-			key := e.Src + "\x00" + name
-			if name != "" && !seen[key] && setupcompile.IsGoName(name) {
-				seen[key] = true
-				out[e.Src] = append(out[e.Src], name)
-			}
-		}
-		walkMembers(e.Members)
-	}
-	walk(f.Root)
-	return out
 }

@@ -74,27 +74,43 @@ func parse(src []byte, name string) (map[string]string, error) {
 		return nil, fmt.Errorf("i18n: %s: the catalog must be a JSON object", name)
 	}
 	out := map[string]string{}
-	flatten("", obj, out)
+	if err := flatten("", obj, out); err != nil {
+		return nil, fmt.Errorf("i18n: %s: %w", name, err)
+	}
 	return out, nil
 }
 
-func flatten(prefix string, obj map[string]any, out map[string]string) {
-	for k, v := range obj {
+func flatten(prefix string, obj map[string]any, out map[string]string) error {
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
 		key := k
 		if prefix != "" {
 			key = prefix + "." + k
 		}
-		switch x := v.(type) {
+		switch x := obj[k].(type) {
 		case map[string]any:
-			flatten(key, x, out)
-		case string:
-			out[key] = x
-		case float64, bool:
-			out[key] = fmt.Sprint(x)
-		case nil:
-			out[key] = ""
+			if err := flatten(key, x, out); err != nil {
+				return err
+			}
+		case string, float64, bool, nil:
+			if _, exists := out[key]; exists {
+				return fmt.Errorf("duplicate key %q after flattening", key)
+			}
+			switch v := x.(type) {
+			case string:
+				out[key] = v
+			case float64, bool:
+				out[key] = fmt.Sprint(v)
+			case nil:
+				out[key] = ""
+			}
 		}
 	}
+	return nil
 }
 
 // Languages lists the catalog codes in order, for a settings menu or a test.

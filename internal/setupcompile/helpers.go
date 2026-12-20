@@ -6,9 +6,9 @@ import (
 	"github.com/goi-gui/goi/internal/syntax"
 )
 
-// storesVisible lists the stores a setup block may read: every global store
+// StoresVisible lists the stores a setup block may read: every global store
 // plus the local store of the file it was written in.
-func storesVisible(stores []syntax.DataStore, src string) []syntax.DataStore {
+func StoresVisible(stores []syntax.DataStore, src string) []syntax.DataStore {
 	out := make([]syntax.DataStore, 0, len(stores))
 	for _, st := range stores {
 		if st.Global || st.Src == src {
@@ -18,9 +18,9 @@ func storesVisible(stores []syntax.DataStore, src string) []syntax.DataStore {
 	return out
 }
 
-// idsBySrc lists the element ids of each file, so an inline body can call a
+// IDsBySrc lists the element ids of each file, so an inline body can call a
 // node method such as spin.pause().
-func idsBySrc(f *syntax.File) map[string][]string {
+func IDsBySrc(f *syntax.File) map[string][]string {
 	out := map[string][]string{}
 	if f == nil {
 		return out

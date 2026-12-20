@@ -1,6 +1,9 @@
 package tree
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Router is the window's Router, or nil when the design has none. A window may
 // declare one Router; the checker and the loader reject a second.
@@ -42,7 +45,7 @@ func (t *Tree) CallRouterMethod(method string, args []any) {
 	}
 	r := t.Router()
 	if r == nil {
-		t.storeErr(fmt.Errorf("goi: this window has no Router"))
+		t.storeErr(errors.New("goi: this window has no Router"))
 		return
 	}
 	t.callRouterMethod(r, method, args)
@@ -88,13 +91,13 @@ func (t *Tree) callRouterMethod(r *Router, method string, args []any) {
 		}
 	case "back":
 		if len(args) != 0 {
-			t.storeErr(fmt.Errorf("goi: router.back takes no arguments"))
+			t.storeErr(errors.New("goi: router.back takes no arguments"))
 			return
 		}
 		r.Back()
 	case "forward":
 		if len(args) != 0 {
-			t.storeErr(fmt.Errorf("goi: router.forward takes no arguments"))
+			t.storeErr(errors.New("goi: router.forward takes no arguments"))
 			return
 		}
 		r.Forward()

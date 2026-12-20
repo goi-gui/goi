@@ -47,7 +47,7 @@ func CompilePrograms(f *syntax.File) (programs []CompiledProgramSource, unsuppor
 		setups = append(setups, syntax.Setup{Src: src, Props: props})
 	}
 	sort.Slice(setups, func(i, j int) bool { return setups[i].Src < setups[j].Src })
-	ids := idsBySrc(f)
+	ids := IDsBySrc(f)
 	for i, st := range setups {
 		for _, item := range gosetup.CheckSetup(st.Code, f.Shapes) {
 			line := 1 + strings.Count(st.Code[:item.Offset], "\n")

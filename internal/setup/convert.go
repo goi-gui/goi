@@ -1,7 +1,7 @@
 package setup
 
 import (
-	"fmt"
+	"errors"
 	"github.com/goi-gui/goi/internal/tree"
 	"reflect"
 	"strings"
@@ -108,7 +108,7 @@ func isHandler(v any) bool {
 func callPropHandler(v any, args []any) (any, error) {
 	h, ok := v.(tree.HandlerRef)
 	if !ok {
-		return nil, fmt.Errorf("goi: the prop handler is not set")
+		return nil, errors.New("goi: the prop handler is not set")
 	}
 	return h.CallHandler(args)
 }

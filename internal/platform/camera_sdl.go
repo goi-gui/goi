@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"runtime"
@@ -323,7 +324,7 @@ func (c *Camera) Read() (*image.RGBA, error) {
 		conv, err := surf.Convert(sdl.PIXELFORMAT_RGBA32)
 		if err != nil || conv == nil {
 			if err == nil {
-				return nil, fmt.Errorf("platform: convert camera frame failed")
+				return nil, errors.New("platform: convert camera frame failed")
 			}
 			return nil, fmt.Errorf("platform: convert camera frame: %w", err)
 		}
@@ -333,12 +334,12 @@ func (c *Camera) Read() (*image.RGBA, error) {
 	m := (*surfaceLayout)(unsafe.Pointer(frame))
 	w, h, pitch := int(frame.W), int(frame.H), int(m.Pitch)
 	if m.pixels == nil || w <= 0 || h <= 0 || pitch < w*4 {
-		return nil, fmt.Errorf("platform: camera frame is malformed")
+		return nil, errors.New("platform: camera frame is malformed")
 	}
 	src := unsafe.Slice((*byte)(m.pixels), pitch*h)
 	dst, ok := copyRGBAFrameOriented(src, pitch, w, h, c.rotation)
 	if !ok {
-		return nil, fmt.Errorf("platform: camera frame copy failed")
+		return nil, errors.New("platform: camera frame copy failed")
 	}
 	return dst, nil
 }

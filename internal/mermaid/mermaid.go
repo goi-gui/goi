@@ -6,6 +6,7 @@ package mermaid
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -104,7 +105,7 @@ func (e *Engine) Render(src string, theme *m3.Theme, targetW, targetH float64) (
 	}
 	w, h := res.Width, res.Height
 	if w <= 0 || h <= 0 {
-		return nil, 0, 0, fmt.Errorf("mermaid: the diagram has no size")
+		return nil, 0, 0, errors.New("mermaid: the diagram has no size")
 	}
 	b := im.Bounds()
 	// The raster is transparent around the drawing, which leaves dark labels on

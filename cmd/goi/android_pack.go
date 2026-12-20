@@ -189,7 +189,7 @@ func androidAssembleRelease(project androidProject, tools androidTools, signing 
 	if !isFile(apk) {
 		unsigned := filepath.Join(project.dir, "app", "build", "outputs", "apk", "release", "app-release-unsigned.apk")
 		if isFile(unsigned) {
-			return "", "", fmt.Errorf("the release APK is unsigned: app/build.gradle must apply goi-release.gradle, or name a signingConfig of its own")
+			return "", "", errors.New("the release APK is unsigned: app/build.gradle must apply goi-release.gradle, or name a signingConfig of its own")
 		}
 		return "", "", fmt.Errorf("gradle wrote no release APK to %s", apk)
 	}

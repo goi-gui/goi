@@ -92,47 +92,99 @@ func blurRGBA(pix []byte, w, h int, sigmaX, sigmaY float64) {
 }
 
 func boxX(src, dst []byte, w, h, r int) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	if r >= w {
+		r = w - 1
+	}
 	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			var sum [4]int
-			n := 0
-			for k := -r; k <= r; k++ {
-				xx := x + k
-				if xx < 0 || xx >= w {
-					continue
-				}
-				o := (y*w + xx) * 4
-				sum[0] += int(src[o])
-				sum[1] += int(src[o+1])
-				sum[2] += int(src[o+2])
-				sum[3] += int(src[o+3])
-				n++
+		var sum [4]int
+		hi := r
+		if hi >= w {
+			hi = w - 1
+		}
+		for xx := 0; xx <= hi; xx++ {
+			o := (y*w + xx) * 4
+			for c := 0; c < 4; c++ {
+				sum[c] += int(src[o+c])
 			}
+		}
+		for x := 0; x < w; x++ {
+			lo := x - r
+			if lo < 0 {
+				lo = 0
+			}
+			hx := x + r
+			if hx >= w {
+				hx = w - 1
+			}
+			n := hx - lo + 1
 			o := (y*w + x) * 4
-			dst[o], dst[o+1], dst[o+2], dst[o+3] = byte(sum[0]/n), byte(sum[1]/n), byte(sum[2]/n), byte(sum[3]/n)
+			for c := 0; c < 4; c++ {
+				dst[o+c] = byte(sum[c] / n)
+			}
+			if add := x + r + 1; add < w {
+				ao := (y*w + add) * 4
+				for c := 0; c < 4; c++ {
+					sum[c] += int(src[ao+c])
+				}
+			}
+			if rem := x - r; rem >= 0 {
+				ro := (y*w + rem) * 4
+				for c := 0; c < 4; c++ {
+					sum[c] -= int(src[ro+c])
+				}
+			}
 		}
 	}
 }
 
 func boxY(src, dst []byte, w, h, r int) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	if r >= h {
+		r = h - 1
+	}
 	for x := 0; x < w; x++ {
-		for y := 0; y < h; y++ {
-			var sum [4]int
-			n := 0
-			for k := -r; k <= r; k++ {
-				yy := y + k
-				if yy < 0 || yy >= h {
-					continue
-				}
-				o := (yy*w + x) * 4
-				sum[0] += int(src[o])
-				sum[1] += int(src[o+1])
-				sum[2] += int(src[o+2])
-				sum[3] += int(src[o+3])
-				n++
+		var sum [4]int
+		hi := r
+		if hi >= h {
+			hi = h - 1
+		}
+		for yy := 0; yy <= hi; yy++ {
+			o := (yy*w + x) * 4
+			for c := 0; c < 4; c++ {
+				sum[c] += int(src[o+c])
 			}
+		}
+		for y := 0; y < h; y++ {
+			lo := y - r
+			if lo < 0 {
+				lo = 0
+			}
+			hy := y + r
+			if hy >= h {
+				hy = h - 1
+			}
+			n := hy - lo + 1
 			o := (y*w + x) * 4
-			dst[o], dst[o+1], dst[o+2], dst[o+3] = byte(sum[0]/n), byte(sum[1]/n), byte(sum[2]/n), byte(sum[3]/n)
+			for c := 0; c < 4; c++ {
+				dst[o+c] = byte(sum[c] / n)
+			}
+			if add := y + r + 1; add < h {
+				ao := (add*w + x) * 4
+				for c := 0; c < 4; c++ {
+					sum[c] += int(src[ao+c])
+				}
+			}
+			if rem := y - r; rem >= 0 {
+				ro := (rem*w + x) * 4
+				for c := 0; c < 4; c++ {
+					sum[c] -= int(src[ro+c])
+				}
+			}
 		}
 	}
 }
@@ -205,6 +257,10 @@ func dropShadowImage(pix []byte, w, h int, sh *dropShadow, scale float64) []byte
 	}
 	dx := int(math.Round(sh.dx * scale))
 	dy := int(math.Round(sh.dy * scale))
+	opacity := sh.opacity
+	if opacity > 1 {
+		opacity = 1
+	}
 	out := make([]byte, len(pix))
 	r := byte(sh.color >> 24)
 	g := byte(sh.color >> 16)
@@ -220,7 +276,10 @@ func dropShadowImage(pix []byte, w, h int, sh *dropShadow, scale float64) []byte
 				continue
 			}
 			so := (sy*w + sx) * 4
-			a := float64(pix[so+3]) / 255 * sh.opacity
+			a := float64(pix[so+3]) / 255 * opacity
+			if a < 0 {
+				a = 0
+			}
 			o := (y*w + x) * 4
 			out[o], out[o+1], out[o+2], out[o+3] = r, g, b, byte(a*255+0.5)
 		}

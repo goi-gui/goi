@@ -71,7 +71,7 @@ func Light() *Theme {
 			InverseSurface: rgba(0x322F35), InverseOnSurface: rgba(0xF5EFF7),
 			InversePrimary: rgba(0xD0BCFF),
 			Shadow:         rgba(0x000000), Scrim: rgba(0x000000),
-		}.init(),
+		},
 		Type: typeScale,
 	}
 }
@@ -104,14 +104,10 @@ func Dark() *Theme {
 			InverseSurface: rgba(0xE6E0E9), InverseOnSurface: rgba(0x322F35),
 			InversePrimary: rgba(0x6750A4),
 			Shadow:         rgba(0x000000), Scrim: rgba(0x000000),
-		}.init(),
+		},
 		Type: typeScale,
 	}
 }
-
-// init fills the fields that are easy to confuse, so a missing role cannot
-// silently render black.
-func (c Colors) init() Colors { return c }
 
 // TextStyle is one step of the type scale.
 type TextStyle struct {

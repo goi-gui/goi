@@ -22,6 +22,10 @@ type Stop struct {
 	At    float64
 	Len   float64
 	Color uint32
+	// missing marks a stop whose position was left out, so Resolve recomputes
+	// it when the box changes; hasLen distinguishes an explicit 0dp from one.
+	missing bool
+	hasLen  bool
 	// Role is a theme or custom colour the stop follows instead of a literal,
 	// written `theme.primary` or `customColor.brand` and stored with its
 	// namespace ("theme:primary", "custom:brand"). Color stays zero until the
@@ -161,19 +165,19 @@ func parseLinearNoun(s string) (float64, bool) {
 		return 0, false
 	}
 	if strings.HasSuffix(s, "deg") {
-		if v, err := strconv.ParseFloat(strings.TrimSuffix(s, "deg"), 64); err == nil {
+		if v, err := strconv.ParseFloat(strings.TrimSuffix(s, "deg"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
 			return v, true
 		}
 		return 0, false
 	}
 	if strings.HasSuffix(s, "turn") {
-		if v, err := strconv.ParseFloat(strings.TrimSuffix(s, "turn"), 64); err == nil {
+		if v, err := strconv.ParseFloat(strings.TrimSuffix(s, "turn"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
 			return v * 360, true
 		}
 		return 0, false
 	}
 	if strings.HasSuffix(s, "rad") {
-		if v, err := strconv.ParseFloat(strings.TrimSuffix(s, "rad"), 64); err == nil {
+		if v, err := strconv.ParseFloat(strings.TrimSuffix(s, "rad"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
 			return v * 180 / 3.141592653589793, true
 		}
 		return 0, false
@@ -214,15 +218,22 @@ func parseStop(s string) (Stop, bool) {
 	if !ok && !isRole {
 		return Stop{}, false
 	}
-	st := Stop{Color: c, Role: role, At: -1}
+	st := Stop{Color: c, Role: role, At: -1, missing: true}
 	if rest != "" {
 		fields := strings.Fields(rest)
-		if f, ln, ok := parsePosition(fields[0]); ok {
-			if ln > 0 {
-				st.Len = ln
-			} else {
-				st.At = f
-			}
+		if len(fields) != 1 {
+			return Stop{}, false
+		}
+		f, ln, isLen, ok := parsePosition(fields[0])
+		if !ok {
+			return Stop{}, false
+		}
+		st.missing = false
+		if isLen {
+			st.Len = ln
+			st.hasLen = true
+		} else {
+			st.At = f
 		}
 	}
 	return st, true
@@ -296,7 +307,7 @@ func isRefName(s string) bool {
 // parsePosition reads one stop position. A `%` is a fraction of the gradient
 // line, a `dp` suffix is a length, a bare 0..1 is the old fraction spelling and
 // a bare number above 1 is a length in dp.
-func parsePosition(s string) (at, length float64, ok bool) {
+func parsePosition(s string) (at, length float64, isLen, ok bool) {
 	s = strings.TrimSpace(s)
 	percent := strings.HasSuffix(s, "%")
 	if percent {
@@ -308,17 +319,17 @@ func parsePosition(s string) (at, length float64, ok bool) {
 	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	switch {
 	case percent:
-		return v / 100, 0, true
+		return v / 100, 0, false, true
 	case dp:
-		return -1, v, true
+		return -1, v, true, true
 	case v <= 1:
-		return v, 0, true
+		return v, 0, false, true
 	}
-	return -1, v, true
+	return -1, v, true, true
 }
 
 // Resolve turns dp stop positions into fractions of the gradient line and fills
@@ -330,8 +341,12 @@ func (g *Gradient) Resolve(w, h float64) {
 	}
 	axis := gradientAxis(g.Kind, g.Angle, w, h)
 	for i := range g.Stops {
-		if g.Stops[i].Len > 0 {
-			g.Stops[i].At = g.Stops[i].Len / axis
+		st := &g.Stops[i]
+		if st.missing {
+			st.At = -1
+		}
+		if st.hasLen || st.Len > 0 {
+			st.At = st.Len / axis
 		}
 	}
 	fillMissingStops(g.Stops)
@@ -351,7 +366,7 @@ func gradientAxis(kind GradientKind, angle, w, h float64) float64 {
 // hasLengthStops reports whether a stop still needs the box to place it.
 func hasLengthStops(stops []Stop) bool {
 	for _, st := range stops {
-		if st.Len > 0 {
+		if st.hasLen || st.Len > 0 {
 			return true
 		}
 	}

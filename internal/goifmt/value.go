@@ -116,7 +116,7 @@ func printResponsive(m *syntax.Map, depth int) string {
 	var b strings.Builder
 	b.WriteString("responsive {\n")
 	for _, e := range m.Entries {
-		b.WriteString(pad + e.Key + ": " + printValue(e.Value) + "\n")
+		b.WriteString(pad + e.Key + ": " + printEntryValue(e.Value, depth+1) + "\n")
 	}
 	b.WriteString(strings.Repeat("\t", depth) + "}")
 	return b.String()
@@ -151,6 +151,10 @@ func printEntryValue(v syntax.Value, depth int) string {
 		return printModifier(x, depth)
 	case *syntax.Map:
 		return printResponsive(x, depth)
+	case *syntax.Effect:
+		return printEffect(x, depth)
+	case *syntax.FuncLit:
+		return printFuncLit(x, depth)
 	}
 	return printValue(v)
 }
@@ -168,7 +172,7 @@ func printEffect(e *syntax.Effect, depth int) string {
 	var b strings.Builder
 	b.WriteString(e.Name + " {")
 	for _, en := range e.Entries {
-		b.WriteString("\n" + pad + en.Key + ": " + printValue(en.Value))
+		b.WriteString("\n" + pad + en.Key + ": " + printEntryValue(en.Value, depth+1))
 	}
 	b.WriteString("\n" + strings.Repeat("\t", depth) + "}")
 	return b.String()
@@ -306,11 +310,9 @@ func printInner(v syntax.Value) string {
 	case *syntax.SlotRef:
 		return x.Name
 	case *syntax.FuncLit:
-		sig := funcLitSignature(x)
-		if strings.TrimSpace(x.Body) == "" {
-			return sig + " {}"
-		}
-		return sig + " { … }"
+		return printFuncLit(x, 0)
+	case *syntax.Effect:
+		return printEffect(x, 0)
 	case *syntax.Call:
 		parts := make([]string, len(x.Args))
 		for i, a := range x.Args {
@@ -533,7 +535,7 @@ func formatInlineBody(code string) string {
 	}
 	out, err := format.Source([]byte("package p\n\nfunc goiInline() {\n" + body + "\n}\n"))
 	if err != nil {
-		return strings.TrimRight(code, "\n")
+		return strings.Trim(dedent(code), "\n")
 	}
 	text := string(out)
 	open := strings.IndexByte(text, '{')
@@ -548,9 +550,14 @@ func formatInlineBody(code string) string {
 // the property's own depth, so the printer can indent it once.
 func dedent(s string) string {
 	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			lines[i] = ""
+		}
+	}
 	min := -1
 	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
+		if line == "" {
 			continue
 		}
 		n := 0
@@ -561,13 +568,12 @@ func dedent(s string) string {
 			min = n
 		}
 	}
-	if min <= 0 {
-		return strings.TrimRight(s, "\n")
-	}
-	for i, line := range lines {
-		if len(line) >= min {
-			lines[i] = line[min:]
+	if min > 0 {
+		for i, line := range lines {
+			if len(line) >= min {
+				lines[i] = line[min:]
+			}
 		}
 	}
-	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
+	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }

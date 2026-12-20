@@ -131,3 +131,25 @@ func BenchmarkScaleVsScaleInto(b *testing.B) {
 		}
 	})
 }
+
+func TestFromImageStraightAlphaAndSubImage(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	src.SetNRGBA(1, 1, color.NRGBA{R: 200, G: 100, B: 50, A: 128})
+	d := FromImage(src)
+	pix := d.Pix[(1*4+1)*4:]
+	if pix[0] != 200 || pix[1] != 100 || pix[2] != 50 || pix[3] != 128 {
+		t.Fatalf("straight pixel = %v, want 200,100,50,128", pix[:4])
+	}
+	// A sub-image with a non-tight stride must still decode at the right size.
+	big := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	big.SetRGBA(2, 2, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+	sub := big.SubImage(image.Rect(1, 1, 3, 3))
+	sd := FromImage(sub)
+	if sd.W != 2 || sd.H != 2 || len(sd.Pix) != 16 {
+		t.Fatalf("sub-image = %dx%d len %d", sd.W, sd.H, len(sd.Pix))
+	}
+	sp := sd.Pix[(1*2+1)*4:]
+	if sp[0] != 255 || sp[3] != 255 {
+		t.Fatalf("sub-image pixel = %v", sp[:4])
+	}
+}

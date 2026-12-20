@@ -132,6 +132,9 @@ func TestRollbackProtectionHealthAndBackup(t *testing.T) {
 	if got, _ := os.ReadFile(exe); string(got) != "old-good" {
 		t.Fatalf("exe after rollback = %q", got)
 	}
+	if hw := u.HighWaterVersion(); hw != "1.0.0" {
+		t.Fatalf("high water after rollback = %q, want 1.0.0", hw)
+	}
 	// Successful install records pending; ConfirmHealthy clears backup.
 	u.HealthCheck = nil
 	if err := u.DownloadAndInstall(context.Background(), rel); err != nil {

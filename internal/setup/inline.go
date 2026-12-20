@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -68,7 +69,7 @@ func inlineSource(st syntax.Setup, body string, stores []syntax.DataStore, shape
 // from the loop row that fired it.
 func (s *Scope) Inline(lit *syntax.FuncLit, captures []any, props map[string]any) (any, error) {
 	if s == nil || !s.inline.IsValid() || lit == nil {
-		return nil, fmt.Errorf("setup inline functions are not available in this file")
+		return nil, errors.New("setup inline functions are not available in this file")
 	}
 	idx, ok := s.inlineIndex[syntax.FuncLitKey(lit)]
 	if !ok {

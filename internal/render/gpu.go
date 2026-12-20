@@ -3,6 +3,7 @@
 package render
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -715,7 +716,7 @@ func NewGPU(display, window uintptr, kind TargetKind) (*GPU, error) {
 	caps := adapter.GetSurfaceCapabilities(surface)
 	if caps == nil || len(caps.Formats) == 0 {
 		g.Release()
-		return nil, fmt.Errorf("wgpu surface exposes no formats")
+		return nil, errors.New("wgpu surface exposes no formats")
 	}
 	g.format = pickFormat(caps.Formats)
 	g.hdrCaps = detectHDRCapabilities(caps.Formats, kind)
@@ -1254,7 +1255,11 @@ func (g *GPU) Render(list *paint.List, width, height int) error {
 		g.text.prepare(list)
 	}
 	if g.images != nil {
-		g.images.prepare(list)
+		var emoji []emojiQuad
+		if g.text != nil {
+			emoji = g.text.emoji
+		}
+		g.images.prepareExtra(list, emoji)
 	}
 	var panels []backdropPanel
 	var wipe *wipeRequest

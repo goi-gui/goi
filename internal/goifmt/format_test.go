@@ -744,3 +744,53 @@ func TestEffectFormat(t *testing.T) {
 		t.Fatalf("formatted source does not parse: %v\n%s", diag, got)
 	}
 }
+
+// TestFormatNestedEffectAndFuncInModifiers keeps nested block values intact:
+// the old formatter replaced a nested handler body with an ellipsis and dropped
+// a nested effect entirely.
+func TestFormatNestedEffectAndFuncInModifiers(t *testing.T) {
+	src := `Window {
+	Column {
+		in: responsive {
+			base: fade { delay: 200ms }
+		}
+		Button {
+			onClick: state {
+				hover: func() {
+					x := 1
+					_ = x
+				}
+			}
+		}
+	}
+}
+`
+	got := string(Source([]byte(src)))
+	if !strings.Contains(got, "fade {\n") || !strings.Contains(got, "delay: 200ms") {
+		t.Fatalf("nested effect lost:\n%s", got)
+	}
+	if !strings.Contains(got, "x := 1") || strings.Contains(got, "…") {
+		t.Fatalf("nested handler body lost:\n%s", got)
+	}
+	if _, diag := syntax.Parse([]byte(got)); !diag.Empty() {
+		t.Fatalf("formatted source does not parse: %v\n%s", diag, got)
+	}
+	if again := string(Source([]byte(got))); again != got {
+		t.Fatalf("not idempotent:\n%s\n--- second ---\n%s", got, again)
+	}
+}
+
+// TestFormatBrokenBodyIsIdempotent: a half-typed setup or inline body keeps its
+// indentation instead of gaining a tab on every save.
+func TestFormatBrokenBodyIsIdempotent(t *testing.T) {
+	for _, src := range []string{
+		"Window {\n\tsetup {\n\t\tfunc bad( {\n\t}\n\tText {}\n}\n",
+		"Window {\n\tButton {\n\t\tonClick: func() {\n\t\t\tx :=\n\t\t}\n\t}\n}\n",
+	} {
+		got := string(Source([]byte(src)))
+		again := string(Source([]byte(got)))
+		if got != again {
+			t.Errorf("not idempotent for %q:\nfirst:\n%s\nsecond:\n%s", src, got, again)
+		}
+	}
+}

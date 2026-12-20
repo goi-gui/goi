@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"compress/zlib"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -135,10 +136,10 @@ type pdfVectorRenderer struct {
 // with synthetic display lists without creating a window.
 func writeVectorPDFPages(out io.Writer, pages []pdfVectorPage, opt PDFOptions) error {
 	if out == nil {
-		return fmt.Errorf("ui: WriteVectorPDF needs a writer")
+		return errors.New("ui: WriteVectorPDF needs a writer")
 	}
 	if len(pages) == 0 {
-		return fmt.Errorf("ui: WriteVectorPDF needs at least one page")
+		return errors.New("ui: WriteVectorPDF needs at least one page")
 	}
 	ro, err := resolvePDFOptions(opt)
 	if err != nil {

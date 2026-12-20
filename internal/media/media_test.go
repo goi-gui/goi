@@ -218,3 +218,12 @@ func TestInputOptionsExist(t *testing.T) {
 		}
 	}
 }
+
+func TestNetArgsOnlyForHTTPURLs(t *testing.T) {
+	if got := netArgs("http_demo.mp4"); got != nil {
+		t.Fatalf("local http* filename got network options: %v", got)
+	}
+	if got := netArgs("https://example.com/a.mp4"); len(got) == 0 {
+		t.Fatal("https URL got no reconnect options")
+	}
+}

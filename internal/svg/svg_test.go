@@ -4,6 +4,7 @@ package svg
 
 import (
 	"bytes"
+	"math"
 	"testing"
 	"time"
 
@@ -656,5 +657,35 @@ func TestObjectBoundingBoxPattern(t *testing.T) {
 	}
 	if r, g, b, a := pixelAt(d, 30*d.W/100, 50*d.H/100); a < 250 || b < 220 || r > 30 || g > 30 {
 		t.Fatalf("bbox pattern blue = %d,%d,%d,%d", r, g, b, a)
+	}
+}
+
+func TestRotateAroundCenter(t *testing.T) {
+	m := parseTransform("rotate(90, 10, 0)")
+	x, y := m.apply(20, 0)
+	if math.Abs(x-10) > 1e-6 || math.Abs(y-10) > 1e-6 {
+		t.Fatalf("rotate(90,10,0) maps (20,0) to (%v,%v), want (10,10)", x, y)
+	}
+}
+
+func TestParseColorMalformedDoesNotPanic(t *testing.T) {
+	for _, s := range []string{"rgb(", "rgba(", "rgb(NaN,0,0)", "rgb(1,2)"} {
+		if _, ok := parseColor(s); ok {
+			t.Errorf("parseColor(%q) accepted malformed input", s)
+		}
+	}
+}
+
+func TestCyclicSymbolUseDoesNotRecurse(t *testing.T) {
+	const cyclic = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+		<defs><symbol id="loop"><use href="#loop"/></symbol></defs>
+		<use href="#loop"/>
+	</svg>`
+	s, err := Parse([]byte(cyclic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Render(0xFFFFFFFF); err != nil {
+		t.Fatalf("cyclic symbol render failed: %v", err)
 	}
 }

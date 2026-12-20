@@ -41,6 +41,7 @@ func collectPatterns(root *elem, sheet *css) ([]patternLayer, []byte) {
 					if ok {
 						w, wok := lengthPx(attr(def, "width"))
 						h, hok := lengthPx(attr(def, "height"))
+						wok, hok = wok && w > 0, hok && h > 0
 						if wok && hok && w > 0 && h > 0 {
 							tile := patternDocument(root, sheet, def, w, h)
 							mask := patternMask(root, sheet, e)

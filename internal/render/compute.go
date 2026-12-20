@@ -4,6 +4,7 @@ package render
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"unsafe"
 
@@ -23,10 +24,10 @@ const computeHeader = `@group(0) @binding(0) var<storage, read> goiInput: array<
 // output buffer is read back and returned as float32 values.
 func (g *GPU) RunCompute(source string, input []float32, outputLen int, dispatchX, dispatchY, dispatchZ uint32) ([]float32, error) {
 	if g == nil || g.closed {
-		return nil, fmt.Errorf("render: renderer is closed")
+		return nil, errors.New("render: renderer is closed")
 	}
 	if source == "" || outputLen <= 0 {
-		return nil, fmt.Errorf("render: compute shader and positive output length required")
+		return nil, errors.New("render: compute shader and positive output length required")
 	}
 	if len(input) == 0 {
 		input = make([]float32, 1)

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"strconv"
@@ -374,7 +375,7 @@ func FrameCount() uint64 { return atomic.LoadUint64(&drawnFrames) }
 func (a *App) enableWatcher(b *asset.Bundle) error {
 	dirs := a.watcherDirs(b)
 	if len(dirs) == 0 {
-		return fmt.Errorf("goi: hot reload needs a design directory, not an embedded one")
+		return errors.New("goi: hot reload needs a design directory, not an embedded one")
 	}
 	r, err := hotreload.Watch(dirs, func(path string) { a.reload(path) })
 	if err != nil {

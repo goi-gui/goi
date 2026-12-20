@@ -115,3 +115,16 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// TestFlattenRejectsCollidingKeys stops a nested path and a literal dotted key
+// from overwriting each other in nondeterministic map order.
+func TestFlattenRejectsCollidingKeys(t *testing.T) {
+	for _, doc := range []string{
+		`{"a": {"b": "x"}, "a.b": "y"}`,
+		`{"a.b": "y", "a": {"b": "x"}}`,
+	} {
+		if _, err := Load(fstest.MapFS{"i18n/en.json": &fstest.MapFile{Data: []byte(doc)}}, "i18n"); err == nil || !contains(err.Error(), "a.b") {
+			t.Errorf("colliding catalog %s: err = %v, want duplicate key error", doc, err)
+		}
+	}
+}

@@ -140,7 +140,9 @@ func (g *GPU) initImages() error {
 
 // prepare packs every image the frame needs before any quad is emitted, so a
 // growth during packing cannot leave earlier instances pointing at stale UVs.
-func (t *imageRenderer) prepare(list *paint.List) {
+func (t *imageRenderer) prepare(list *paint.List) { t.prepareExtra(list, nil) }
+
+func (t *imageRenderer) prepareExtra(list *paint.List, emoji []emojiQuad) {
 	// Count the keys this frame needs but the atlas does not hold. Starting the
 	// atlas over when the accumulated regions pass the cap is what keeps map
 	// tiles at full resolution; otherwise the shelf fills with tiles from old
@@ -152,13 +154,21 @@ func (t *imageRenderer) prepare(list *paint.List) {
 	}
 	seen := t.seen
 	missing, missingPix, seenPix := 0, 0, 0
-	for _, op := range list.Ops {
-		if op.Kind != paint.Bitmap || op.Src == nil {
-			continue
+	eachKey := func(fn func(d *img.Data, key imageKey)) {
+		for _, op := range list.Ops {
+			if op.Kind == paint.Bitmap && op.Src != nil {
+				fn(op.Src, t.keyFor(op))
+			}
 		}
-		key := t.keyFor(op)
+		for _, q := range emoji {
+			if q.data != nil {
+				fn(q.data, t.keyForSize(q.data, float64(q.rect[2]), float64(q.rect[3])))
+			}
+		}
+	}
+	eachKey(func(d *img.Data, key imageKey) {
 		if _, ok := seen[key]; ok {
-			continue
+			return
 		}
 		seen[key] = struct{}{}
 		seenPix += key.w * key.h * 4
@@ -166,7 +176,7 @@ func (t *imageRenderer) prepare(list *paint.List) {
 			missing++
 			missingPix += key.w * key.h * 4
 		}
-	}
+	})
 	// Large images fill a 4096 atlas long before 128 regions do. Counting bytes
 	// as well is what keeps a page of re-rendered diagrams from pushing later
 	// ones into the downscale path.
@@ -187,23 +197,19 @@ func (t *imageRenderer) prepare(list *paint.List) {
 	// space.
 	for pass := 0; pass < 2; pass++ {
 		t.downscaled = false
-		for _, op := range list.Ops {
-			if op.Kind != paint.Bitmap || op.Src == nil {
-				continue
-			}
-			key := t.keyFor(op)
+		eachKey(func(d *img.Data, key imageKey) {
 			if slot, ok := t.regions[key]; ok {
 				// An animation swaps Pix in place and bumps Gen; the region stays,
 				// only its pixels are refreshed.
-				if slot.gen != op.Src.Gen {
-					t.writeRegion(op.Src, slot.r)
-					slot.gen = op.Src.Gen
+				if slot.gen != d.Gen {
+					t.writeRegion(d, slot.r)
+					slot.gen = d.Gen
 					t.regions[key] = slot
 				}
-				continue
+				return
 			}
-			t.pack(op.Src, key)
-		}
+			t.pack(d, key)
+		})
 		if !t.downscaled || pass == 1 {
 			break
 		}

@@ -64,3 +64,23 @@ func TestInlineBodyTypeChecksAndCompletes(t *testing.T) {
 		t.Fatalf("store.Lang offered internals or the setup type fields: %v", store)
 	}
 }
+
+// TestInlineHandlerSeesFragmentProps: a fragment with props and only inline
+// handlers has no setup block, yet its handler must complete props members.
+func TestInlineHandlerSeesFragmentProps(t *testing.T) {
+	c := newClient(t)
+	dir := t.TempDir()
+	src := "props {\n\ttitle string\n}\nColumn {\n\tButton { onClick: func() { _ = props. } }\n}\n"
+	uri := writeDesign(t, dir, "Card.goi", src)
+	c.openDoc(uri, src)
+	list := completionAt(t, c, uri, src, "props.")
+	var found bool
+	for _, it := range list.Items {
+		if it.Label == "title" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("props.title missing from inline handler completion: %+v", list.Items)
+	}
+}

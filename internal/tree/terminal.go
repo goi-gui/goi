@@ -108,9 +108,22 @@ func (t *Terminal) SetReader(r io.Reader) {
 		for {
 			n, err := r.Read(buf)
 			if n > 0 {
+				t.mu.Lock()
+				current := t.reader == r
+				t.mu.Unlock()
+				if !current {
+					return
+				}
 				data := append([]byte(nil), buf[:n]...)
 				if tr != nil {
-					tr.Post(func() { t.Feed(data) })
+					tr.Post(func() {
+						t.mu.Lock()
+						current := t.reader == r
+						t.mu.Unlock()
+						if current {
+							t.Feed(data)
+						}
+					})
 				} else {
 					t.Feed(data)
 				}
@@ -465,9 +478,6 @@ func (s *terminalState) scrollDown(n int) {
 		s.lines[s.top+i] = blankTermLine(s.cols)
 	}
 }
-
-// altState marks a screen as the alternate buffer.
-// (Kept beside the state so the parser does not need a second argument.)
 
 // TerminalCell is one painted character cell. Zero FG/BG means the terminal's
 // default colour. Comb is attached to R, Cont marks the second half of a wide

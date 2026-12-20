@@ -86,3 +86,41 @@ func TestPluralAndGenderLookup(t *testing.T) {
 		t.Fatalf("missing plural = %q", got)
 	}
 }
+
+// TestPluralFallbackUsesFallbackCategory: the category belongs to the language
+// whose catalog is being read. English has no "two" form; an Arabic fallback
+// must not be probed with English's "other".
+func TestPluralFallbackUsesFallbackCategory(t *testing.T) {
+	b, err := Load(fstest.MapFS{
+		"i18n/en.json": &fstest.MapFile{Data: []byte(`{"n": {"other": "%d things"}}`)},
+		"i18n/ar.json": &fstest.MapFile{Data: []byte(`{"n": {"zero": "zero", "one": "one", "two": "two", "few": "few", "many": "many", "other": "other"}}`)},
+	}, "i18n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.TranslatePlural("en", "ar", "n", 2); got != "two" {
+		t.Fatalf("fallback two = %q, want arabic two", got)
+	}
+	if got := b.TranslatePlural("en", "en", "n", 2, 2); got != "2 things" {
+		t.Fatalf("active other = %q", got)
+	}
+}
+
+func TestPluralFractionCategories(t *testing.T) {
+	cases := []struct {
+		lang string
+		n    float64
+		want string
+	}{
+		{"fr", 1.5, "one"},
+		{"pt", 0.5, "one"},
+		{"cs", 1.5, "many"},
+		{"sk", 2.5, "many"},
+		{"lt", 1.5, "many"},
+	}
+	for _, c := range cases {
+		if got := PluralCategory(c.lang, c.n); got != c.want {
+			t.Errorf("PluralCategory(%s, %v) = %q, want %q", c.lang, c.n, got, c.want)
+		}
+	}
+}

@@ -5,6 +5,7 @@
 package setupgen
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -50,7 +51,7 @@ func (b *Bridge) Data(name string) (any, bool) {
 
 func (b *Bridge) Call(name string, args ...any) (any, error) {
 	if b == nil || b.rt.Call == nil {
-		return nil, fmt.Errorf("goi: setup store is not bound to a window")
+		return nil, errors.New("goi: setup store is not bound to a window")
 	}
 	return b.rt.Call(name, args)
 }
@@ -142,7 +143,7 @@ func (b *Bridge) IsHandler(v any) bool {
 func (b *Bridge) CallHandler(v any, args []any) (any, error) {
 	h, ok := v.(handlerRef)
 	if !ok {
-		return nil, fmt.Errorf("goi: the prop handler is not set")
+		return nil, errors.New("goi: the prop handler is not set")
 	}
 	return h.CallHandler(args)
 }

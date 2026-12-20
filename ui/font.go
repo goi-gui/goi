@@ -30,7 +30,7 @@ import (
 // up takes effect on the next frame.
 func (a *App) LoadFont(name, path string) error {
 	if name == "" {
-		return fmt.Errorf("ui: LoadFont needs a family name")
+		return errors.New("ui: LoadFont needs a family name")
 	}
 	if path == "" {
 		return fmt.Errorf("ui: LoadFont(%q) needs a path", name)
@@ -116,7 +116,7 @@ func (a *App) fontAssets() (fs.FS, error) {
 // select the file. A suffix the parser does not know is skipped.
 func (a *App) LoadFontFamily(name, pattern string) error {
 	if name == "" {
-		return fmt.Errorf("ui: LoadFontFamily needs a family name")
+		return errors.New("ui: LoadFontFamily needs a family name")
 	}
 	pattern = cleanName(filepath.ToSlash(pattern))
 	if pattern == "" || pattern == "." {
@@ -179,7 +179,7 @@ func (a *App) LoadFontFamily(name, pattern string) error {
 //	app.LoadVariableFont("Text", "fonts/Text[wdth,wght].ttf", map[string]float64{"wdth": 90})
 func (a *App) LoadVariableFont(name, fontPath string, axes map[string]float64) error {
 	if name == "" {
-		return fmt.Errorf("ui: LoadVariableFont needs a family name")
+		return errors.New("ui: LoadVariableFont needs a family name")
 	}
 	if fontPath == "" {
 		return fmt.Errorf("ui: LoadVariableFont(%q) needs a path", name)

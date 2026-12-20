@@ -5,6 +5,7 @@ package svg
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -81,7 +82,7 @@ func parseTree(b []byte) (*elem, error) {
 		}
 	}
 	if root == nil {
-		return nil, fmt.Errorf("svg: parse: no root element")
+		return nil, errors.New("svg: parse: no root element")
 	}
 	return root, nil
 }
@@ -419,7 +420,7 @@ func numbers(s string) ([]float64, bool) {
 	out := make([]float64, 0, len(fields))
 	for _, f := range fields {
 		v, err := strconv.ParseFloat(f, 64)
-		if err != nil {
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 			return nil, false
 		}
 		out = append(out, v)
@@ -446,7 +447,11 @@ func parseColor(s string) (uint32, bool) {
 		return uint32(v)<<8 | 0xFF, true
 	}
 	if strings.HasPrefix(s, "rgb(") || strings.HasPrefix(s, "rgba(") {
-		inner := s[strings.IndexByte(s, '(')+1 : len(s)-1]
+		open := strings.IndexByte(s, '(')
+		if open < 0 || !strings.HasSuffix(s, ")") || len(s) <= open+2 {
+			return 0, false
+		}
+		inner := s[open+1 : len(s)-1]
 		n, ok := numbers(strings.ReplaceAll(inner, "/", " "))
 		if !ok || len(n) < 3 {
 			return 0, false

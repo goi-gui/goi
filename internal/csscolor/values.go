@@ -12,6 +12,10 @@ type ValueStop struct {
 	Value float64
 	At    float64
 	Len   float64
+	// missing marks a stop with no position, and hasLen marks an explicit
+	// length including 0dp.
+	missing bool
+	hasLen  bool
 }
 
 // ValueGradient is a gradient of numbers, the shape `backdropBlur` takes. It
@@ -89,14 +93,21 @@ func parseValueStop(s string) (ValueStop, bool) {
 	if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 		return ValueStop{}, false
 	}
-	st := ValueStop{Value: v, At: -1}
-	if len(fields) > 1 {
-		if at, ln, ok := parsePosition(fields[1]); ok {
-			if ln > 0 {
-				st.Len = ln
-			} else {
-				st.At = at
-			}
+	st := ValueStop{Value: v, At: -1, missing: true}
+	if len(fields) > 2 {
+		return ValueStop{}, false
+	}
+	if len(fields) == 2 {
+		at, ln, isLen, ok := parsePosition(fields[1])
+		if !ok {
+			return ValueStop{}, false
+		}
+		st.missing = false
+		if isLen {
+			st.Len = ln
+			st.hasLen = true
+		} else {
+			st.At = at
 		}
 	}
 	return st, true
@@ -121,7 +132,10 @@ func (g *ValueGradient) Resolve(w, h float64) []ValueStop {
 	}
 	axis := gradientAxis(g.Kind, g.Angle, w, h)
 	for i := range out {
-		if out[i].Len > 0 {
+		if out[i].missing {
+			out[i].At = -1
+		}
+		if out[i].hasLen || out[i].Len > 0 {
 			out[i].At = out[i].Len / axis
 		}
 	}

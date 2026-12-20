@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -206,15 +207,14 @@ func (u *Updater) Rollback() error {
 		return fmt.Errorf("update: rollback replace: %w", err)
 	}
 	_ = os.Remove(st.Backup)
+	prev := st.PreviousVersion
 	st.Backup = ""
 	st.PendingVersion = ""
 	st.PreviousVersion = ""
-	if st.HighWater == "" || compareNoErr(st.HighWater, st.PreviousVersion) > 0 {
-		// Keep high-water at the previous good version so the broken build is
-		// not immediately offered again.
-		if st.PreviousVersion != "" {
-			st.HighWater = st.PreviousVersion
-		}
+	// A rolled-back install was never healthy, so it must not become the
+	// high-water version; keep the previous good version instead.
+	if prev != "" && (st.HighWater == "" || compareNoErr(st.HighWater, prev) > 0) {
+		st.HighWater = prev
 	}
 	st.UpdatedAt = time.Now()
 	return writeUpdateState(path, st)
@@ -292,7 +292,7 @@ func resolveDeltaURL(base *url.URL, delta *Delta) error {
 // u.DeltaApplier to the current executable and verifies the resulting binary
 // against rel's full asset hash. It returns the staged full binary path.
 func (u *Updater) DownloadDelta(ctx context.Context, rel *Release) (string, error) {
-	if rel == nil || rel.Delta == nil {
+	if u == nil || rel == nil || rel.Delta == nil {
 		return "", ErrDeltaUnsupported
 	}
 	if u.DeltaApplier == nil {
@@ -330,7 +330,7 @@ func (u *Updater) DownloadDelta(ctx context.Context, rel *Release) (string, erro
 	}
 	sum := sha256.Sum256(delta)
 	if hex.EncodeToString(sum[:]) != strings.ToLower(rel.Delta.SHA256) {
-		return "", fmt.Errorf("update: delta sha256 mismatch")
+		return "", errors.New("update: delta sha256 mismatch")
 	}
 	old, err := os.ReadFile(exe)
 	if err != nil {
@@ -342,7 +342,7 @@ func (u *Updater) DownloadDelta(ctx context.Context, rel *Release) (string, erro
 	}
 	sum = sha256.Sum256(patched)
 	if hex.EncodeToString(sum[:]) != strings.ToLower(rel.Asset.SHA256) {
-		return "", fmt.Errorf("update: patched binary sha256 mismatch")
+		return "", errors.New("update: patched binary sha256 mismatch")
 	}
 	dir := filepath.Dir(exe)
 	tmp, err := os.CreateTemp(dir, ".goi-update-delta-*.tmp")
@@ -411,14 +411,12 @@ func (u *Updater) StartPeriodic(ctx context.Context, interval time.Duration, onU
 			}
 		}
 	}()
-	var once bool
+	var once sync.Once
 	return func() {
-		if once {
-			return
-		}
-		once = true
-		cancel()
-		<-done
+		once.Do(func() {
+			cancel()
+			<-done
+		})
 	}
 }
 

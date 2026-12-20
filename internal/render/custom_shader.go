@@ -4,6 +4,7 @@ package render
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -177,8 +178,16 @@ func (g *GPU) shaderTextureView(d *img.Data) (*wgpu.TextureView, error) {
 		}
 		return g.shaderWhiteView, nil
 	}
-	if t := g.shaderTextures[d]; t != nil {
+	if t := g.shaderTextures[d]; t != nil && t.gen == d.Gen {
 		return t.view, nil
+	} else if t != nil {
+		if t.view != nil {
+			t.view.Release()
+		}
+		if t.tex != nil {
+			t.tex.Release()
+		}
+		delete(g.shaderTextures, d)
 	}
 	tex, err := g.device.CreateTexture(&wgpu.TextureDescriptor{
 		Label: "custom-shader-texture", Size: wgpu.Extent3D{Width: uint32(d.W), Height: uint32(d.H), DepthOrArrayLayers: 1},
@@ -202,7 +211,7 @@ func (g *GPU) shaderTextureView(d *img.Data) (*wgpu.TextureView, error) {
 		tex.Release()
 		return nil, fmt.Errorf("custom shader texture write: %w", err)
 	}
-	t := &modelTexture{tex: tex, view: view}
+	t := &modelTexture{tex: tex, view: view, gen: d.Gen}
 	g.shaderTextures[d] = t
 	return view, nil
 }
@@ -426,10 +435,10 @@ func (g *GPU) RenderShaderHDR(source string, pixelW, pixelH int, logicalW, logic
 // readback buffers are cached per program/size and reused across frames.
 func (g *GPU) RenderShaderEx(source string, pixelW, pixelH int, logicalW, logicalH, scale float32, seconds float64, pointerX, pointerY float32, opts ShaderRenderOptions) (*image.RGBA, error) {
 	if g == nil || g.closed {
-		return nil, fmt.Errorf("render: renderer is closed")
+		return nil, errors.New("render: renderer is closed")
 	}
 	if source == "" {
-		return nil, fmt.Errorf("render: custom shader source is empty")
+		return nil, errors.New("render: custom shader source is empty")
 	}
 	if pixelW <= 0 || pixelH <= 0 {
 		return nil, fmt.Errorf("render: custom shader size must be positive, got %dx%d", pixelW, pixelH)

@@ -1223,3 +1223,118 @@ Window { Page {} }`,
 		t.Fatalf("err = %v, want a local-store diagnostic", err)
 	}
 }
+
+// TestSubstValueWalksCompositeValues: props inside a list, modifier, effect
+// and shadow are still props; every wrapper must descend into its entries.
+func TestSubstValueWalksCompositeValues(t *testing.T) {
+	props := map[string]syntax.Value{
+		"label": &syntax.String{Val: "ok"},
+		"n":     &syntax.Number{Val: 7},
+		"when":  &syntax.Bool{Val: true},
+	}
+	ref := func(name string) *syntax.Ref { return &syntax.Ref{ID: "props", Prop: name} }
+	check := func(v syntax.Value) {
+		t.Helper()
+		got, changed, diag := substValue(v, props, "Part.goi", "Main.goi", "Main.goi", "", nil)
+		if !diag.Empty() || !changed {
+			t.Fatalf("%T: changed=%v diag=%v", v, changed, diag)
+		}
+		syntax.WalkValue(got, func(x syntax.Value) {
+			if r, ok := x.(*syntax.Ref); ok && r.ID == "props" {
+				t.Errorf("%T kept an unresolved %s", v, r.Text())
+			}
+		})
+	}
+	check(&syntax.List{Items: []syntax.Value{ref("label"), ref("n")}})
+	check(&syntax.Modifier{Form: syntax.ModifierConditional, Entries: []syntax.ModifierEntry{{Key: "x", Cond: ref("when"), Value: ref("n")}}})
+	check(&syntax.Effect{Name: "fly", Entries: []syntax.EffectEntry{{Key: "x", Value: ref("n")}}})
+	check(&syntax.Shadow{Layers: []syntax.ShadowLayer{{Color: ref("label")}}})
+}
+
+// TestSlotLenInsideModifierDoesNotLeakBetweenInstances: the first instance's
+// expansion must not rewrite the shared modifier AST for the second one.
+func TestSlotLenInsideModifierDoesNotLeakBetweenInstances(t *testing.T) {
+	dir := design(t, map[string]string{
+		"Main.goi": `import Card "./Card.goi"
+Window {
+	Column {
+		Card { Text {} }
+		Card { Text {} Text {} }
+	}
+}`,
+		"Card.goi": `Column {
+	gap: responsive { base: len($children) }
+	$children
+}`,
+	})
+	b, diag := Load(os.DirFS(dir), "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(b.File); !diag.Empty() {
+		t.Fatalf("validate: %v", diag)
+	}
+	var counts []float64
+	syntax.WalkElements(b.File.Root, func(e *syntax.Element) {
+		p := e.Prop("gap")
+		if p == nil {
+			return
+		}
+		mod, ok := p.Value.(*syntax.Modifier)
+		if !ok || len(mod.Entries) == 0 {
+			return
+		}
+		if n, ok := mod.Entries[0].Value.(*syntax.Number); ok {
+			counts = append(counts, n.Val)
+		}
+	})
+	if len(counts) != 2 || counts[0] != 1 || counts[1] != 2 {
+		t.Fatalf("slot counts = %v, want [1 2]", counts)
+	}
+}
+
+// TestIDScopeReachesModifierValues: an id reference inside a conditional block
+// follows its instance's prefixed id.
+func TestIDScopeReachesModifierValues(t *testing.T) {
+	dir := design(t, map[string]string{
+		"Main.goi": `import Card "./Card.goi"
+Window {
+	Card { id: first on: true }
+}`,
+		"Card.goi": `props { on bool }
+Column {
+	Text { id: label width: 10 }
+	Text { width: conditional { props.on: label.width } }
+}`,
+	})
+	b, diag := Load(os.DirFS(dir), "Main.goi")
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	if _, diag := schema.Validate(b.File); !diag.Empty() {
+		t.Fatalf("validate: %v", diag)
+	}
+	var found bool
+	syntax.WalkElements(b.File.Root, func(e *syntax.Element) {
+		if e.Name != "Text" {
+			return
+		}
+		p := e.Prop("width")
+		if p == nil {
+			return
+		}
+		mod, ok := p.Value.(*syntax.Modifier)
+		if !ok || len(mod.Entries) == 0 {
+			return
+		}
+		if ref, ok := mod.Entries[0].Value.(*syntax.Ref); ok {
+			if ref.ID != "first.label" {
+				t.Errorf("scoped ref = %q, want first.label", ref.Text())
+			}
+			found = true
+		}
+	})
+	if !found {
+		t.Fatal("conditional ref was not rewritten or not found")
+	}
+}

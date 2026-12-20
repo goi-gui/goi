@@ -330,6 +330,7 @@ func (a *App) cacheImage(src string, d *img.Data, anim *img.Anim) {
 	}
 	if old, ok := a.images[src]; ok {
 		a.imageBytes -= len(old.Pix)
+		img.ForgetAverage(old)
 		if oldAnim, ok := a.anims[src]; ok {
 			a.imageBytes -= animBytes(oldAnim)
 			delete(a.anims, src)
@@ -402,6 +403,7 @@ func (a *App) evictImages() {
 			continue
 		}
 		a.imageBytes -= len(d.Pix)
+		img.ForgetAverage(d)
 		if anim, ok := a.anims[src]; ok {
 			a.imageBytes -= animBytes(anim)
 			delete(a.anims, src)

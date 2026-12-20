@@ -76,13 +76,19 @@ func isJXL(b []byte) bool {
 // FromImage converts any decoded image into the renderer's pixel format, which
 // is what Image.SetImage accepts from Go.
 func FromImage(src image.Image) *Data {
-	rgba, ok := src.(*image.RGBA)
-	if !ok {
-		bd := src.Bounds()
-		rgba = image.NewRGBA(image.Rect(0, 0, bd.Dx(), bd.Dy()))
-		draw.Draw(rgba, rgba.Bounds(), src, bd.Min, draw.Src)
+	if src == nil {
+		return &Data{}
 	}
-	return &Data{W: rgba.Rect.Dx(), H: rgba.Rect.Dy(), Pix: rgba.Pix}
+	bd := src.Bounds()
+	w, h := bd.Dx(), bd.Dy()
+	if w <= 0 || h <= 0 {
+		return &Data{}
+	}
+	// image.RGBA is premultiplied and may be a SubImage with a larger stride;
+	// Data is tightly packed straight RGBA, so always convert through NRGBA.
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(dst, dst.Bounds(), src, bd.Min, draw.Src)
+	return &Data{W: w, H: h, Pix: dst.Pix}
 }
 
 // Shelf is a simple rectangle packer: images are placed in rows on shelves, and

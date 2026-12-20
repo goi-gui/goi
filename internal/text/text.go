@@ -9,6 +9,7 @@ package text
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"sync"
@@ -329,6 +330,13 @@ func (l *Library) RegisterFont(weight Weight, data []byte) error {
 	}
 	l.mu.Lock()
 	l.fonts[weight] = f
+	for k, face := range l.faces {
+		if k.family == "" && k.weight == weight && !k.icon && !k.filled && !k.italic && !k.emoji {
+			l.atlas.InvalidateFont(face.Tag())
+			delete(l.faces, k)
+		}
+	}
+	l.front = [4]faceSlot{}
 	l.mu.Unlock()
 	return nil
 }
@@ -338,7 +346,7 @@ func (l *Library) RegisterFont(weight Weight, data []byte) error {
 // its weight, and a heavier one falls back to the same outlines.
 func (l *Library) RegisterFamily(name string, data []byte) error {
 	if name == "" {
-		return fmt.Errorf("text: a family needs a name")
+		return errors.New("text: a family needs a name")
 	}
 	f, err := font.ParseTTF(bytes.NewReader(data))
 	if err != nil {
@@ -349,7 +357,7 @@ func (l *Library) RegisterFamily(name string, data []byte) error {
 	fam := l.families[name]
 	if fam.tag == 0 {
 		if l.familyTag >= 254 {
-			return fmt.Errorf("text: too many font families")
+			return errors.New("text: too many font families")
 		}
 		fam.tag = l.familyTag
 		l.familyTag += 2 // the odd tag is the slanted copy
@@ -390,7 +398,7 @@ func (l *Library) RegisterFamilyFaceAt(name string, weight Weight, italic bool, 
 
 func (l *Library) registerFamilyFace(name string, weight Weight, italic bool, f *font.Face) error {
 	if name == "" {
-		return fmt.Errorf("text: a family needs a name")
+		return errors.New("text: a family needs a name")
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -404,7 +412,7 @@ func (l *Library) registerFamilyFace(name string, weight Weight, italic bool, f 
 		fam.variants[key] = vf
 	} else {
 		if l.familyTag >= 254 {
-			return fmt.Errorf("text: too many font faces")
+			return errors.New("text: too many font faces")
 		}
 		fam.variants[key] = familyVariantFace{face: f, tag: l.familyTag, italic: italic}
 		l.familyTag += 2
@@ -451,7 +459,7 @@ func (l *Library) RegisterVariableFamilyAt(name string, data []byte, index int, 
 
 func (l *Library) registerVariableFamily(name string, parsed *font.Face, vars []font.Variation) error {
 	if name == "" {
-		return fmt.Errorf("text: a family needs a name")
+		return errors.New("text: a family needs a name")
 	}
 	// The file's own style decides which slot it fills: the italic file of a
 	// family registers the italic variants, so fontStyle: italic uses its
@@ -473,7 +481,7 @@ func (l *Library) registerVariableFamily(name string, parsed *font.Face, vars []
 			continue
 		}
 		if l.familyTag >= 254 {
-			return fmt.Errorf("text: too many font faces")
+			return errors.New("text: too many font faces")
 		}
 		fam.variants[key] = familyVariantFace{face: face, tag: l.familyTag, italic: italic}
 		l.familyTag += 2
@@ -522,12 +530,12 @@ func variableSetupFace(parsed *font.Face, axes map[string]float64) ([]font.Varia
 	probe := font.NewFace(parsed.Font)
 	probe.SetVariations(append(vars, font.Variation{Tag: weightTag, Value: float32(WeightRegular)}))
 	if len(probe.Coords()) == 0 {
-		return nil, fmt.Errorf("not a variable font")
+		return nil, errors.New("not a variable font")
 	}
 	if !hasOutlines(probe) {
 		// Some CFF2 variable fonts parse but produce no outline; without this
 		// check the app would draw blank text and report nothing.
-		return nil, fmt.Errorf("no readable outlines (some CFF2 variable fonts are unsupported)")
+		return nil, errors.New("no readable outlines (some CFF2 variable fonts are unsupported)")
 	}
 	return vars, nil
 }
@@ -563,8 +571,9 @@ func variationTag(name string) (font.Tag, bool) {
 // dropFamilyLocked clears built faces after a family file changes, so the next
 // frame reshapes instead of using stale outlines.
 func (l *Library) dropFamilyLocked(name string) {
-	for k := range l.faces {
+	for k, face := range l.faces {
 		if k.family == name {
+			l.atlas.InvalidateFont(face.Tag())
 			delete(l.faces, k)
 		}
 	}

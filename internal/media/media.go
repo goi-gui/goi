@@ -78,7 +78,8 @@ func IsHLS(src string) bool {
 // They are http-protocol options, so they are only added for such a URL; every
 // other protocol rejects them.
 func netArgs(src string) []string {
-	if !strings.HasPrefix(strings.ToLower(src), "http") {
+	u := strings.ToLower(src)
+	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 		return nil
 	}
 	return []string{
@@ -479,18 +480,12 @@ func OpenPCM(src string, rate, channels int, offset time.Duration, track int, re
 	if channels <= 0 {
 		channels = 2
 	}
-	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
-	args = append(args, httpArgs(src)...)
-	args = append(args, refererArgs(src, referer)...)
-	if offset > 0 {
-		args = append(args, "-ss", strconv.FormatFloat(offset.Seconds(), 'f', 3, 64))
-	}
 	mapArg := "0:a:0"
 	if track > 0 {
 		mapArg = "0:a:" + strconv.Itoa(track)
 	}
+	args := inputArgs(src, referer, offset, false, false, false)
 	args = append(args,
-		"-i", src,
 		"-vn",
 		"-map", mapArg,
 		"-f", "s16le",

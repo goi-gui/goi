@@ -78,6 +78,19 @@ func NewAtlas(w, h int) *Atlas {
 // frame actually needs from the ones left over from before.
 func (a *Atlas) BeginFrame() { a.frame++ }
 
+// InvalidateFont drops every cached glyph for one font tag, so a reloaded font
+// does not keep drawing the old outlines from same-keyed atlas entries.
+func (a *Atlas) InvalidateFont(tag uint16) {
+	if a == nil {
+		return
+	}
+	for key := range a.entries {
+		if key.Font == tag {
+			delete(a.entries, key)
+		}
+	}
+}
+
 // Slot returns the atlas location for a glyph, rasterizing it on first use.
 // The bool is false only when the glyph has no bitmap (a space) — a full atlas
 // is handled by compacting or growing, never by skipping.

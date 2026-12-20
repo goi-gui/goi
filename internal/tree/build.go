@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -299,7 +300,7 @@ const shadowFloor = 32.0
 // then the literals from the file. hooks may be nil for headless tests.
 func Build(f *syntax.File, hooks *Hooks) (*Tree, error) {
 	if f == nil || f.Root == nil {
-		return nil, fmt.Errorf("tree: no root element")
+		return nil, errors.New("tree: no root element")
 	}
 	t := &Tree{
 		maxShadow:    shadowFloor,

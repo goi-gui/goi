@@ -3,6 +3,7 @@ package scene3d
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -167,7 +168,7 @@ func LoadOBJ(obj, mtl []byte, loadTexture func(path string) (*img.Data, error)) 
 		}
 	}
 	if len(order) == 0 {
-		return nil, fmt.Errorf("scene3d: obj has no faces")
+		return nil, errors.New("scene3d: obj has no faces")
 	}
 	model := &Model{}
 	for _, key := range order {
@@ -184,7 +185,7 @@ func LoadOBJ(obj, mtl []byte, loadTexture func(path string) (*img.Data, error)) 
 		model.Parts = append(model.Parts, Part{Mesh: mesh, Transform: Identity()})
 	}
 	if len(model.Parts) == 0 {
-		return nil, fmt.Errorf("scene3d: obj has no triangles")
+		return nil, errors.New("scene3d: obj has no triangles")
 	}
 	model.ComputeBounds()
 	return model, nil

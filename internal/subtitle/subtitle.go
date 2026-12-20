@@ -9,6 +9,7 @@ package subtitle
 
 import (
 	"errors"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,8 +35,8 @@ func Parse(b []byte) ([]Cue, error) {
 	text = strings.ReplaceAll(text, "\r", "\n")
 
 	var cues []Cue
-	for _, block := range strings.Split(text, "\n\n") {
-		lines := strings.Split(strings.TrimSpace(block), "\n")
+	for _, block := range splitBlocks(text) {
+		lines := strings.Split(block, "\n")
 		if len(lines) < 2 {
 			continue
 		}
@@ -61,13 +62,36 @@ func Parse(b []byte) ([]Cue, error) {
 	return cues, nil
 }
 
-// At returns the caption playing at d, or an empty string.
+// splitBlocks groups non-blank lines into cue blocks. A separator line that
+// holds only spaces or tabs counts as blank, the way subtitle editors leave it.
+func splitBlocks(text string) []string {
+	var blocks []string
+	var cur []string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			if len(cur) > 0 {
+				blocks = append(blocks, strings.Join(cur, "\n"))
+				cur = cur[:0]
+			}
+			continue
+		}
+		cur = append(cur, line)
+	}
+	if len(cur) > 0 {
+		blocks = append(blocks, strings.Join(cur, "\n"))
+	}
+	return blocks
+}
+
+// At returns the caption playing at d, or an empty string. Parsed cues are
+// sorted by start time; overlapping cues are allowed, so the latest cue that
+// starts by d and ends after it wins.
 func At(cues []Cue, d time.Duration) string {
-	// A binary search keeps a two hour film's thousands of cues cheap on every
-	// frame, which is the one place this runs.
-	i := sort.Search(len(cues), func(i int) bool { return cues[i].End > d })
-	if i < len(cues) && cues[i].Start <= d {
-		return cues[i].Text
+	i := sort.Search(len(cues), func(i int) bool { return cues[i].Start > d })
+	for j := i - 1; j >= 0; j-- {
+		if cues[j].End > d {
+			return cues[j].Text
+		}
 	}
 	return ""
 }
@@ -92,8 +116,11 @@ func parseClock(line string) (time.Duration, time.Duration, bool) {
 
 func parseTime(s string) (time.Duration, bool) {
 	// Anything after the clock (a position hint) is not part of it.
-	s = strings.TrimSpace(strings.Fields(strings.TrimSpace(s) + " ")[0])
-	s = strings.Replace(s, ",", ".", 1)
+	raw := strings.Fields(s)
+	if len(raw) == 0 {
+		return 0, false
+	}
+	s = strings.Replace(raw[0], ",", ".", 1)
 	fields := strings.Split(s, ":")
 	if len(fields) > 3 {
 		return 0, false
@@ -101,10 +128,13 @@ func parseTime(s string) (time.Duration, bool) {
 	total := 0.0
 	for _, f := range fields {
 		n, err := strconv.ParseFloat(f, 64)
-		if err != nil || n < 0 {
+		if err != nil || n < 0 || math.IsNaN(n) || math.IsInf(n, 0) {
 			return 0, false
 		}
 		total = total*60 + n
+	}
+	if total > float64(math.MaxInt64)/float64(time.Second) {
+		return 0, false
 	}
 	return time.Duration(total * float64(time.Second)), true
 }

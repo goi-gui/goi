@@ -1332,3 +1332,34 @@ Window {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// TestProgramPureSetupCallDoesNotFlushStore: a setup file that only reads the
+// store must not republish every field after a pure setup call, which would
+// bump DataVersion and rebuild every store-driven loop.
+func TestProgramPureSetupCallDoesNotFlushStore(t *testing.T) {
+	f := parse(t, `store S { n int }
+setup {
+	func read() int { return store.S.n }
+}
+Window { Text { text: formatf("%d", read()) } }`)
+	r, err := NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	sc := r.For(f.Src, "")
+	if sc == nil {
+		t.Fatal("no scope")
+	}
+	before := tr.DataVersion()
+	if v, found, err := sc.Call("read", nil); err != nil || !found || fmt.Sprint(v) != "0" {
+		t.Fatalf("read = %v, %v, %v", v, found, err)
+	}
+	if after := tr.DataVersion(); after != before {
+		t.Fatalf("pure setup call bumped DataVersion from %d to %d", before, after)
+	}
+}

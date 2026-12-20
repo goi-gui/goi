@@ -3,7 +3,7 @@
 package ui
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/goi-gui/goi/internal/syntax"
 )
@@ -13,10 +13,10 @@ import (
 // the missing feature.
 func loadSetups(f *syntax.File) (setupBuild, error) {
 	if f != nil && len(f.Setups) > 0 {
-		return setupBuild{}, fmt.Errorf("this design uses setup; build with -tags setup (or all)")
+		return setupBuild{}, errors.New("this design uses setup; build with -tags setup (or all)")
 	}
 	if f != nil && len(syntax.FuncLits(f)) > 0 {
-		return setupBuild{}, fmt.Errorf("this design uses inline functions; build with -tags setup (or all)")
+		return setupBuild{}, errors.New("this design uses inline functions; build with -tags setup (or all)")
 	}
 	return setupBuild{}, nil
 }

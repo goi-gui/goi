@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/goi-gui/goi/internal/img"
@@ -310,5 +311,48 @@ func TestLoadGLTFAndGLB(t *testing.T) {
 		return buf, nil
 	}); err != nil {
 		t.Errorf("external buffer: %v", err)
+	}
+}
+
+func TestGLTFRejectsMalformedGeometry(t *testing.T) {
+	base := func(accessors []any, views []any, buffers []any) []byte {
+		doc := map[string]any{
+			"asset":       map[string]any{"version": "2.0"},
+			"scene":       0,
+			"scenes":      []any{map[string]any{"nodes": []int{0}}},
+			"nodes":       []any{map[string]any{"mesh": 0}},
+			"meshes":      []any{map[string]any{"primitives": []any{map[string]any{"attributes": map[string]int{"POSITION": 0}, "indices": 1}}}},
+			"accessors":   accessors,
+			"bufferViews": views,
+			"buffers":     buffers,
+		}
+		b, _ := json.Marshal(doc)
+		return b
+	}
+	// A huge accessor without a buffer view must be rejected before allocation.
+	huge := base([]any{
+		map[string]any{"componentType": 5126, "count": 1 << 30, "type": "VEC3"},
+		map[string]any{"componentType": 5123, "count": 3, "type": "SCALAR"},
+	}, nil, nil)
+	if _, err := LoadGLTF(huge, nil); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("huge accessor error = %v, want too large", err)
+	}
+
+	// A VEC4 POSITION is rejected instead of reading misaligned vertices.
+	pos := make([]byte, 3*4*4)
+	for i := range 12 {
+		binary.LittleEndian.PutUint32(pos[i*4:], math.Float32bits(float32(i%4)))
+	}
+	idx := make([]byte, 6)
+	uri := "data:application/octet-stream;base64," + base64.StdEncoding.EncodeToString(append(pos, idx...))
+	vec4 := base([]any{
+		map[string]any{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC4"},
+		map[string]any{"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"},
+	}, []any{
+		map[string]any{"buffer": 0, "byteOffset": 0, "byteLength": len(pos)},
+		map[string]any{"buffer": 0, "byteOffset": len(pos), "byteLength": len(idx)},
+	}, []any{map[string]any{"uri": uri, "byteLength": len(pos) + len(idx)}})
+	if _, err := LoadGLTF(vec4, nil); err == nil || !strings.Contains(err.Error(), "VEC3") {
+		t.Fatalf("VEC4 POSITION error = %v, want VEC3", err)
 	}
 }

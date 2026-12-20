@@ -202,6 +202,12 @@ func SelectionRanges(s string, a, b int, measure func(string) float64) [][2]floa
 		}
 		out = append(out, [2]float64{x0, x1})
 	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i][0] != out[j][0] {
+			return out[i][0] < out[j][0]
+		}
+		return out[i][1] < out[j][1]
+	})
 	return out
 }
 

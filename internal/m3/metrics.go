@@ -256,8 +256,9 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 		}
 		return Metrics{W: 0, H: h, FillW: true, Left: 16, Right: 16}
 	case "Menu":
-		lw := 0.0
-		return Metrics{W: maxf(lw, 112) + 24, FillW: false}
+		// An empty menu is still wide enough for its rows' 16dp insets and a
+		// 112dp content column.
+		return Metrics{W: 112 + 24, FillW: false}
 	case "Menubar":
 		return Metrics{W: 0, H: 40, FillW: true}
 	case "MenuButton":

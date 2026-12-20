@@ -76,3 +76,68 @@ func TestValueGradientDPStops(t *testing.T) {
 		t.Fatal("a negative radius parsed")
 	}
 }
+
+// TestGradientResolveIsReusable re-resolves a gradient with a missing stop for
+// a new box: the missing stop must be interpolated again, not frozen at the
+// first resolution.
+func TestGradientResolveIsReusable(t *testing.T) {
+	g, ok := ParseGradient("linear-gradient(90deg, red 50dp, blue, green 200dp)")
+	if !ok {
+		t.Fatal("not parsed")
+	}
+	g.Resolve(400, 50)
+	first := g.Stops[1].At
+	g.Resolve(200, 50)
+	// The explicit stops move with the box, and the missing stop between them
+	// must be interpolated again instead of staying at its old fraction.
+	if first != 0.3125 || g.Stops[1].At != 0.625 {
+		t.Fatalf("resolved missing stop first=%v second=%v, want 0.3125 then 0.625", first, g.Stops[1].At)
+	}
+}
+
+// TestGradientZeroDPPosition keeps an explicit 0dp from reading as missing.
+func TestGradientZeroDPPosition(t *testing.T) {
+	g, ok := ParseGradient("linear-gradient(90deg, red 50dp, blue 0dp, green 100dp)")
+	if !ok {
+		t.Fatal("not parsed")
+	}
+	g.Resolve(100, 50)
+	if g.Stops[1].At != 0 {
+		t.Fatalf("0dp stop resolved to %v, want 0", g.Stops[1].At)
+	}
+	if !g.Stops[1].hasLen {
+		t.Fatal("0dp was not recorded as a length")
+	}
+}
+
+// TestValueGradientZeroDPPosition covers the same sentinel on scalar stops.
+func TestValueGradientZeroDPPosition(t *testing.T) {
+	g, ok := ParseValueGradient("linear-gradient(90deg, 0 50dp, 6 0dp, 0 100dp)")
+	if !ok {
+		t.Fatal("not parsed")
+	}
+	out := g.Resolve(100, 50)
+	if out[1].At != 0 {
+		t.Fatalf("0dp stop resolved to %v, want 0", out[1].At)
+	}
+	if _, ok := ParseValueGradient("linear-gradient(90deg, 0 0%, 6 nope)"); ok {
+		t.Fatal("a stop with an invalid position parsed")
+	}
+}
+
+func TestParseRejectsNonFiniteNumbers(t *testing.T) {
+	for _, in := range []string{
+		"rgb(NaN 0 0)",
+		"rgb(Inf 0 0)",
+		"hsl(0 100% NaN)",
+		"red / NaN",
+		"linear-gradient(NaNdeg, red, blue)",
+	} {
+		if _, ok := Parse(in); ok {
+			t.Errorf("Parse(%q) accepted a non-finite value", in)
+		}
+		if _, ok := ParseWithOpacity(in); ok {
+			t.Errorf("ParseWithOpacity(%q) accepted a non-finite value", in)
+		}
+	}
+}

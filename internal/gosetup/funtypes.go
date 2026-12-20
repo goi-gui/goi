@@ -37,21 +37,28 @@ func SetupFuncTypes(code string) map[string]*syntax.Type {
 	// Two passes let `var f = g` follow a g declared later.
 	for pass := 0; pass < 2; pass++ {
 		for _, vs := range vars {
-			var typ *syntax.Type
-			if vs.Type != nil {
-				typ = astType(vs.Type)
-			} else if len(vs.Values) == 1 {
-				switch x := vs.Values[0].(type) {
-				case *ast.FuncLit:
-					typ = astFuncType(x.Type)
-				case *ast.Ident:
-					typ = out[x.Name]
+			for i, n := range vs.Names {
+				var typ *syntax.Type
+				if vs.Type != nil {
+					typ = astType(vs.Type)
+				} else if len(vs.Values) == len(vs.Names) {
+					switch x := vs.Values[i].(type) {
+					case *ast.FuncLit:
+						typ = astFuncType(x.Type)
+					case *ast.Ident:
+						typ = out[x.Name]
+					}
+				} else if len(vs.Values) == 1 && len(vs.Names) == 1 {
+					switch x := vs.Values[0].(type) {
+					case *ast.FuncLit:
+						typ = astFuncType(x.Type)
+					case *ast.Ident:
+						typ = out[x.Name]
+					}
 				}
-			}
-			if typ == nil || typ.Kind != syntax.TypeFunc {
-				continue
-			}
-			for _, n := range vs.Names {
+				if typ == nil || typ.Kind != syntax.TypeFunc {
+					continue
+				}
 				out[n.Name] = typ
 			}
 		}

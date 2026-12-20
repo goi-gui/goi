@@ -3,6 +3,7 @@
 package uitest
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -26,7 +27,7 @@ func (s *Scene) Image() (*image.RGBA, error) { return s.ImageAt(1) }
 // applies the scale to glyphs, snapping and the viewport.
 func (s *Scene) ImageAt(scale float64) (*image.RGBA, error) {
 	if s == nil || s.list == nil {
-		return nil, fmt.Errorf("uitest: nil scene")
+		return nil, errors.New("uitest: nil scene")
 	}
 	if scale <= 0 {
 		scale = 1

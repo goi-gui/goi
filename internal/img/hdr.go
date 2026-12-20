@@ -3,6 +3,7 @@ package img
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -24,7 +25,7 @@ const (
 
 // HDRDecodeOptions controls tone mapping of Radiance HDR images.
 // Exposure <= 0 uses the default 0.6 scene exposure multiplier. ToneMap is
-// "aces" (default), "reinhard" or "linear".
+// "aces" (default), "reinhard", "filmic" or "linear".
 type HDRDecodeOptions struct {
 	Exposure float64
 	ToneMap  string
@@ -92,10 +93,10 @@ func validateToneMap(mode string) string {
 func (h *HDRImage) ToneMap(opt HDRDecodeOptions) (*Data, error) {
 	mode := validateToneMap(opt.ToneMap)
 	if mode == "" {
-		return nil, fmt.Errorf("img: hdr: unknown tone map %q (use aces, reinhard or linear)", opt.ToneMap)
+		return nil, fmt.Errorf("img: hdr: unknown tone map %q (use aces, reinhard, filmic or linear)", opt.ToneMap)
 	}
 	if h == nil || h.W <= 0 || h.H <= 0 || len(h.Pix) < h.W*h.H*3 {
-		return nil, fmt.Errorf("img: hdr: empty image")
+		return nil, errors.New("img: hdr: empty image")
 	}
 	exposure := opt.Exposure
 	if exposure <= 0 {
@@ -130,10 +131,10 @@ func (h *HDRImage) ToneMap(opt HDRDecodeOptions) (*Data, error) {
 func (h *HDRImage) ToneMap16(opt HDRDecodeOptions) (*image.NRGBA64, error) {
 	mode := validateToneMap(opt.ToneMap)
 	if mode == "" {
-		return nil, fmt.Errorf("img: hdr: unknown tone map %q (use aces, reinhard or linear)", opt.ToneMap)
+		return nil, fmt.Errorf("img: hdr: unknown tone map %q (use aces, reinhard, filmic or linear)", opt.ToneMap)
 	}
 	if h == nil || h.W <= 0 || h.H <= 0 || len(h.Pix) < h.W*h.H*3 {
-		return nil, fmt.Errorf("img: hdr: empty image")
+		return nil, errors.New("img: hdr: empty image")
 	}
 	exposure := opt.Exposure
 	if exposure <= 0 {
@@ -190,7 +191,7 @@ func decodeHDRLinear(b []byte) (*HDRImage, error) {
 	switch strings.TrimSpace(first) {
 	case "#?RADIANCE", "#?RGBE":
 	default:
-		return nil, fmt.Errorf("img: hdr: not a Radiance HDR file")
+		return nil, errors.New("img: hdr: not a Radiance HDR file")
 	}
 	headerExposure := 1.0
 	for {
@@ -322,7 +323,7 @@ func readHDRRow(r *bufio.Reader, row, scratch []byte, w int) error {
 			if count > 128 {
 				count -= 128
 				if count == 0 || x+count > w {
-					return fmt.Errorf("invalid RLE run")
+					return errors.New("invalid RLE run")
 				}
 				val, err := r.ReadByte()
 				if err != nil {
@@ -334,7 +335,7 @@ func readHDRRow(r *bufio.Reader, row, scratch []byte, w int) error {
 				}
 			} else {
 				if count == 0 || x+count > w {
-					return fmt.Errorf("invalid RLE literal")
+					return errors.New("invalid RLE literal")
 				}
 				for i := 0; i < count; i++ {
 					val, err := r.ReadByte()
@@ -366,7 +367,7 @@ func readHDRFlat(r *bufio.Reader, row []byte, w, start int) error {
 		if px[0] == 1 && px[1] == 1 && px[2] == 1 && x > 0 {
 			count := int(px[3])
 			if count == 0 || x+count > w {
-				return fmt.Errorf("invalid old-style RLE run")
+				return errors.New("invalid old-style RLE run")
 			}
 			prev := row[(x-1)*4 : x*4]
 			for i := 0; i < count; i++ {

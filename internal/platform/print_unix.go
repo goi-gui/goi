@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -34,7 +35,7 @@ func PrintPDF(name string, data []byte) error {
 		return ErrPrintUnsupported
 	}
 	if len(data) == 0 {
-		return fmt.Errorf("platform: PrintPDF needs PDF data")
+		return errors.New("platform: PrintPDF needs PDF data")
 	}
 	path, err := writePrintTemp(name, data)
 	if err != nil {

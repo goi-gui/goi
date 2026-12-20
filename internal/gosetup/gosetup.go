@@ -468,7 +468,9 @@ func FuncSignature(params []syntax.Field, result *syntax.Type, shapes []syntax.D
 			name = fmt.Sprintf("goiArg%d", i)
 		}
 		if p.Type.Variadic {
-			ps[i] = name + " ..." + goType(*p.Type.Elem, shapeMap)
+			// The parser keeps the element type itself with Variadic set, not a
+			// slice wrapper; goType ignores the marker and writes the element.
+			ps[i] = name + " ..." + goType(p.Type, shapeMap)
 		} else {
 			ps[i] = name + " " + goType(p.Type, shapeMap)
 		}

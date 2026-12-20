@@ -2,6 +2,7 @@ package img
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -126,7 +127,7 @@ func decodeWebP(b []byte) (*Data, *Anim, error) {
 		return &Data{W: im.Width, H: im.Height, Pix: im.RGBA}, nil, nil
 	}
 	if len(a.Frames) == 0 {
-		return nil, nil, fmt.Errorf("webp: no frames")
+		return nil, nil, errors.New("webp: no frames")
 	}
 	first := &Data{W: a.Width, H: a.Height, Pix: a.Frames[0].RGBA}
 	if len(a.Frames) < 2 {
@@ -158,7 +159,7 @@ func decodeJXL(b []byte) (*Data, *Anim, error) {
 		return nil, nil, fmt.Errorf("jxl: %w", err)
 	}
 	if len(x.Image) == 0 {
-		return nil, nil, fmt.Errorf("jxl: no frames")
+		return nil, nil, errors.New("jxl: no frames")
 	}
 	first := FromImage(x.Image[0])
 	if len(x.Image) < 2 {

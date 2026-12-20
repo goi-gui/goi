@@ -39,6 +39,7 @@ type AV struct {
 
 	stderr      *stderrTail
 	closeOnce   sync.Once
+	acceptWG    sync.WaitGroup
 	done        chan struct{}
 	waitErr     error
 	readTimeout time.Duration
@@ -107,8 +108,8 @@ func OpenAV(src string, w, h, rate, channels int, offset time.Duration, hw, behi
 		stderr:        stderr,
 		done:          make(chan struct{}),
 	}
-	a.videoCh = acceptTCP(videoListener)
-	a.audioCh = acceptTCP(audioListener)
+	a.videoCh = a.acceptTCP(videoListener)
+	a.audioCh = a.acceptTCP(audioListener)
 	go func() {
 		a.waitErr = cmd.Wait()
 		close(a.done)
@@ -116,9 +117,11 @@ func OpenAV(src string, w, h, rate, channels int, offset time.Duration, hw, behi
 	return a, nil
 }
 
-func acceptTCP(l net.Listener) <-chan tcpAccept {
+func (a *AV) acceptTCP(l net.Listener) <-chan tcpAccept {
 	ch := make(chan tcpAccept, 1)
+	a.acceptWG.Add(1)
 	go func() {
+		defer a.acceptWG.Done()
 		c, err := l.Accept()
 		_ = l.Close()
 		if err != nil {
@@ -127,6 +130,14 @@ func acceptTCP(l net.Listener) <-chan tcpAccept {
 		}
 		if tc, ok := c.(*net.TCPConn); ok {
 			_ = tc.SetNoDelay(true)
+		}
+		a.connMu.Lock()
+		closed := a.closed
+		a.connMu.Unlock()
+		if closed {
+			_ = c.Close()
+			ch <- tcpAccept{err: io.EOF}
+			return
 		}
 		ch <- tcpAccept{conn: c}
 	}()
@@ -271,6 +282,7 @@ func (a *AV) Close() error {
 		if a.done != nil {
 			<-a.done
 		}
+		a.acceptWG.Wait()
 		for _, ch := range []<-chan tcpAccept{a.videoCh, a.audioCh} {
 			select {
 			case r := <-ch:

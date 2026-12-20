@@ -9,12 +9,7 @@ func (g *Gradient) At(x, y, w, h float64) uint32 {
 	if g == nil || len(g.Stops) == 0 {
 		return 0
 	}
-	for _, st := range g.Stops {
-		if st.At < 0 {
-			g.Resolve(w, h)
-			break
-		}
-	}
+	g.Resolve(w, h)
 	var t float64
 	if g.Kind == Radial {
 		radius := math.Max(math.Hypot(w, h)/2, 0.001)

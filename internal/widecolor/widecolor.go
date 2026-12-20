@@ -122,7 +122,7 @@ func fastExp2Neg(y float64) float64 {
 
 // LinearToSRGB applies the sRGB OETF.
 func LinearToSRGB(v float64) float64 {
-	if v <= 0 {
+	if math.IsNaN(v) || v <= 0 {
 		return 0
 	}
 	if v >= 1 {
@@ -145,31 +145,29 @@ func LinearToSRGB8(v float64) uint8 {
 	return uint8(math.Round(LinearToSRGB(v) * 255))
 }
 
-// P3ToSRGB converts linear Display P3 RGB to linear sRGB, clamping negative
-// components after the matrix.
+// P3ToSRGB converts linear Display P3 RGB to linear sRGB, clamping only
+// negative components after the matrix so HDR values keep their headroom.
 func P3ToSRGB(c RGB) RGB {
 	out := p3ToSRGB.apply(c)
-	return RGB{clamp01(out.R), clamp01(out.G), clamp01(out.B)}
+	return RGB{clampLower(out.R), clampLower(out.G), clampLower(out.B)}
 }
 
 // SRGBToP3 converts linear sRGB to linear Display P3.
 func SRGBToP3(c RGB) RGB { return srgbToP3.apply(c) }
 
-// Rec2020ToSRGB converts linear Rec.2020 RGB to linear sRGB.
+// Rec2020ToSRGB converts linear Rec.2020 RGB to linear sRGB, clamping only
+// negative components after the matrix so HDR values keep their headroom.
 func Rec2020ToSRGB(c RGB) RGB {
 	out := rec2020ToSRGB.apply(c)
-	return RGB{clamp01(out.R), clamp01(out.G), clamp01(out.B)}
+	return RGB{clampLower(out.R), clampLower(out.G), clampLower(out.B)}
 }
 
 // SRGBToRec2020 converts linear sRGB to linear Rec.2020.
 func SRGBToRec2020(c RGB) RGB { return srgbToRec2020.apply(c) }
 
-func clamp01(v float64) float64 {
+func clampLower(v float64) float64 {
 	if v < 0 {
 		return 0
-	}
-	if v > 1 {
-		return 1
 	}
 	return v
 }

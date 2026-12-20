@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -222,7 +223,7 @@ func (p *program) storeData(name string) (any, bool) {
 // closure in the factory flushes and syncs the instance's store around it.
 func (p *program) handlerCall(name string, args ...any) (any, error) {
 	if p == nil || p.m.call == nil {
-		return nil, fmt.Errorf("setup store is not bound to a window yet")
+		return nil, errors.New("setup store is not bound to a window yet")
 	}
 	v, err := p.m.call(name, args)
 	return storeDataValue(v), err
@@ -337,7 +338,7 @@ func (p *programInstance) Value(name string) (any, bool) {
 // variables stay its own.
 func (p *programInstance) Inline(lit *syntax.FuncLit, captures []any, props map[string]any) (any, error) {
 	if p == nil || p.p == nil || lit == nil {
-		return nil, fmt.Errorf("setup inline function is not available")
+		return nil, errors.New("setup inline function is not available")
 	}
 	idx, ok := p.p.inline[syntax.FuncLitKey(lit)]
 	if !ok {

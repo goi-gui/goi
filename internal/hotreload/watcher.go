@@ -7,6 +7,8 @@
 package hotreload
 
 import (
+	"io/fs"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -23,9 +25,11 @@ type Reloader struct {
 	w        *fsnotify.Watcher
 	dirs     map[string]bool
 
-	mu     sync.Mutex
-	timer  *time.Timer
-	closed bool
+	mu        sync.Mutex
+	timer     *time.Timer
+	gen       uint64
+	closed    bool
+	callbacks sync.WaitGroup
 }
 
 // Watch starts watching dirs. Only .goi and .json files trigger a reload: the
@@ -59,6 +63,8 @@ func Watch(dirs []string, onChange func(path string)) (*Reloader, error) {
 
 // Dirs returns the watched directories.
 func (r *Reloader) Dirs() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	out := make([]string, 0, len(r.dirs))
 	for d := range r.dirs {
 		out = append(out, d)
@@ -73,11 +79,13 @@ func (r *Reloader) Close() {
 	}
 	r.mu.Lock()
 	r.closed = true
+	r.gen++
 	if r.timer != nil {
 		r.timer.Stop()
 	}
 	r.mu.Unlock()
 	r.w.Close()
+	r.callbacks.Wait()
 }
 
 func (r *Reloader) loop() {
@@ -86,6 +94,12 @@ func (r *Reloader) loop() {
 		case ev, ok := <-r.w.Events:
 			if !ok {
 				return
+			}
+			if ev.Op&(fsnotify.Create|fsnotify.Rename) != 0 {
+				if info, err := os.Stat(ev.Name); err == nil && info.IsDir() {
+					r.addTree(ev.Name)
+					continue
+				}
 			}
 			if !r.relevant(ev) {
 				continue
@@ -96,6 +110,40 @@ func (r *Reloader) loop() {
 				return
 			}
 		}
+	}
+}
+
+// addTree watches a directory created under an already watched one and any
+// subdirectories it already holds. Files that came with it are reported too,
+// since the watcher was not yet listening when they were written.
+func (r *Reloader) addTree(root string) {
+	var files []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if !d.IsDir() {
+			switch ext := filepath.Ext(path); {
+			case ext == ".goi" || ext == ".json":
+				files = append(files, path)
+			}
+			return nil
+		}
+		dir := filepath.Clean(path)
+		r.mu.Lock()
+		if r.closed || r.dirs[dir] {
+			r.mu.Unlock()
+			return nil
+		}
+		err = r.w.Add(dir)
+		if err == nil {
+			r.dirs[dir] = true
+		}
+		r.mu.Unlock()
+		return nil
+	})
+	for _, f := range files {
+		r.schedule(f)
 	}
 }
 
@@ -125,18 +173,25 @@ func (r *Reloader) schedule(path string) {
 	if r.closed {
 		return
 	}
+	r.gen++
+	gen := r.gen
 	if r.timer != nil {
 		r.timer.Stop()
 	}
-	r.timer = time.AfterFunc(r.debounce, func() { r.fire(path) })
+	r.timer = time.AfterFunc(r.debounce, func() { r.fire(path, gen) })
 }
 
-func (r *Reloader) fire(path string) {
+func (r *Reloader) fire(path string, gen uint64) {
 	r.mu.Lock()
-	closed := r.closed
-	r.mu.Unlock()
-	if closed {
+	if r.closed || r.gen != gen {
+		r.mu.Unlock()
 		return
 	}
-	r.onChange(path)
+	r.callbacks.Add(1)
+	fn := r.onChange
+	r.mu.Unlock()
+	defer r.callbacks.Done()
+	if fn != nil {
+		fn(path)
+	}
 }

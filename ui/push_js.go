@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"syscall/js"
@@ -94,7 +95,7 @@ func PushSubscribe(vapidPublicKey string, done func(subscription string, err err
 
 	finishSub := func(sub js.Value) {
 		if !sub.Truthy() {
-			finish("", fmt.Errorf("ui: push: browser returned no subscription"))
+			finish("", errors.New("ui: push: browser returned no subscription"))
 			return
 		}
 		text := g.Get("JSON").Call("stringify", sub).String()
@@ -106,7 +107,7 @@ func PushSubscribe(vapidPublicKey string, done func(subscription string, err err
 			}
 		}
 		if text == "" || text == "{}" {
-			finish("", fmt.Errorf("ui: push: browser returned an empty subscription"))
+			finish("", errors.New("ui: push: browser returned an empty subscription"))
 			return
 		}
 		finish(text, nil)
@@ -115,7 +116,7 @@ func PushSubscribe(vapidPublicKey string, done func(subscription string, err err
 		if len(args) > 0 {
 			finishSub(args[0])
 		} else {
-			finish("", fmt.Errorf("ui: push: browser returned no subscription"))
+			finish("", errors.New("ui: push: browser returned no subscription"))
 		}
 		return nil
 	})

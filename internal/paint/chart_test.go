@@ -515,3 +515,36 @@ func TestBarChartGapAndShape(t *testing.T) {
 	}
 	t.Fatal("the bar did not paint")
 }
+
+func TestPieHitFullCircle(t *testing.T) {
+	data := tree.ChartData{
+		Categories: []string{"Only"},
+		Series:     []tree.Series{{Label: "One", Values: []float64{10}}},
+	}
+	tr, _ := chartNode(t, "PieChart", "", data, 300, 200)
+	c := core(t, tr)
+	r := c.Base().Bounds()
+	lay := ChartLayoutOf(c, r)
+	if len(lay.Slices) != 1 {
+		t.Fatalf("slices = %d", len(lay.Slices))
+	}
+	s := lay.Slices[0]
+	// A point opposite the start angle is still inside the single 100% slice.
+	x := s.CX + (s.In+s.Outer)/2*0.5
+	y := s.CY - (s.In+s.Outer)/2*0.5
+	if series, idx := ChartHit(c, r, x, y); series != 0 || idx != 0 {
+		t.Fatalf("full pie hit = (%d,%d), want (0,0)", series, idx)
+	}
+}
+
+func TestChartLayoutCachesGridToggle(t *testing.T) {
+	tr, _ := chartNode(t, "HeatmapChart", "grid: true", tree.ChartData{}, 300, 200)
+	c := core(t, tr)
+	r := c.Base().Bounds()
+	keyOn := chartLayoutKeyFor(c, r)
+	c.Grid.Set(false)
+	keyOff := chartLayoutKeyFor(c, r)
+	if keyOn == keyOff {
+		t.Fatal("chart layout cache key ignored grid")
+	}
+}

@@ -138,3 +138,21 @@ func TestWrapLinesNarrowerThanOneRune(t *testing.T) {
 		t.Fatal("wrapping a column narrower than one rune did not finish")
 	}
 }
+
+func TestWrapRangesOffsetsWithRepeatedWhitespace(t *testing.T) {
+	s := "one   two\tthree  four"
+	lines := WrapRanges(s, 7, func(run string) float64 { return float64(len(run)) })
+	prev := 0
+	for _, ln := range lines {
+		if ln.Start < 0 || ln.End > len(s) || ln.Start > ln.End || ln.Start < prev {
+			t.Fatalf("bad or drifting range %+v for %q (all=%+v)", ln, s, lines)
+		}
+		if ln.Start == ln.End {
+			continue
+		}
+		if s[ln.Start] != ln.Text[0] || s[ln.End-1] != ln.Text[len(ln.Text)-1] {
+			t.Errorf("range [%d:%d] does not name line %q (all=%+v)", ln.Start, ln.End, ln.Text, lines)
+		}
+		prev = ln.End
+	}
+}

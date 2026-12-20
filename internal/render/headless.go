@@ -4,6 +4,7 @@ package render
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 
@@ -77,7 +78,7 @@ func NewHeadlessWith(setup func(*text.Library) error) (*GPU, error) {
 // pipelines and shaders as the window renderer.
 func (g *GPU) RenderOffscreen(list *paint.List, width, height int, scale float32) (*image.RGBA, error) {
 	if g == nil || g.closed {
-		return nil, fmt.Errorf("render: headless renderer is closed")
+		return nil, errors.New("render: headless renderer is closed")
 	}
 	if width <= 0 || height <= 0 {
 		return nil, fmt.Errorf("render: offscreen size must be positive, got %dx%d", width, height)
@@ -95,7 +96,7 @@ func (g *GPU) RenderOffscreen(list *paint.List, width, height int, scale float32
 	img := g.headlessImage
 	g.headlessImage = nil
 	if img == nil {
-		return nil, fmt.Errorf("render: headless frame produced no image")
+		return nil, errors.New("render: headless frame produced no image")
 	}
 	return img, nil
 }

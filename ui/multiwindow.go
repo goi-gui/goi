@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/goi-gui/goi/internal/platform"
@@ -82,14 +82,14 @@ func (a *App) removeChild(child *App) {
 // App.Quit is called.
 func (a *App) OpenWindow(entry string) (*Window, error) {
 	if a == nil {
-		return nil, fmt.Errorf("ui: OpenWindow needs an App")
+		return nil, errors.New("ui: OpenWindow needs an App")
 	}
 	if !platform.MultiWindowSupported() {
-		return nil, fmt.Errorf("ui: multiple windows are not supported on this platform")
+		return nil, errors.New("ui: multiple windows are not supported on this platform")
 	}
 	root := a.rootOrSelf()
 	if root.win == nil || root.assets == nil {
-		return nil, fmt.Errorf("ui: open the first window before OpenWindow")
+		return nil, errors.New("ui: open the first window before OpenWindow")
 	}
 	child := &App{
 		root:             root,
@@ -129,7 +129,7 @@ func (a *App) OpenWindow(entry string) (*Window, error) {
 // OpenWindow is App.OpenWindow for a handler that holds the Window.
 func (w *Window) OpenWindow(entry string) (*Window, error) {
 	if w == nil || w.app == nil {
-		return nil, fmt.Errorf("ui: OpenWindow needs a window")
+		return nil, errors.New("ui: OpenWindow needs a window")
 	}
 	return w.app.OpenWindow(entry)
 }

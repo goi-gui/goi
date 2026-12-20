@@ -108,6 +108,7 @@ type chartLayoutKey struct {
 	version    uint64
 	lo, hi     int
 	hiddenHash uint64
+	grid       bool
 	legend     bool
 	axis       bool
 	stacked    bool
@@ -139,7 +140,7 @@ func chartLayoutKeyFor(c *tree.Chart, r tree.Rect) chartLayoutKey {
 	}
 	return chartLayoutKey{
 		chart: c, rect: r, version: c.DataRevision(), lo: lo, hi: hi, hiddenHash: hh,
-		legend: c.Legend.Get(), axis: c.Axis.Get(), stacked: c.Stacked.Get(),
+		grid: c.Grid.Get(), legend: c.Legend.Get(), axis: c.Axis.Get(), stacked: c.Stacked.Get(),
 		horizontal: c.Horizontal.Get(), min: c.Min.Get(), max: c.Max.Get(),
 		inner: c.InnerRadius.Get(), start: c.StartAngle.Get(), barGap: c.BarGap.Get(),
 	}
@@ -841,6 +842,9 @@ func niceStep(raw float64) float64 {
 		return 1
 	}
 	pow := math.Pow(10, math.Floor(math.Log10(raw)))
+	if pow <= 0 || math.IsInf(pow, 0) || math.IsNaN(pow) {
+		return 1
+	}
 	switch f := raw / pow; {
 	case f <= 1:
 		return pow
@@ -1032,20 +1036,19 @@ func pieHit(l ChartLayout, x, y float64) (series, index int) {
 		if angle < 0 {
 			angle += 2 * math.Pi
 		}
-		start, end := math.Mod(s.Start, 2*math.Pi), math.Mod(s.End, 2*math.Pi)
+		span := s.End - s.Start
+		if span >= 2*math.Pi-1e-9 {
+			return s.Series, i
+		}
+		start := math.Mod(s.Start, 2*math.Pi)
 		if start < 0 {
 			start += 2 * math.Pi
 		}
-		if end < 0 {
-			end += 2 * math.Pi
+		rel := angle - start
+		if rel < 0 {
+			rel += 2 * math.Pi
 		}
-		if end < start { // the slice wraps past 12 o'clock
-			end += 2 * math.Pi
-			if angle < start {
-				angle += 2 * math.Pi
-			}
-		}
-		if angle >= start && angle <= end {
+		if rel <= span+1e-9 {
 			return s.Series, i
 		}
 	}

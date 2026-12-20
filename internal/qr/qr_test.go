@@ -51,3 +51,35 @@ func TestEncodeTooLong(t *testing.T) {
 		t.Fatalf("214 bytes at medium = %v, want ErrTooLong", err)
 	}
 }
+
+func TestParseLevelNormalizes(t *testing.T) {
+	cases := map[string]Level{
+		"low": Low, "L": Low, " LOW ": Low, "l": Low,
+		"medium": Medium, "M": Medium, "unknown": Medium,
+		"quartile": Quartile, "Q": Quartile,
+		"high": High, "h": High, " HIGH ": High,
+	}
+	for in, want := range cases {
+		if got := ParseLevel(in); got != want {
+			t.Errorf("ParseLevel(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+func TestEncodeInvalidLevel(t *testing.T) {
+	if _, err := Encode([]byte("x"), Level(99)); err != ErrInvalidLevel {
+		t.Fatalf("invalid level error = %v, want ErrInvalidLevel", err)
+	}
+}
+
+func TestUTF8ECIOnlyForValidUTF8(t *testing.T) {
+	if needsUTF8ECI([]byte("ascii")) {
+		t.Fatal("ASCII asked for ECI")
+	}
+	if !needsUTF8ECI([]byte("merhaba dünya")) {
+		t.Fatal("valid UTF-8 did not ask for ECI")
+	}
+	if needsUTF8ECI([]byte{0xFF, 0xFE}) {
+		t.Fatal("invalid UTF-8 was mislabeled as UTF-8")
+	}
+}

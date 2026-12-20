@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -23,7 +24,7 @@ func PrintSupported() bool {
 // a short delay because the viewer may open it asynchronously.
 func PrintPDF(name string, data []byte) error {
 	if len(data) == 0 {
-		return fmt.Errorf("platform: PrintPDF needs PDF data")
+		return errors.New("platform: PrintPDF needs PDF data")
 	}
 	shell := "powershell"
 	if p, err := exec.LookPath("powershell"); err == nil {

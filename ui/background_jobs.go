@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -166,7 +167,7 @@ func OnBackgroundJobResult(fn func(BackgroundJob)) {
 // now. Canceled/finished jobs with the same ID are replaced.
 func ScheduleBackgroundJob(job BackgroundJob) (BackgroundJob, error) {
 	if job.Name == "" {
-		return BackgroundJob{}, fmt.Errorf("ui: background job needs a Name")
+		return BackgroundJob{}, errors.New("ui: background job needs a Name")
 	}
 	now := time.Now()
 	if job.ID == "" {

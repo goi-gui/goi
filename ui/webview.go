@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -225,7 +226,7 @@ func (a *App) webviewURL(src string) (string, error) {
 		return src, nil
 	}
 	if a.assets == nil {
-		return "", fmt.Errorf("web view: goi:// needs an embedded design")
+		return "", errors.New("web view: goi:// needs an embedded design")
 	}
 	rel := strings.TrimLeft(strings.TrimPrefix(src, "goi://"), "/")
 	if a.webviewDir == "" {

@@ -37,6 +37,7 @@ type textRenderer struct {
 	// glyphs of an op, which draw from the image atlas instead of the coverage
 	// one, and emojiData caches their decoded bitmaps by size and glyph.
 	quads     []glyphQuad
+	quadKeys  []glyphQuadKey
 	spans     []glyphSpan
 	placed    []placedGlyph
 	emoji     []emojiQuad
@@ -44,6 +45,15 @@ type textRenderer struct {
 	emojiData map[uint32]emojiBitmap
 
 	gpu *GPU // back-reference for buffers and the atlas library
+}
+
+// glyphQuadKey identifies the atlas entry of one glyph quad, so its slot can
+// be re-read once every op in the frame has finished packing and moving the
+// atlas.
+type glyphQuadKey struct {
+	face *text.Face
+	gid  uint16
+	blur int
 }
 
 // glyphQuad is one rasterized glyph, ready to become an instance. The atlas
@@ -63,10 +73,11 @@ type glyphQuad struct {
 // derived from it. pen is the position the glyph was advanced to, so a shadow
 // can resolve its own (blurred) atlas slot at the same spot.
 type placedGlyph struct {
-	rect [4]float32
-	slot image.Rectangle
+	face *text.Face
 	gid  uint16
 	pen  float64
+	xoff float64
+	yoff float64
 }
 
 // glyphSpan is a text op's range inside textRenderer.quads.
@@ -141,6 +152,7 @@ func (t *textRenderer) prepare(list *paint.List) {
 	atlas.BeginFrame()
 
 	t.quads = t.quads[:0]
+	t.quadKeys = t.quadKeys[:0]
 	t.spans = t.spans[:0]
 	t.emoji = t.emoji[:0]
 	t.emojiSpan = t.emojiSpan[:0]
@@ -152,6 +164,21 @@ func (t *textRenderer) prepare(list *paint.List) {
 		}
 		t.spans = append(t.spans, glyphSpan{start: start, n: n})
 		t.emojiSpan = append(t.emojiSpan, glyphSpan{start: estart, n: en})
+	}
+	// All ops are shaped and every atlas move is done; point each quad at its
+	// final slot before the UVs are built.
+	for i := range t.quadKeys {
+		key := t.quadKeys[i]
+		var slot text.GlyphSlot
+		var ok bool
+		if key.blur > 0 {
+			slot, ok = atlas.ShadowSlot(key.face, key.gid, key.blur)
+		} else {
+			slot, ok = atlas.Slot(key.face, key.gid)
+		}
+		if ok {
+			t.quads[i].slot = slot.Rect
+		}
 	}
 
 	// Any compaction or growth during the pass is finished, so the pixel size
@@ -240,18 +267,31 @@ func (t *textRenderer) shapeOp(op paint.Op, atlas *text.Atlas) (int, int) {
 		}
 		for _, gl := range run.Output.Glyphs {
 			gid := uint16(gl.GlyphID)
-			if slot, ok := atlas.Slot(run.Face, gid); ok {
+			if _, ok := atlas.Slot(run.Face, gid); ok {
 				placed = append(placed, placedGlyph{
-					rect: glyphRect(penX, penY, scale, float64(t.gpu.scale), slot),
-					slot: slot.Rect,
+					face: run.Face,
 					gid:  gid,
 					pen:  penX,
+					xoff: float64(gl.XOffset) / 64 / scale,
+					yoff: -float64(gl.YOffset) / 64 / scale,
 				})
 			}
 			penX += float64(gl.Advance) / 64 / scale
 		}
 	}
 	t.placed = placed
+
+	// Reserve every shadow slot before reading any final rectangle: a later
+	// slot request can compact or grow the atlas, moving entries already placed.
+	for _, sh := range op.TextShadows {
+		blur := int(math.Round(sh.Blur * scale))
+		if blur <= 0 {
+			continue
+		}
+		for _, p := range placed {
+			atlas.ShadowSlot(p.face, p.gid, blur)
+		}
+	}
 
 	// A text shadow is the run offset and painted before the glyphs, so the
 	// glyphs sit on top, exactly as CSS paints text-shadow. Its blur comes from
@@ -263,21 +303,23 @@ func (t *textRenderer) shapeOp(op paint.Op, atlas *text.Atlas) (int, int) {
 		blur := int(math.Round(sh.Blur * scale))
 		scol := rgba(sh.Color)
 		for _, p := range placed {
-			rect := p.rect
-			slot := p.slot
+			var slot text.GlyphSlot
+			var ok bool
 			if blur > 0 {
-				ss, ok := atlas.ShadowSlot(face, p.gid, blur)
-				if !ok {
-					continue
-				}
-				rect = glyphRect(p.pen, penY, scale, float64(t.gpu.scale), ss)
-				slot = ss.Rect
+				slot, ok = atlas.ShadowSlot(p.face, p.gid, blur)
+			} else {
+				slot, ok = atlas.Slot(p.face, p.gid)
 			}
+			if !ok {
+				continue
+			}
+			rect := glyphRect(p.pen+p.xoff, penY+p.yoff, scale, float64(t.gpu.scale), slot)
 			rect[0] += float32(sh.X)
 			rect[1] += float32(sh.Y)
+			t.quadKeys = append(t.quadKeys, glyphQuadKey{face: p.face, gid: p.gid, blur: blur})
 			t.quads = append(t.quads, glyphQuad{
 				rect:    rect,
-				slot:    slot,
+				slot:    slot.Rect,
 				color:   scol,
 				clip:    clip,
 				clipBox: clipBox,
@@ -289,9 +331,14 @@ func (t *textRenderer) shapeOp(op paint.Op, atlas *text.Atlas) (int, int) {
 		}
 	}
 	for _, p := range placed {
+		slot, ok := atlas.Slot(p.face, p.gid)
+		if !ok {
+			continue
+		}
+		t.quadKeys = append(t.quadKeys, glyphQuadKey{face: p.face, gid: p.gid})
 		t.quads = append(t.quads, glyphQuad{
-			rect:    p.rect,
-			slot:    p.slot,
+			rect:    glyphRect(p.pen+p.xoff, penY+p.yoff, scale, float64(t.gpu.scale), slot),
+			slot:    slot.Rect,
 			color:   col,
 			clip:    clip,
 			clipBox: clipBox,
@@ -310,8 +357,8 @@ func (t *textRenderer) placeEmoji(run text.ShapedRun, penX, penY, scale, device 
 	for _, gl := range run.Output.Glyphs {
 		gid := uint16(gl.GlyphID)
 		if e, ok := t.colorGlyph(run.Face, gid); ok {
-			x := deviceRound(penX+float64(e.off.X)/scale, device)
-			y := deviceRound(penY+float64(e.off.Y)/scale, device)
+			x := deviceRound(penX+float64(gl.XOffset)/64/scale+float64(e.off.X)/scale, device)
+			y := deviceRound(penY-float64(gl.YOffset)/64/scale+float64(e.off.Y)/scale, device)
 			t.emoji = append(t.emoji, emojiQuad{
 				rect: [4]float32{
 					float32(x), float32(y),

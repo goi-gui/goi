@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"sync"
@@ -521,7 +522,7 @@ func MustByID[T Node](w *Window, id string) T {
 func Parent[T Node](n Node) (T, error) {
 	var zero T
 	if n == nil || n.Base() == nil {
-		return zero, fmt.Errorf("ui: a nil node has no parent")
+		return zero, errors.New("ui: a nil node has no parent")
 	}
 	p := n.Base().Parent()
 	if p == nil {

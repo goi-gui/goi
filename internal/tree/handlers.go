@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -36,7 +37,7 @@ func (b *Handlers) Set(name string, fn any) error {
 		return fmt.Errorf("goi: no store handler registry to register %q on", name)
 	}
 	if name == "" {
-		return fmt.Errorf("goi: a handler needs a name")
+		return errors.New("goi: a handler needs a name")
 	}
 	v := reflect.ValueOf(fn)
 	if v.Kind() != reflect.Func {
@@ -73,7 +74,7 @@ type HandlerRef struct {
 // CallHandler runs the referenced handler with the arguments setup passes.
 func (h HandlerRef) CallHandler(args []any) (any, error) {
 	if h.Call == nil {
-		return nil, fmt.Errorf("goi: the prop handler is not set")
+		return nil, errors.New("goi: the prop handler is not set")
 	}
 	return h.Call(args)
 }
@@ -676,7 +677,7 @@ func (t *Tree) eventFunc(b *NodeBase, name string, p *syntax.Property) (funcValu
 func (t *Tree) inlineFunc(b *NodeBase, lit *syntax.FuncLit, scopeID string) (funcValue, error) {
 	return funcValue{call: func(args []any) (any, error) {
 		if b == nil {
-			return nil, fmt.Errorf("goi: inline function has no node")
+			return nil, errors.New("goi: inline function has no node")
 		}
 		caps := make([]any, len(lit.Captures))
 		for i, c := range lit.Captures {
@@ -692,7 +693,7 @@ func (t *Tree) inlineFunc(b *NodeBase, lit *syntax.FuncLit, scopeID string) (fun
 		}
 		sc := t.setupScope(lit.Src, scopeID)
 		if sc == nil {
-			return nil, fmt.Errorf("goi: inline functions need the setup build (-tags setup or all)")
+			return nil, errors.New("goi: inline functions need the setup build (-tags setup or all)")
 		}
 		fn, err := sc.Inline(lit, caps, t.inlineProps(b, lit.Src))
 		if err != nil {
@@ -720,7 +721,7 @@ func (t *Tree) callWindowMethod(method string, args []any) {
 	}
 	r := t.Root
 	if r == nil {
-		t.storeErr(fmt.Errorf("goi: window has no root to control"))
+		t.storeErr(errors.New("goi: window has no root to control"))
 		return
 	}
 	boolArg := func() (bool, bool) {
@@ -733,32 +734,32 @@ func (t *Tree) callWindowMethod(method string, args []any) {
 	switch method {
 	case "toggleMaximize":
 		if len(args) != 0 {
-			t.storeErr(fmt.Errorf("goi: window.toggleMaximize takes no arguments"))
+			t.storeErr(errors.New("goi: window.toggleMaximize takes no arguments"))
 			return
 		}
 		r.Maximized.Set(!r.Maximized.Get())
 	case "maximize":
 		b, ok := boolArg()
 		if !ok {
-			t.storeErr(fmt.Errorf("goi: window.maximize takes one bool"))
+			t.storeErr(errors.New("goi: window.maximize takes one bool"))
 			return
 		}
 		r.Maximized.Set(b)
 	case "minimize":
 		if len(args) != 0 {
-			t.storeErr(fmt.Errorf("goi: window.minimize takes no arguments"))
+			t.storeErr(errors.New("goi: window.minimize takes no arguments"))
 			return
 		}
 		r.Minimized.Set(true)
 	case "fullscreen":
 		b, ok := boolArg()
 		if !ok {
-			t.storeErr(fmt.Errorf("goi: window.fullscreen takes one bool"))
+			t.storeErr(errors.New("goi: window.fullscreen takes one bool"))
 			return
 		}
 		r.Fullscreen.Set(b)
 	case "close":
-		t.storeErr(fmt.Errorf("goi: window.close needs a live window"))
+		t.storeErr(errors.New("goi: window.close needs a live window"))
 	default:
 		t.storeErr(fmt.Errorf("goi: window has no method %q", method))
 	}

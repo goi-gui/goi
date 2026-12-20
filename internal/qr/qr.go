@@ -2,11 +2,18 @@
 // scannable Code widgets. It is pure Go and has no external dependencies.
 package qr
 
-import "errors"
+import (
+	"errors"
+	"strings"
+	"unicode/utf8"
+)
 
 // ErrTooLong is returned when the payload does not fit any supported version
 // (versions 1-10) at the requested error correction level.
 var ErrTooLong = errors.New("qr: data too long")
+
+// ErrInvalidLevel is returned when Encode gets a Level outside Low..High.
+var ErrInvalidLevel = errors.New("qr: invalid error correction level")
 
 // Level is a QR error correction level.
 type Level int
@@ -22,12 +29,14 @@ const (
 // ParseLevel maps a design's errorCorrection word (and the short spec letters
 // L/M/Q/H) to a Level. Unknown values fall back to Medium.
 func ParseLevel(s string) Level {
-	switch s {
-	case "low", "L", "l":
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "low", "l":
 		return Low
-	case "quartile", "Q", "q":
+	case "medium", "m":
+		return Medium
+	case "quartile", "q":
 		return Quartile
-	case "high", "H", "h":
+	case "high", "h":
 		return High
 	default:
 		return Medium
@@ -148,19 +157,30 @@ func rsRemainder(data, gen []byte) []byte {
 	return rem
 }
 
+// needsUTF8ECI reports whether data is non-ASCII valid UTF-8, which is what
+// the UTF-8 ECI header should mark.
+func needsUTF8ECI(data []byte) bool {
+	if !utf8.Valid(data) {
+		return false
+	}
+	for _, b := range data {
+		if b >= 0x80 {
+			return true
+		}
+	}
+	return false
+}
+
 // Encode returns the QR module matrix for a payload. The result is size x size
 // in row-major order, where true is a dark module; the quiet zone is not
 // included.
 func Encode(data []byte, level Level) ([][]bool, error) {
-	// Non-ASCII payloads carry an ECI 26 (UTF-8) header so decoders do not
-	// read the bytes as Latin-1.
-	utf8ECI := false
-	for _, b := range data {
-		if b >= 0x80 {
-			utf8ECI = true
-			break
-		}
+	if level < Low || level > High {
+		return nil, ErrInvalidLevel
 	}
+	// Non-ASCII valid UTF-8 payloads carry an ECI 26 header so decoders do not
+	// read the bytes as Latin-1. Invalid UTF-8 bytes are left as raw bytes.
+	utf8ECI := needsUTF8ECI(data)
 	bitsNeeded := func(v int) int {
 		n := 4 + countBits(v) + len(data)*8
 		if utf8ECI {

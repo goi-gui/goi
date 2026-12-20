@@ -3,7 +3,7 @@
 package ui
 
 import (
-	"fmt"
+	"errors"
 	"syscall/js"
 )
 
@@ -15,7 +15,7 @@ func PrintSupported() bool { return true }
 // print it; browsers do not expose a universal print-dialog API for a PDF blob.
 func (w *Window) Print(opt PDFOptions) error {
 	if w == nil || w.app == nil {
-		return fmt.Errorf("ui: print needs a window")
+		return errors.New("ui: print needs a window")
 	}
 	data, err := w.pdfBytes(opt)
 	if err != nil {

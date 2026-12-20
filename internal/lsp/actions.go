@@ -312,12 +312,13 @@ func (l *elementLookup) walk(e *syntax.Element) {
 }
 
 func (l *elementLookup) walkBlock(b *syntax.Block, owner *syntax.Element) {
-	for _, br := range b.Branches {
+	for i := range b.Branches {
+		br := &b.Branches[i]
 		for _, m := range br.Members {
 			switch x := m.(type) {
 			case *syntax.Element:
 				l.parent[x] = owner
-				l.holder[x] = b
+				l.holder[x] = br
 				l.walk(x)
 			case *syntax.Block:
 				l.walkBlock(x, owner)

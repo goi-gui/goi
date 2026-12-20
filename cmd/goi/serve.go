@@ -352,6 +352,7 @@ func (s *devServer) watch() error {
 	if err != nil {
 		return err
 	}
+	defer w.Close()
 	addTree := func(root string) {
 		_ = filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
 			if err != nil {

@@ -17,8 +17,12 @@ const (
 
 // pathAt finds the quoted path the caret is inside: an import's string or a
 // `src: "..."` value. It works on text alone, so it still answers while the
-// closing quote is missing.
+// closing quote is missing, but rejects a caret after the closing quote or in
+// a trailing comment.
 func pathAt(src []byte, off int) (kind pathKind, start, end int, prefix string, ok bool) {
+	if off > len(src) {
+		off = len(src)
+	}
 	lineStart := 0
 	if i := bytes.LastIndexByte(src[:off], '\n'); i >= 0 {
 		lineStart = i + 1
@@ -28,20 +32,37 @@ func pathAt(src []byte, off int) (kind pathKind, start, end int, prefix string, 
 		lineEnd = off + i
 	}
 	open := -1
-	for i := off - 1; i >= lineStart; i-- {
-		if src[i] == '"' {
-			open = i
-			break
+	inString := false
+	for i := lineStart; i < off; i++ {
+		switch src[i] {
+		case '\\':
+			if inString && i+1 < off {
+				i++
+			}
+		case '"':
+			if inString {
+				inString = false
+				open = -1
+			} else {
+				inString = true
+				open = i
+			}
+		case '/':
+			if !inString && i+1 < off && src[i+1] == '/' {
+				return 0, 0, 0, "", false
+			}
 		}
 	}
-	if open < 0 {
+	if !inString || open < 0 {
 		return 0, 0, 0, "", false
 	}
 	before := strings.TrimSpace(string(src[lineStart:open]))
+	fields := strings.Fields(before)
 	switch {
-	case strings.HasPrefix(before, "import"):
+	case len(fields) > 0 && fields[0] == "import":
 		kind = pathImport
-	case strings.HasSuffix(before, "src:"):
+	case len(before) >= len("src:") && strings.HasSuffix(before, "src:") &&
+		(len(before) == len("src:") || !isWordByte(before[len(before)-len("src:")-1])):
 		kind = pathSrc
 	default:
 		return 0, 0, 0, "", false

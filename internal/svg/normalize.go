@@ -243,7 +243,7 @@ func lengthPx(v string) (float64, bool) {
 		i--
 	}
 	num, err := strconv.ParseFloat(strings.TrimSpace(v[:i]), 64)
-	if err != nil || num <= 0 {
+	if err != nil || math.IsNaN(num) || math.IsInf(num, 0) {
 		return 0, false
 	}
 	switch strings.ToLower(strings.TrimSpace(v[i:])) {
@@ -334,10 +334,10 @@ func nestedSVGGroup(e *elem) *elem {
 	y, _ := lengthPx(attr(e, "y"))
 	w, wok := lengthPx(attr(e, "width"))
 	h, hok := lengthPx(attr(e, "height"))
-	if !wok {
+	if !wok || w <= 0 {
 		w = vw
 	}
-	if !hok {
+	if !hok || h <= 0 {
 		h = vh
 	}
 	var transform string
@@ -387,13 +387,19 @@ func expandSymbolUses(root *elem) {
 			}
 		}
 	})
+	active := map[*elem]bool{}
 	var walk func(e *elem)
 	walk = func(e *elem) {
+		if e.name.Local == "symbol" {
+			return
+		}
 		for i, k := range e.kids {
 			if k.name.Local == "use" {
-				if sym := byID[strings.TrimPrefix(attr(k, "href"), "#")]; sym != nil {
+				if sym := byID[strings.TrimPrefix(attr(k, "href"), "#")]; sym != nil && !active[sym] {
+					active[sym] = true
 					e.kids[i] = symbolGroup(k, sym)
 					walk(e.kids[i])
+					delete(active, sym)
 					continue
 				}
 			}
@@ -444,6 +450,7 @@ func rootSize(root *elem) (float64, float64) {
 	}
 	w, wok := lengthPx(attr(root, "width"))
 	h, hok := lengthPx(attr(root, "height"))
+	wok, hok = wok && w > 0, hok && h > 0
 	switch {
 	case wok && hok:
 		return w, h

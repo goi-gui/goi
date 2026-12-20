@@ -505,6 +505,9 @@ func (u *Updater) Install(rel *Release, staged string) error {
 	if rel == nil {
 		return errors.New("update: no release")
 	}
+	if u == nil {
+		u = &Updater{}
+	}
 	if runtime.GOOS == "android" || runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
 		return ErrUnsupported
 	}

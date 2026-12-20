@@ -22,7 +22,7 @@ const (
 func tableWidths(cols []*tree.TableColumn, total float64) []float64 {
 	out := make([]float64, len(cols))
 	fixed := 0.0
-	flex := 0
+	var flexCols []int
 	for i, c := range cols {
 		if f, ok := c.PercentWidth(); ok {
 			out[i] = total * f
@@ -34,8 +34,9 @@ func tableWidths(cols []*tree.TableColumn, total float64) []float64 {
 			fixed += w
 			continue
 		}
-		flex++
+		flexCols = append(flexCols, i)
 	}
+	flex := len(flexCols)
 	if flex == 0 {
 		return out
 	}
@@ -43,18 +44,13 @@ func tableWidths(cols []*tree.TableColumn, total float64) []float64 {
 	if share < tree.TableColumnMin {
 		share = tree.TableColumnMin
 	}
-	last := -1
-	for i := range out {
-		if out[i] == 0 {
-			out[i] = share
-			last = i
-		}
+	for _, i := range flexCols {
+		out[i] = share
 	}
-	if last >= 0 {
-		out[last] = total - fixed - share*float64(flex-1)
-		if out[last] < tree.TableColumnMin {
-			out[last] = tree.TableColumnMin
-		}
+	last := flexCols[flex-1]
+	out[last] = total - fixed - share*float64(flex-1)
+	if out[last] < tree.TableColumnMin {
+		out[last] = tree.TableColumnMin
 	}
 	return out
 }

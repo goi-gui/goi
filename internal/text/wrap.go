@@ -37,45 +37,65 @@ func WrapRanges(s string, maxWidth float64, advance func(string) float64) []Line
 	if s == "" {
 		return []Line{{Text: "", Start: 0, End: 0}}
 	}
-	var out []string
-	for _, para := range strings.Split(s, "\n") {
-		words := strings.Fields(para)
-		if len(words) == 0 {
-			out = append(out, "")
+	var lines []Line
+	paraStart := 0
+	for i := 0; i <= len(s); i++ {
+		if i < len(s) && s[i] != '\n' {
 			continue
 		}
+		para := s[paraStart:i]
+		if strings.TrimSpace(para) == "" {
+			lines = append(lines, Line{Start: paraStart, End: paraStart})
+			paraStart = i + 1
+			continue
+		}
+		type word struct {
+			text       string
+			start, end int
+		}
+		var words []word
+		for j := 0; j < len(para); {
+			for j < len(para) && (para[j] == ' ' || para[j] == '\t' || para[j] == '\r' || para[j] == '\v' || para[j] == '\f') {
+				j++
+			}
+			if j >= len(para) {
+				break
+			}
+			k := j
+			for k < len(para) && !(para[k] == ' ' || para[k] == '\t' || para[k] == '\r' || para[k] == '\v' || para[k] == '\f') {
+				k++
+			}
+			words = append(words, word{text: para[j:k], start: paraStart + j, end: paraStart + k})
+			j = k
+		}
 		line := ""
+		lineStart, lineEnd := 0, 0
+		appendLine := func(text string, start, end int) {
+			lines = append(lines, Line{Text: text, Start: start, End: end})
+		}
 		for _, w := range words {
 			switch {
 			case line == "":
-				line = w
-			case advance(line+" "+w) <= maxWidth:
-				line += " " + w
+				line, lineStart, lineEnd = w.text, w.start, w.end
+			case advance(line+" "+w.text) <= maxWidth:
+				line += " " + w.text
+				lineEnd = w.end
 			default:
-				out = append(out, line)
-				line = w
+				appendLine(line, lineStart, lineEnd)
+				line, lineStart, lineEnd = w.text, w.start, w.end
 			}
-			// A single word can still be wider than the column.
 			for advance(line) > maxWidth && len([]rune(line)) > 1 {
 				head, tail := splitToWidth(line, maxWidth, advance)
-				out = append(out, head)
+				appendLine(head, lineStart, lineStart+len(head))
+				lineStart += len(head)
 				line = tail
+				lineEnd = lineStart + len(line)
 			}
 		}
-		out = append(out, line)
-	}
-	// Word wrapping drops whitespace, so find each line in the source in order;
-	// that keeps the offsets exact for ordinary prose and never runs backwards.
-	lines := make([]Line, 0, len(out))
-	from := 0
-	for _, text := range out {
-		idx := strings.Index(s[from:], text)
-		if idx < 0 {
-			idx = 0
+		if line != "" {
+			appendLine(line, lineStart, lineEnd)
 		}
-		start := from + idx
-		lines = append(lines, Line{Text: text, Start: start, End: start + len(text)})
-		from = start + len(text)
+		paraStart = i + 1
 	}
 	return lines
 }

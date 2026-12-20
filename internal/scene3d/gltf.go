@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -112,7 +113,7 @@ func LoadGLTF(data []byte, loadURI func(uri string) ([]byte, error)) (*Model, er
 			typ := binary.LittleEndian.Uint32(data[off+4 : off+8])
 			off += 8
 			if n < 0 || off+n > len(data) {
-				return nil, fmt.Errorf("scene3d: glb chunk out of range")
+				return nil, errors.New("scene3d: glb chunk out of range")
 			}
 			if typ == 0x4E4F534A && !haveJSON {
 				jsonBytes = data[off : off+n]
@@ -137,7 +138,7 @@ func LoadGLTF(data []byte, loadURI func(uri string) ([]byte, error)) (*Model, er
 		if strings.HasPrefix(uri, "data:") {
 			i := strings.Index(uri, ";base64,")
 			if i < 0 {
-				return nil, fmt.Errorf("scene3d: gltf: unsupported data URI")
+				return nil, errors.New("scene3d: gltf: unsupported data URI")
 			}
 			return base64.StdEncoding.DecodeString(uri[i+len(";base64,"):])
 		}
@@ -213,6 +214,9 @@ func LoadGLTF(data []byte, loadURI func(uri string) ([]byte, error)) (*Model, er
 		cs := compSize(a.ComponentType)
 		if nc == 0 || cs == 0 || a.Count < 0 {
 			return nil, 0, fmt.Errorf("scene3d: gltf accessor %d has unsupported type", accIndex)
+		}
+		if a.Count > maxModelIndices || a.Count > 0 && nc > maxModelIndices/a.Count {
+			return nil, 0, fmt.Errorf("scene3d: gltf accessor %d is too large", accIndex)
 		}
 		if a.BufferView == nil {
 			return make([]float64, a.Count*nc), nc, nil
@@ -333,9 +337,12 @@ func LoadGLTF(data []byte, loadURI func(uri string) ([]byte, error)) (*Model, er
 			if !ok {
 				return nil, fmt.Errorf("scene3d: gltf mesh %d primitive %d has no POSITION", mi, pi)
 			}
-			pos, _, err := readFloats(posIdx)
+			pos, posComp, err := readFloats(posIdx)
 			if err != nil {
 				return nil, err
+			}
+			if posComp != 3 {
+				return nil, fmt.Errorf("scene3d: gltf POSITION must be VEC3, got %d components", posComp)
 			}
 			count := len(pos) / 3
 			if count == 0 {
@@ -395,8 +402,8 @@ func LoadGLTF(data []byte, loadURI func(uri string) ([]byte, error)) (*Model, er
 				}
 				idx = make([]uint32, len(vals))
 				for i, f := range vals {
-					if f < 0 || int(f) >= count {
-						return nil, fmt.Errorf("scene3d: gltf index %d out of range", int(f))
+					if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) || f < 0 || f >= float64(count) {
+						return nil, fmt.Errorf("scene3d: gltf index %v is invalid", f)
 					}
 					idx[i] = uint32(f)
 				}
@@ -423,7 +430,7 @@ func LoadGLTF(data []byte, loadURI func(uri string) ([]byte, error)) (*Model, er
 			return fmt.Errorf("scene3d: gltf node %d out of range", node)
 		}
 		if depth > 64 || visiting[node] {
-			return fmt.Errorf("scene3d: gltf node hierarchy is cyclic or too deep")
+			return errors.New("scene3d: gltf node hierarchy is cyclic or too deep")
 		}
 		visiting[node] = true
 		defer delete(visiting, node)
@@ -490,7 +497,7 @@ func LoadGLTF(data []byte, loadURI func(uri string) ([]byte, error)) (*Model, er
 		}
 	}
 	if len(model.Parts) == 0 {
-		return nil, fmt.Errorf("scene3d: gltf has no triangle geometry")
+		return nil, errors.New("scene3d: gltf has no triangle geometry")
 	}
 	model.ComputeBounds()
 	return &model, nil

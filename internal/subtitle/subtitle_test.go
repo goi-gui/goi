@@ -83,3 +83,52 @@ func TestAt(t *testing.T) {
 		t.Errorf("At(nil) = %q", got)
 	}
 }
+
+// TestParseMalformedClockDoesNotPanic: a damaged clock with an empty side or a
+// non-finite number is skipped, never allowed to crash the player.
+func TestParseMalformedClockDoesNotPanic(t *testing.T) {
+	docs := []string{
+		"1\n00:00:01,000 -->\nbroken\n",
+		"1\n-->\nbroken\n",
+		"1\nNaN:00 --> 00:01\nbroken\n",
+		"1\nInf --> 00:01\nbroken\n",
+		"1\n00:00:01,000 --> 1e99:00\nbroken\n",
+	}
+	for _, doc := range docs {
+		if _, err := Parse([]byte(doc)); err != ErrEmpty {
+			t.Errorf("Parse(%q) = %v, want ErrEmpty", doc, err)
+		}
+	}
+}
+
+func TestParseWhitespaceSeparator(t *testing.T) {
+	doc := "1\n00:00:01,000 --> 00:00:02,000\nfirst\n   \t\n2\n00:00:03,000 --> 00:00:04,000\nsecond\n"
+	cues, err := Parse([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cues) != 2 || cues[0].Text != "first" || cues[1].Text != "second" {
+		t.Fatalf("cues = %+v", cues)
+	}
+}
+
+// TestAtOverlappingCues: cues may overlap, so the lookup cannot rely on End
+// being sorted; the latest active cue wins and an earlier long cue is still
+// found under a short one that has already ended.
+func TestAtOverlappingCues(t *testing.T) {
+	cues := []Cue{
+		{Start: 0, End: 5 * time.Second, Text: "long"},
+		{Start: time.Second, End: 2 * time.Second, Text: "short"},
+	}
+	cases := map[time.Duration]string{
+		500 * time.Millisecond:  "long",
+		1500 * time.Millisecond: "short",
+		3 * time.Second:         "long",
+		5 * time.Second:         "",
+	}
+	for at, want := range cases {
+		if got := At(cues, at); got != want {
+			t.Errorf("At(%v) = %q, want %q", at, got, want)
+		}
+	}
+}

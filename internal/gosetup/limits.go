@@ -26,7 +26,11 @@ var setupReserved = map[string]bool{
 	"goiUnmount": true, "goiBeforeMount": true, "goiFlush": true, "goiSetProps": true, "goiStore": true, "goiSync": true,
 	"goiVarargs": true, "goiVar": true, "goiResult": true,
 	"goiInline": true, "goiIndex": true, "goiCap": true, "goiPropsArg": true,
-	"effect": true,
+	"effect": true, "setProps": true, "syncProps": true, "syncStore": true,
+	"flush": true, "flushLocal": true, "rawCall": true, "setupCall": true, "inline": true,
+	"goiProps": true, "goiNode": true, "goiWindow": true, "goiRouter": true, "goiBridge": true,
+	"GoiNewSetup": true, "goiCurrentProps": true, "goiCurrentStore": true,
+	"goiCurrentMethods": true, "goiMethods": true, "goiSyncStore": true,
 }
 
 // CheckSetup reports declarations the design cannot express: a lifecycle hook

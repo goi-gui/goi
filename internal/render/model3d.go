@@ -4,6 +4,7 @@ package render
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"unsafe"
@@ -93,6 +94,7 @@ type modelMeshGPU struct {
 type modelTexture struct {
 	tex  *wgpu.Texture
 	view *wgpu.TextureView
+	gen  int
 }
 
 type modelRenderer struct {
@@ -247,7 +249,7 @@ func (m *modelRenderer) meshGPU(mesh *scene3d.Mesh) (*modelMeshGPU, error) {
 		return gm, nil
 	}
 	if len(mesh.Vertices) == 0 || len(mesh.Indices) == 0 {
-		return nil, fmt.Errorf("model3d: mesh has no geometry")
+		return nil, errors.New("model3d: mesh has no geometry")
 	}
 	type gpuVertex struct {
 		Pos    [3]float32
@@ -327,18 +329,26 @@ func (m *modelRenderer) meshGPU(mesh *scene3d.Mesh) (*modelMeshGPU, error) {
 		}
 	}
 	gm := &modelMeshGPU{vertexBuffer: vb, indexBuffer: ib, indexCount: uint32(len(mesh.Indices)), wireBuffer: wb, wireCount: uint32(len(lines))}
-	// Keep the cache bounded so dynamic models do not leak GPU buffers forever.
-	if len(m.meshes) >= 128 {
-		for k, old := range m.meshes {
-			releaseModelMesh(old)
-			delete(m.meshes, k)
-			if len(m.meshes) < 64 {
-				break
-			}
-		}
-	}
 	m.meshes[mesh] = gm
 	return gm, nil
+}
+
+// trimMeshes bounds the mesh cache, keeping every mesh the current draw uses so
+// eviction never frees a buffer before the frame that references it is done.
+func (m *modelRenderer) trimMeshes(keep map[*scene3d.Mesh]bool) {
+	if len(m.meshes) < 128 {
+		return
+	}
+	for k, old := range m.meshes {
+		if keep[k] {
+			continue
+		}
+		releaseModelMesh(old)
+		delete(m.meshes, k)
+		if len(m.meshes) < 64 {
+			break
+		}
+	}
 }
 
 func releaseModelMesh(m *modelMeshGPU) {
@@ -360,8 +370,16 @@ func (m *modelRenderer) textureFor(d *img.Data) (*wgpu.TextureView, error) {
 	if d == nil || d.W <= 0 || d.H <= 0 || len(d.Pix) < d.W*d.H*4 {
 		return m.whiteView, nil
 	}
-	if t := m.textures[d]; t != nil {
+	if t := m.textures[d]; t != nil && t.gen == d.Gen {
 		return t.view, nil
+	} else if t != nil {
+		if t.view != nil {
+			t.view.Release()
+		}
+		if t.tex != nil {
+			t.tex.Release()
+		}
+		delete(m.textures, d)
 	}
 	tex, err := m.g.device.CreateTexture(&wgpu.TextureDescriptor{
 		Label: "model3d-texture", Size: wgpu.Extent3D{Width: uint32(d.W), Height: uint32(d.H), DepthOrArrayLayers: 1},
@@ -386,7 +404,7 @@ func (m *modelRenderer) textureFor(d *img.Data) (*wgpu.TextureView, error) {
 		tex.Release()
 		return nil, fmt.Errorf("model3d texture write: %w", err)
 	}
-	t := &modelTexture{tex: tex, view: view}
+	t := &modelTexture{tex: tex, view: view, gen: d.Gen}
 	m.textures[d] = t
 	return view, nil
 }
@@ -425,10 +443,10 @@ func (m *modelRenderer) release() {
 // update uniforms and draw.
 func (g *GPU) RenderModel3D(model *scene3d.Model, pixelW, pixelH int, camera scene3d.OrbitCamera, opts Model3DRenderOptions) (*image.RGBA, error) {
 	if g == nil || g.closed {
-		return nil, fmt.Errorf("render: renderer is closed")
+		return nil, errors.New("render: renderer is closed")
 	}
 	if model == nil || len(model.Parts) == 0 {
-		return nil, fmt.Errorf("model3d: no model geometry")
+		return nil, errors.New("model3d: no model geometry")
 	}
 	if pixelW <= 0 || pixelH <= 0 {
 		return nil, fmt.Errorf("model3d: size must be positive, got %dx%d", pixelW, pixelH)
@@ -527,6 +545,7 @@ func (g *GPU) RenderModel3D(model *scene3d.Model, pixelW, pixelH int, camera sce
 		pipeline  *wgpu.RenderPipeline
 	}
 	draws := make([]drawRes, 0, len(visible))
+	keepMeshes := make(map[*scene3d.Mesh]bool, len(visible))
 	cleanupDraws := func() {
 		for _, d := range draws {
 			if d.bindGroup != nil {
@@ -547,6 +566,7 @@ func (g *GPU) RenderModel3D(model *scene3d.Model, pixelW, pixelH int, camera sce
 		if err != nil {
 			return nil, err
 		}
+		keepMeshes[part.Mesh] = true
 		texView, err := m.textureFor(part.Mesh.Material.Texture)
 		if err != nil {
 			return nil, err
@@ -644,6 +664,7 @@ func (g *GPU) RenderModel3D(model *scene3d.Model, pixelW, pixelH int, camera sce
 	if _, err := g.queue.Submit(cmdBuf); err != nil {
 		return nil, fmt.Errorf("model3d submit: %w", err)
 	}
+	m.trimMeshes(keepMeshes)
 	return g.readbackModel3D(tex, pixelW, pixelH)
 }
 

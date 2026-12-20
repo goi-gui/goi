@@ -2,6 +2,7 @@ package update
 
 import (
 	"archive/zip"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -113,7 +114,7 @@ func extractAppBundleZip(zipPath, destDir string) (string, error) {
 		}
 	}
 	if appName == "" {
-		return "", fmt.Errorf("update: bundle zip has no top-level .app directory")
+		return "", errors.New("update: bundle zip has no top-level .app directory")
 	}
 	return filepath.Join(destAbs, appName), nil
 }

@@ -9,6 +9,7 @@ package platform
 // resize edges, size limits) keep their state and draw nothing.
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
@@ -125,7 +126,7 @@ func New(title string, width, height int, decorated bool) (*Window, error) {
 		msg.Get("style").Set("padding", "24px")
 		msg.Get("style").Set("color", "#333")
 		doc.Get("body").Call("appendChild", msg)
-		return nil, fmt.Errorf("platform: this browser has no WebGPU")
+		return nil, errors.New("platform: this browser has no WebGPU")
 	}
 
 	p := &Window{

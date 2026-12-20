@@ -177,7 +177,7 @@ func formatSetup(code string) string {
 	}
 	out, err := format.Source([]byte("package setup\n\n" + body + "\n"))
 	if err != nil {
-		return strings.TrimRight(code, "\n")
+		return strings.Trim(dedent(code), "\n")
 	}
 	text := string(out)
 	if i := strings.Index(text, "\n\n"); i >= 0 {

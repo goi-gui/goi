@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -35,12 +36,12 @@ type CaptureOptions struct {
 // dirty, shaders are synced, and debug overlays follow the arguments.
 func (w *Window) captureDisplayList(opt CaptureOptions) (*paint.List, *gpuDriver, float64, float64, float32, error) {
 	if w == nil || w.app == nil || w.tree == nil || w.tree.Root == nil {
-		return nil, nil, 0, 0, 0, fmt.Errorf("ui: screenshot needs a window")
+		return nil, nil, 0, 0, 0, errors.New("ui: screenshot needs a window")
 	}
 	a := w.app
 	d, ok := a.driver.(*gpuDriver)
 	if !ok || d == nil || d.win == nil {
-		return nil, nil, 0, 0, 0, fmt.Errorf("ui: screenshot needs a live window")
+		return nil, nil, 0, 0, 0, errors.New("ui: screenshot needs a live window")
 	}
 	lw, lh := d.windowLogicalW(), d.windowLogicalH()
 	scale := maxScale(d.pendingScale)
@@ -48,7 +49,7 @@ func (w *Window) captureDisplayList(opt CaptureOptions) (*paint.List, *gpuDriver
 		scale = float32(opt.Scale)
 	}
 	if lw <= 0 || lh <= 0 || d.pendingW <= 0 || d.pendingH <= 0 {
-		return nil, nil, 0, 0, 0, fmt.Errorf("ui: window has no size yet")
+		return nil, nil, 0, 0, 0, errors.New("ui: window has no size yet")
 	}
 	if kind, dirty := w.tree.Root.Base().Dirty(); dirty && kind == tree.DirtyLayout {
 		d.engine.Layout(w.tree.Root, lw, lh)
@@ -157,7 +158,7 @@ func (w *Window) Capture(opt CaptureOptions) (*image.RGBA, error) {
 		y1 = pixelH
 	}
 	if x1 <= x0 || y1 <= y0 {
-		return nil, fmt.Errorf("ui: capture region is outside the window")
+		return nil, errors.New("ui: capture region is outside the window")
 	}
 	out := image.NewRGBA(image.Rect(0, 0, x1-x0, y1-y0))
 	for y := y0; y < y1; y++ {
@@ -216,7 +217,7 @@ func convertCapture16(src *image.RGBA, cs ColorSpace) *image.NRGBA64 {
 // path; default Capture/Screenshot stay SDR 8-bit sRGB.
 func (w *Window) Capture16(opt CaptureOptions) (*image.NRGBA64, error) {
 	if opt.Region != nil {
-		return nil, fmt.Errorf("ui: Capture16 does not combine Region; crop the 16-bit result instead")
+		return nil, errors.New("ui: Capture16 does not combine Region; crop the 16-bit result instead")
 	}
 	cs := opt.ColorSpace
 	if cs == "" {

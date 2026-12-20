@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 )
@@ -35,16 +36,16 @@ type effects struct {
 // as by the editor.
 func (e *effects) register(fn func(), deps ...any) error {
 	if fn == nil {
-		return fmt.Errorf("effect needs a function")
+		return errors.New("effect needs a function")
 	}
 	if len(deps) == 0 {
-		return fmt.Errorf("effect needs at least one dependency, written as &name")
+		return errors.New("effect needs at least one dependency, written as &name")
 	}
 	entry := &effect{fn: fn}
 	for _, d := range deps {
 		v := reflect.ValueOf(d)
 		if !v.IsValid() || v.Kind() != reflect.Pointer || v.IsNil() {
-			return fmt.Errorf("effect dependencies are addresses: write &name")
+			return errors.New("effect dependencies are addresses: write &name")
 		}
 		entry.deps = append(entry.deps, &effectDep{ptr: v, last: v.Elem().Interface()})
 	}

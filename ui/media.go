@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -223,7 +224,7 @@ func (a *App) loadMedia(tr *tree.Tree) {
 // and remembered for the run; every other src is already a path or a URL.
 func (a *App) resolveMedia(src string) (string, error) {
 	if src == "" {
-		return "", fmt.Errorf("ui: empty src")
+		return "", errors.New("ui: empty src")
 	}
 	if media.IsURL(src) || filepath.IsAbs(src) {
 		return src, nil

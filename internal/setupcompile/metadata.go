@@ -63,22 +63,8 @@ func NativeMetadata(code string) (values, funcs []string, hooks bool) {
 				if !ok {
 					continue
 				}
-				funcValue := false
-				if _, ok := vs.Type.(*ast.FuncType); ok {
-					funcValue = true
-				}
-				for _, v := range vs.Values {
-					switch id := v.(type) {
-					case *ast.FuncLit:
-						funcValue = true
-					case *ast.Ident:
-						if funcSet[id.Name] {
-							funcValue = true
-						}
-					}
-				}
-				if funcValue {
-					for _, name := range vs.Names {
+				for i, name := range vs.Names {
+					if funcValueAt(vs, i, func(n string) bool { return funcSet[n] }) {
 						funcSet[name.Name] = true
 					}
 				}
@@ -96,4 +82,23 @@ func NativeMetadata(code string) (values, funcs []string, hooks bool) {
 	}
 	sort.Strings(funcs)
 	return values, funcs, hooks
+}
+
+// funcValueAt reports whether the i-th declared name in a var spec holds a
+// function. A multi-name spec maps its initializers positionally, so one
+// function initializer does not mark its scalar siblings.
+func funcValueAt(vs *ast.ValueSpec, i int, isFunc func(string) bool) bool {
+	if _, ok := vs.Type.(*ast.FuncType); ok {
+		return true
+	}
+	if len(vs.Values) != len(vs.Names) || i >= len(vs.Values) {
+		return false
+	}
+	switch x := vs.Values[i].(type) {
+	case *ast.FuncLit:
+		return true
+	case *ast.Ident:
+		return isFunc(x.Name)
+	}
+	return false
 }

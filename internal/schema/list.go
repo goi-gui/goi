@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"errors"
 	"fmt"
 	"math"
 
@@ -40,16 +41,16 @@ func ListItem(elem ValueType, v syntax.Value) (any, error) {
 		if n, ok := v.(*syntax.Number); ok {
 			return n.Val, nil
 		}
-		return nil, fmt.Errorf("expected a number")
+		return nil, errors.New("expected a number")
 	case TypeCoords:
 		list, ok := v.(*syntax.List)
 		if !ok || len(list.Items) != 2 {
-			return nil, fmt.Errorf("expected [lon, lat]")
+			return nil, errors.New("expected [lon, lat]")
 		}
 		lon, ok1 := list.Items[0].(*syntax.Number)
 		lat, ok2 := list.Items[1].(*syntax.Number)
 		if !ok1 || !ok2 {
-			return nil, fmt.Errorf("expected [lon, lat]")
+			return nil, errors.New("expected [lon, lat]")
 		}
 		return Coord{lon.Val, lat.Val}, nil
 	case TypeColor:
@@ -92,12 +93,12 @@ func ListItem(elem ValueType, v syntax.Value) (any, error) {
 			}
 			return ListColor{Color: rgba, Alpha: 255}, nil
 		}
-		return nil, fmt.Errorf("expected a colour or a theme role")
+		return nil, errors.New("expected a colour or a theme role")
 	default:
 		if txt, ok := literalText(v); ok {
 			return txt, nil
 		}
-		return nil, fmt.Errorf("expected a string")
+		return nil, errors.New("expected a string")
 	}
 }
 

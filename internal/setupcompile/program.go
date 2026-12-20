@@ -47,6 +47,7 @@ func ProgramSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	if err != nil {
 		return "", err
 	}
+	writesStore := StoreWrites(body)
 	var consts, types, varDecls []programDecl
 	var typeNames []string
 	var funcs, methods []*ast.FuncDecl
@@ -158,8 +159,10 @@ func ProgramSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	for _, name := range taken {
 		// The factory below uses these names for its own locals.
 		switch name {
-		case "goiSetup", "goiNewSetup", "goiBridge", "GoiNewSetup", "value", "call", "goiName", "goiArgs", "goiRest", "goiArg",
-			"goiBeforeMount", "goiMount", "goiUnmount", "goiFlush", "goiSetProps", "goiSyncStore",
+		case "goiSetup", "goiNewSetup", "goiBridge", "GoiNewSetup", "value", "call", "setProps", "syncProps", "syncStore",
+			"flush", "flushLocal", "rawCall", "setupCall", "inline", "goiProps", "goiStore", "goiNode", "goiWindow", "goiRouter",
+			"goiName", "goiArgs", "goiRest", "goiArg", "goiVarargs", "goiVar", "goiResult", "goiInline", "goiIndex", "goiCap",
+			"goiPropsArg", "goiBeforeMount", "goiMount", "goiUnmount", "goiFlush", "goiSetProps", "goiSyncStore",
 			"goiCurrentProps", "goiCurrentStore", "goiCurrentMethods", "goiMethods":
 			return "", fmt.Errorf("setup name %s collides with the generated program", name)
 		}
@@ -203,7 +206,7 @@ func ProgramSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		}
 	}
 
-	vis := storesVisible(stores, st.Src)
+	vis := StoresVisible(stores, st.Src)
 	parts := gosetup.ProgramParts(vis, shapes, st.Props, storePkg)
 	var captureTypes []syntax.Type
 	for _, lit := range inlines {
@@ -293,7 +296,9 @@ func ProgramSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString("for k, v := range m { " + storePkg + ".Set(k, v) }\n")
 		b.WriteString("}\n")
 		b.WriteString("call := func(name string, args []any) (any, error) {\n")
-		b.WriteString("flushLocal()\n")
+		if writesStore {
+			b.WriteString("flushLocal()\n")
+		}
 		b.WriteString("v, err := " + storePkg + ".Call(name, args...)\n")
 		b.WriteString("syncStore()\n")
 		b.WriteString("return v, err\n")
@@ -413,7 +418,7 @@ func ProgramSource(st syntax.Setup, body string, imports []gosetup.Import, store
 	}
 	b.WriteString("}\nreturn nil, nil\n}\n")
 	b.WriteString("setupCall := rawCall\n")
-	if len(vis) > 0 {
+	if len(vis) > 0 && writesStore {
 		b.WriteString("setupCall = func(goiName string, goiArgs []any) (any, error) {\n")
 		b.WriteString("v, err := rawCall(goiName, goiArgs)\nflushLocal()\nreturn v, err\n}\n")
 	}
@@ -460,7 +465,7 @@ func ProgramSource(st syntax.Setup, body string, imports []gosetup.Import, store
 		b.WriteString("}\nreturn nil, nil\n}\n")
 		fields += "Inline: inline, "
 	}
-	if len(vis) > 0 {
+	if len(vis) > 0 && writesStore {
 		for _, h := range []struct{ name, local string }{
 			{"onBeforeMount", "goiBeforeMount"},
 			{"onMount", "goiMount"},
@@ -878,22 +883,8 @@ func FunctionValues(code string) (map[string]bool, error) {
 				if !ok {
 					continue
 				}
-				funcValue := false
-				if _, ok := vs.Type.(*ast.FuncType); ok {
-					funcValue = true
-				}
-				for _, v := range vs.Values {
-					switch x := v.(type) {
-					case *ast.FuncLit:
-						funcValue = true
-					case *ast.Ident:
-						if known[x.Name] {
-							funcValue = true
-						}
-					}
-				}
-				if funcValue {
-					for _, n := range vs.Names {
+				for i, n := range vs.Names {
+					if funcValueAt(vs, i, func(name string) bool { return known[name] }) {
 						out[n.Name] = true
 						known[n.Name] = true
 					}

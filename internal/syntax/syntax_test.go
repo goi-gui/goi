@@ -1705,3 +1705,19 @@ func TestParseFuncLit(t *testing.T) {
 		t.Fatalf("body = %q", lit.Body)
 	}
 }
+
+// TestParseSubtractionAfterIndex: `items[0]-1` is subtraction, not a negative
+// number stuck to the index.
+func TestParseSubtractionAfterIndex(t *testing.T) {
+	f, diag := Parse([]byte(`A { width: items[0]-1 }`))
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	v, ok := f.Root.Prop("width").Value.(*Binary)
+	if !ok || v.Op != "-" {
+		t.Fatalf("width value = %T %+v, want a subtraction", f.Root.Prop("width").Value, f.Root.Prop("width").Value)
+	}
+	if _, ok := v.Right.(*Number); !ok || v.Right.(*Number).Val != 1 {
+		t.Fatalf("right operand = %#v, want 1", v.Right)
+	}
+}

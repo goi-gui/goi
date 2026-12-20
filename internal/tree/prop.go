@@ -1,7 +1,7 @@
 package tree
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -833,7 +833,7 @@ func ListItems[T comparable](elem schema.ValueType, items []syntax.Value) ([]T, 
 		}
 		typed, ok := v.(T)
 		if !ok {
-			return nil, fmt.Errorf("unexpected list item")
+			return nil, errors.New("unexpected list item")
 		}
 		out = append(out, typed)
 	}

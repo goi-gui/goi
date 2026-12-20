@@ -57,7 +57,7 @@ func PluralCategory(lang string, n float64) string {
 		return "many"
 	case "cs", "sk":
 		if !integer {
-			return "other"
+			return "many"
 		}
 		switch {
 		case i == 1:
@@ -68,7 +68,7 @@ func PluralCategory(lang string, n float64) string {
 		return "other"
 	case "lt":
 		if !integer {
-			return "other"
+			return "many"
 		}
 		switch {
 		case i%10 == 1 && (i%100 < 11 || i%100 > 19):
@@ -89,7 +89,7 @@ func PluralCategory(lang string, n float64) string {
 		}
 		return "other"
 	case "fr", "pt":
-		if n == 0 || n == 1 {
+		if i == 0 || i == 1 {
 			return "one"
 		}
 		return "other"
@@ -109,11 +109,12 @@ func (b *Bundle) LookupPlural(lang, fallback, key string, n float64) (string, bo
 	if b == nil {
 		return "", false
 	}
-	category := PluralCategory(lang, n)
-	if category != "other" {
+	if category := PluralCategory(lang, n); category != "other" {
 		if s, ok := b.lookup(lang, key+"."+category); ok {
 			return s, true
 		}
+	}
+	if category := PluralCategory(fallback, n); category != "other" {
 		if s, ok := b.lookup(fallback, key+"."+category); ok {
 			return s, true
 		}

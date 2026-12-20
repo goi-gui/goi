@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"errors"
 	"fmt"
 )
 
@@ -33,7 +34,7 @@ func surfaceKindFor(driver string) (SurfaceKind, bool) {
 // depends on the video driver SDL selected, not on a build tag.
 func (p *Window) SurfaceHandles() (display, window uintptr, kind SurfaceKind, err error) {
 	if p.win == nil {
-		return 0, 0, 0, fmt.Errorf("platform: window is not open")
+		return 0, 0, 0, errors.New("platform: window is not open")
 	}
 	driver := sdlVideoDriver()
 	kind, ok := surfaceKindFor(driver)
@@ -44,31 +45,31 @@ func (p *Window) SurfaceHandles() (display, window uintptr, kind SurfaceKind, er
 	case SurfaceWayland:
 		disp, surf := sdlWaylandHandles(p.win)
 		if disp == nil || surf == nil {
-			return 0, 0, 0, fmt.Errorf("platform: SDL returned nil wayland handles")
+			return 0, 0, 0, errors.New("platform: SDL returned nil wayland handles")
 		}
 		return uintptr(disp), uintptr(surf), kind, nil
 	case SurfaceX11:
 		disp, id := sdlX11Handles(p.win)
 		if disp == nil || id == 0 {
-			return 0, 0, 0, fmt.Errorf("platform: SDL returned nil x11 handles")
+			return 0, 0, 0, errors.New("platform: SDL returned nil x11 handles")
 		}
 		return uintptr(disp), id, kind, nil
 	case SurfaceWin32:
 		inst, hwnd := sdlWin32Handles(p.win)
 		if hwnd == nil {
-			return 0, 0, 0, fmt.Errorf("platform: SDL returned a nil win32 window")
+			return 0, 0, 0, errors.New("platform: SDL returned a nil win32 window")
 		}
 		return uintptr(inst), uintptr(hwnd), kind, nil
 	case SurfaceMetal:
 		layer := sdlMetalLayer(p.win)
 		if layer == nil {
-			return 0, 0, 0, fmt.Errorf("platform: SDL returned a nil metal layer")
+			return 0, 0, 0, errors.New("platform: SDL returned a nil metal layer")
 		}
 		return 0, uintptr(layer), kind, nil
 	case SurfaceAndroid:
 		nativeWindow := sdlAndroidWindow(p.win)
 		if nativeWindow == nil {
-			return 0, 0, 0, fmt.Errorf("platform: SDL returned a nil Android window")
+			return 0, 0, 0, errors.New("platform: SDL returned a nil Android window")
 		}
 		return 0, uintptr(nativeWindow), kind, nil
 	}

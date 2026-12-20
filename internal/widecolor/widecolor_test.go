@@ -9,8 +9,8 @@ func TestColorSpacesAndTransfer(t *testing.T) {
 	// sRGB white stays D65 white in every space.
 	for _, c := range []RGB{{1, 1, 1}, {0.5, 0.5, 0.5}} {
 		p := SRGBToP3(c)
-		if !closeRGB(p, RGB{vecRound(c.R), vecRound(c.G), vecRound(c.B)}) && math.Abs(p.R-p.G) > 0.03 {
-			t.Errorf("gray sRGB->P3 = %+v", p)
+		if !closeRGB(p, c) {
+			t.Errorf("gray sRGB->P3 = %+v, want %+v", p, c)
 		}
 		back := P3ToSRGB(p)
 		if math.Abs(back.R-c.R) > 1e-5 || math.Abs(back.G-c.G) > 1e-5 || math.Abs(back.B-c.B) > 1e-5 {
@@ -58,4 +58,23 @@ func TestColorSpacesAndTransfer(t *testing.T) {
 func closeRGB(a, b RGB) bool {
 	return math.Abs(a.R-b.R) < 1e-9 && math.Abs(a.G-b.G) < 1e-9 && math.Abs(a.B-b.B) < 1e-9
 }
-func vecRound(v float64) float64 { return v }
+
+func TestNonFiniteTransfer(t *testing.T) {
+	if got := LinearToSRGB(math.NaN()); got != 0 {
+		t.Fatalf("LinearToSRGB(NaN) = %v, want 0", got)
+	}
+	if got := LinearToSRGB(math.Inf(1)); got != 1 {
+		t.Fatalf("LinearToSRGB(+Inf) = %v, want 1", got)
+	}
+}
+
+func TestHDRHeadroomSurvivesMatrix(t *testing.T) {
+	p := P3ToSRGB(RGB{2, 2, 2})
+	if p.R <= 1 || p.G <= 1 || p.B <= 1 {
+		t.Fatalf("P3ToSRGB clipped HDR white: %+v", p)
+	}
+	r := Rec2020ToSRGB(RGB{2, 2, 2})
+	if r.R <= 1 || r.G <= 1 || r.B <= 1 {
+		t.Fatalf("Rec2020ToSRGB clipped HDR white: %+v", r)
+	}
+}

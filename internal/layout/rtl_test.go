@@ -318,3 +318,25 @@ func TestRTLCarouselStartsOnTheRight(t *testing.T) {
 		t.Fatalf("RTL carousel scroll shift = %v, want the right edge shown at offset 0", shiftX)
 	}
 }
+
+func TestRTLGridStartAlignment(t *testing.T) {
+	tr, diag := tree.BuildSource([]byte(`Window {
+	direction: rtl
+	Grid {
+		width: 300
+		columns: 2
+		spacing: 10
+		Rectangle { id: narrow width: 40 height: 20 alignSelf: start }
+		Rectangle { id: other width: 40 height: 20 }
+	}
+}`), nil)
+	if !diag.Empty() {
+		t.Fatal(diag)
+	}
+	layout.New(nil).Layout(tr.Root, 300, 100)
+	n, _ := tr.ByID("narrow")
+	got := n.Base().Bounds()
+	if got.X != 260 {
+		t.Fatalf("RTL grid start cell x = %v, want the right edge of its 145dp cell (260)", got.X)
+	}
+}

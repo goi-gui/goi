@@ -3,6 +3,7 @@
 package setupnative
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -163,7 +164,7 @@ func (p *nativeProgram) storeData(name string) (any, bool) {
 
 func (p *nativeProgram) handlerCall(name string, args []any) (any, error) {
 	if p == nil || p.call == nil {
-		return nil, fmt.Errorf("setup store is not bound to a window yet")
+		return nil, errors.New("setup store is not bound to a window yet")
 	}
 	v, err := p.call(name, args)
 	return setupgen.NormalizeData(v), err
@@ -360,7 +361,7 @@ func inlinePropMap(props map[string]any) map[string]any {
 
 func (p *programInstance) Inline(lit *syntax.FuncLit, captures []any, props map[string]any) (any, error) {
 	if p == nil || p.p == nil || lit == nil {
-		return nil, fmt.Errorf("setup inline function is not available")
+		return nil, errors.New("setup inline function is not available")
 	}
 	idx, ok := p.p.inline[syntax.FuncLitKey(lit)]
 	if !ok {
@@ -727,16 +728,16 @@ const effectRounds = 8
 
 func (e *effects) register(fn func(), deps ...any) error {
 	if fn == nil {
-		return fmt.Errorf("effect needs a function")
+		return errors.New("effect needs a function")
 	}
 	if len(deps) == 0 {
-		return fmt.Errorf("effect needs at least one dependency, written as &name")
+		return errors.New("effect needs at least one dependency, written as &name")
 	}
 	entry := &effectEntry{fn: fn}
 	for _, d := range deps {
 		v := reflect.ValueOf(d)
 		if !v.IsValid() || v.Kind() != reflect.Pointer || v.IsNil() {
-			return fmt.Errorf("effect dependencies are addresses: write &name")
+			return errors.New("effect dependencies are addresses: write &name")
 		}
 		entry.deps = append(entry.deps, &effectDep{ptr: v, last: v.Elem().Interface()})
 	}

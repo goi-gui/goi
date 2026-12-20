@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ func validateAndroidPush(cfg config) error {
 		return fmt.Errorf("android.push: %q is not supported; use fcm or set android.googleServices", cfg.Android.Push)
 	}
 	if push == "fcm" && strings.TrimSpace(cfg.Android.GoogleServices) == "" {
-		return fmt.Errorf("android.push: fcm needs android.googleServices pointing at google-services.json")
+		return errors.New("android.push: fcm needs android.googleServices pointing at google-services.json")
 	}
 	return nil
 }

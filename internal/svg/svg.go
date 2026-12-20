@@ -176,7 +176,7 @@ func (s *SVG) RenderAtLoop(color uint32, elapsed time.Duration, loop bool) (*img
 			draw.Draw(overlay, overlay.Bounds(), under, image.Point{}, draw.Over)
 		}
 		if len(s.filterLayers) > 0 {
-			drawFilterLayers(overlay, s.filterLayers, color, w, h, s.w, s.w)
+			drawFilterLayers(overlay, s.filterLayers, color, w, h, s.w, s.h)
 		}
 		draw.Draw(overlay, overlay.Bounds(),
 			&image.RGBA{Pix: d.Pix, Stride: d.W * 4, Rect: image.Rect(0, 0, d.W, d.H)},
@@ -187,7 +187,7 @@ func (s *SVG) RenderAtLoop(color uint32, elapsed time.Duration, loop bool) (*img
 		if under != nil {
 			draw.Draw(overlay, overlay.Bounds(), under, image.Point{}, draw.Over)
 		}
-		drawFilterLayers(overlay, s.filterLayers, color, w, h, s.w, s.w)
+		drawFilterLayers(overlay, s.filterLayers, color, w, h, s.w, s.h)
 		draw.Draw(overlay, overlay.Bounds(),
 			&image.RGBA{Pix: d.Pix, Stride: d.W * 4, Rect: image.Rect(0, 0, d.W, d.H)},
 			image.Point{}, draw.Over)

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"math"
 
@@ -143,15 +144,15 @@ func (a *App) syncShaders(d *gpuDriver) bool {
 // serialized by the app (the GPU queue is not thread-safe).
 func (a *App) RunCompute(source string, input []float32, outputLen int) ([]float32, error) {
 	if a == nil || a.driver == nil {
-		return nil, fmt.Errorf("ui: compute needs a live window")
+		return nil, errors.New("ui: compute needs a live window")
 	}
 	d, ok := a.driver.(*gpuDriver)
 	if !ok || d == nil {
-		return nil, fmt.Errorf("ui: compute needs a live window")
+		return nil, errors.New("ui: compute needs a live window")
 	}
 	gpu, ok := d.gpu.(*render.GPU)
 	if !ok || gpu == nil {
-		return nil, fmt.Errorf("ui: compute renderer unavailable")
+		return nil, errors.New("ui: compute renderer unavailable")
 	}
 	return gpu.RunCompute(source, input, outputLen, 0, 1, 1)
 }

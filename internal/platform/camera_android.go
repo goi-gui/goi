@@ -547,7 +547,7 @@ func androidReadCamera(c *Camera) (*image.RGBA, error) {
 	androidCall(aimGetNumPlanes, img, uintptr(unsafe.Pointer(&planes32)))
 	w, h := int(w32), int(h32)
 	if w <= 0 || h <= 0 || planes32 < 3 {
-		return nil, fmt.Errorf("platform: camera frame is malformed")
+		return nil, errors.New("platform: camera frame is malformed")
 	}
 	type plane struct {
 		data        unsafe.Pointer
@@ -571,7 +571,7 @@ func androidReadCamera(c *Camera) (*image.RGBA, error) {
 	cw, ch := (w+1)/2, (h+1)/2
 	uvMax := (ch-1)*p[1].rowStride + (cw-1)*p[1].pixelStride + 1
 	if yMax > p[0].length || uvMax > p[1].length || uvMax > p[2].length {
-		return nil, fmt.Errorf("platform: camera plane is too short")
+		return nil, errors.New("platform: camera plane is too short")
 	}
 
 	rotation := ((c.rotation % 360) + 360) % 360

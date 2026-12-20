@@ -187,3 +187,17 @@ Window { Column { for _, v := range rows() { Text { text: v } } } }`)
 		t.Fatalf("texts = %v", texts)
 	}
 }
+
+func TestSetupGeneratedLocalNamesCollide(t *testing.T) {
+	for _, name := range []string{"flush", "flushLocal", "syncProps", "syncStore", "setupCall", "rawCall", "inline", "goiProps", "goiNode", "goiWindow", "goiCurrentProps"} {
+		src := `setup { var ` + name + ` = 1 }
+Window {}`
+		f, diag := parseErr([]byte(src))
+		if !diag.Empty() {
+			t.Fatalf("%s parse: %v", name, diag)
+		}
+		if _, err := New(f.Setups, f.Stores, f.Shapes); err == nil || !strings.Contains(err.Error(), "collides with the generated program") {
+			t.Errorf("setup var %s error = %v, want a collision", name, err)
+		}
+	}
+}

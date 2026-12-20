@@ -179,3 +179,74 @@ func TestCloseIsIdempotent(t *testing.T) {
 	r.Close()
 	r.Close()
 }
+
+// TestWatchAddsNewDirectories: a parts folder or i18n folder created after the
+// watcher starts must be watched and its writes reported.
+func TestWatchAddsNewDirectories(t *testing.T) {
+	dir := t.TempDir()
+	ch := make(chan string, 8)
+	r, err := Watch([]string{dir}, func(p string) { ch <- p })
+	if err != nil || r == nil {
+		t.Fatalf("Watch = %v, %v", r, err)
+	}
+	defer r.Close()
+
+	parts := filepath.Join(dir, "parts")
+	if err := os.Mkdir(parts, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		found := false
+		for _, d := range r.Dirs() {
+			if filepath.Clean(d) == parts {
+				found = true
+				break
+			}
+		}
+		if found {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("new directory %s was never watched; dirs=%v", parts, r.Dirs())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	part := filepath.Join(parts, "Sidebar.goi")
+	if err := os.WriteFile(part, []byte("Column {}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-ch:
+		if filepath.Base(got) != "Sidebar.goi" {
+			t.Fatalf("got %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("write in new directory was not reported")
+	}
+}
+
+// TestCloseDropsPendingCallback: closing during the debounce window must not
+// let the queued callback run afterwards.
+func TestCloseDropsPendingCallback(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.goi")
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var hits atomic.Int32
+	r, err := Watch([]string{dir}, func(string) { hits.Add(1) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Write and close immediately, before the 80ms debounce expires.
+	if err := os.WriteFile(path, []byte("y"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	r.Close()
+	time.Sleep(150 * time.Millisecond)
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("callback ran %d time(s) after Close", n)
+	}
+}

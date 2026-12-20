@@ -103,7 +103,7 @@ func parseTransform(s string) affine {
 				t = affine{c, s, -s, c, 0, 0}
 				if len(args) > 2 {
 					cx, cy := args[1], args[2]
-					t = affine{1, 0, 0, 1, cx, cy}.then(t).then(affine{1, 0, 0, 1, -cx, -cy})
+					t = affine{1, 0, 0, 1, -cx, -cy}.then(t).then(affine{1, 0, 0, 1, cx, cy})
 				}
 			}
 		case "skewx":
@@ -158,17 +158,19 @@ func svgFace(size float64, bold, italic bool) (font.Face, error) {
 }
 
 type textStyle struct {
-	fill          string
-	fontSize      float64
-	anchor        string
-	opacity       float64
-	fillOpacity   float64
-	letterSpacing float64
-	stroke        string
-	strokeWidth   float64
-	bold          bool
-	italic        bool
-	hidden        bool
+	fill           string
+	fontSize       float64
+	anchor         string
+	opacity        float64
+	fillOpacity    float64
+	opacitySet     bool
+	fillOpacitySet bool
+	letterSpacing  float64
+	stroke         string
+	strokeWidth    float64
+	bold           bool
+	italic         bool
+	hidden         bool
 }
 
 func styleAt(e *elem, sheet *css, base textStyle) textStyle {
@@ -176,10 +178,10 @@ func styleAt(e *elem, sheet *css, base textStyle) textStyle {
 	if s.fontSize <= 0 {
 		s.fontSize = 16
 	}
-	if s.opacity <= 0 {
+	if s.opacity <= 0 && !s.opacitySet {
 		s.opacity = 1
 	}
-	if s.fillOpacity <= 0 {
+	if s.fillOpacity <= 0 && !s.fillOpacitySet {
 		s.fillOpacity = 1
 	}
 	if s.fill == "" {
@@ -200,11 +202,13 @@ func styleAt(e *elem, sheet *css, base textStyle) textStyle {
 		if v, ok := m["opacity"]; ok {
 			if n, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
 				s.opacity = n
+				s.opacitySet = true
 			}
 		}
 		if v, ok := m["fill-opacity"]; ok {
 			if n, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
 				s.fillOpacity = n
+				s.fillOpacitySet = true
 			}
 		}
 		if v, ok := m["letter-spacing"]; ok {
@@ -356,8 +360,8 @@ func drawText(dst *image.RGBA, e *elem, m affine, st textStyle, scale float64, i
 		}
 	}
 	if st.stroke != "" && st.strokeWidth > 0 {
-		stroke := svgColor(st.stroke, ink, st.opacity)
-		if stroke.A > 0 {
+		stroke, ok := svgColor(st.stroke, ink, st.opacity)
+		if ok && stroke.A > 0 {
 			rad := int(math.Ceil(strokePx / 2))
 			for i := -rad; i <= rad; i += maxInt(1, rad) {
 				for j := -rad; j <= rad; j += maxInt(1, rad) {
@@ -393,25 +397,31 @@ func collectText(e *elem) string {
 }
 
 func textColor(st textStyle, ink uint32) color.NRGBA {
-	c := svgColor(st.fill, ink, st.opacity*st.fillOpacity)
-	if c.A == 0 {
-		c = color.NRGBA{0, 0, 0, 255}
+	c, ok := svgColor(st.fill, ink, st.opacity*st.fillOpacity)
+	if !ok {
+		return color.NRGBA{0, 0, 0, 255}
 	}
 	return c
 }
 
-func svgColor(v string, ink uint32, opacity float64) color.NRGBA {
+func svgColor(v string, ink uint32, opacity float64) (color.NRGBA, bool) {
 	v = strings.TrimSpace(v)
 	if v == "currentColor" {
 		v = hexRGB(ink)
 	}
 	c, err := srw.ParseSVGColor(v)
 	if err != nil || c == nil {
-		return color.NRGBA{}
+		return color.NRGBA{}, false
 	}
-	r, g, b, a := c.RGBA()
-	alpha := float64(a) / 65535 * opacity
-	return color.NRGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), uint8(alpha*255 + 0.5)}
+	n := color.NRGBAModel.Convert(c).(color.NRGBA)
+	a := float64(n.A) / 255 * opacity
+	if a < 0 {
+		a = 0
+	}
+	if a > 1 {
+		a = 1
+	}
+	return color.NRGBA{R: n.R, G: n.G, B: n.B, A: uint8(a*255 + 0.5)}, true
 }
 
 func maxInt(a, b int) int {
@@ -485,23 +495,38 @@ func compositeTransformed(dst *image.RGBA, src *image.RGBA, m affine, pad int) {
 			if acc[3] <= 0 {
 				continue
 			}
-			drawPixel(dst, x, y, color.NRGBA{uint8(acc[0]), uint8(acc[1]), uint8(acc[2]), uint8(acc[3])})
+			drawPremulPixel(dst, x, y, acc)
 		}
 	}
 }
 
-func drawPixel(dst *image.RGBA, x, y int, c color.NRGBA) {
+// drawPremulPixel blends a premultiplied RGBA sample (as image.RGBA stores
+// it) over dst, which is also premultiplied.
+func drawPremulPixel(dst *image.RGBA, x, y int, acc [4]float64) {
 	if !(image.Point{x, y}).In(dst.Rect) {
 		return
 	}
 	o := dst.PixOffset(x, y)
-	a := uint32(c.A)
-	if a == 0 {
+	a := acc[3]
+	if a <= 0 {
 		return
 	}
-	inv := 255 - a
-	dst.Pix[o] = uint8((uint32(c.R)*a + uint32(dst.Pix[o])*inv) / 255)
-	dst.Pix[o+1] = uint8((uint32(c.G)*a + uint32(dst.Pix[o+1])*inv) / 255)
-	dst.Pix[o+2] = uint8((uint32(c.B)*a + uint32(dst.Pix[o+2])*inv) / 255)
-	dst.Pix[o+3] = uint8((uint32(c.A)*a + uint32(dst.Pix[o+3])*inv) / 255)
+	if a > 255 {
+		a = 255
+	}
+	inv := (255 - a) / 255
+	put := func(i int, v float64) {
+		v += float64(dst.Pix[o+i]) * inv
+		if v < 0 {
+			v = 0
+		}
+		if v > 255 {
+			v = 255
+		}
+		dst.Pix[o+i] = uint8(v + 0.5)
+	}
+	put(0, acc[0])
+	put(1, acc[1])
+	put(2, acc[2])
+	put(3, a)
 }

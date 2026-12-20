@@ -73,7 +73,7 @@ func Opaque(c uint32) uint32 {
 // The RGB channels stay as they are; an alpha a hex literal already carried is
 // replaced, not multiplied, so `/ 50` always means half opaque.
 func WithOpacity(c uint32, percent float64) uint32 {
-	if percent < 0 {
+	if math.IsNaN(percent) || percent < 0 {
 		percent = 0
 	}
 	if percent > 100 {
@@ -123,7 +123,7 @@ func splitOpacity(s string) (base string, percent float64, ok bool) {
 	rest := strings.TrimSpace(s[slash+1:])
 	rest = strings.TrimSuffix(rest, "%")
 	v, err := strconv.ParseFloat(strings.TrimSpace(rest), 64)
-	if err != nil || v < 0 || v > 100 {
+	if err != nil || v < 0 || v > 100 || math.IsNaN(v) {
 		return "", 0, false
 	}
 	return base, v, true
@@ -185,7 +185,7 @@ func parseFunc(s string, build func([]float64, []bool) (uint32, bool)) (uint32, 
 		percent := strings.HasSuffix(f, "%")
 		f = strings.TrimSuffix(f, "%")
 		v, err := strconv.ParseFloat(f, 64)
-		if err != nil {
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 			return 0, false
 		}
 		if percent && len(nums) == 3 {
