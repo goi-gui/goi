@@ -6,6 +6,7 @@ import (
 
 	"github.com/goi-gui/goi/internal/img"
 	"github.com/goi-gui/goi/internal/layout"
+	"github.com/goi-gui/goi/internal/m3"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -160,29 +161,42 @@ func TestMapTilesDoNotRoundTheirOwnCorners(t *testing.T) {
 	}
 }
 
-// TestMapReverseTileColors checks that the invert switch reaches the tile op.
-func TestMapReverseTileColors(t *testing.T) {
-	tr, m, l := mapList(t, `Window {
-		Map {
-			width: 300 height: 200 center: "41,29" zoom: 3
-			reverseTileColors: true
-		}
-	}`, 300, 200)
-	tiles := m.ViewTiles()
-	d := &img.Data{W: 256, H: 256, Pix: make([]byte, 256*256*4)}
-	m.SetTile(tiles[0].MapTile, d)
-	l.Build(tr, 300, 200)
-	found := false
-	for _, op := range l.Ops {
-		if op.Kind == Bitmap && op.Src == d {
-			found = true
-			if !op.Invert {
-				t.Fatal("tile was not inverted")
+// TestMapTilesFollowTheme checks that the dark tile filter follows the active
+// theme: dark schemes get the invert op, light schemes keep the tile as is.
+func TestMapTilesFollowTheme(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		theme  *m3.Theme
+		invert bool
+	}{
+		{"no theme", nil, false},
+		{"light", m3.Light(), false},
+		{"dark", m3.Dark(), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, m, l := mapList(t, `Window {
+				Map {
+					width: 300 height: 200 center: "41,29" zoom: 3
+				}
+			}`, 300, 200)
+			l.Theme = tc.theme
+			tiles := m.ViewTiles()
+			d := &img.Data{W: 256, H: 256, Pix: make([]byte, 256*256*4)}
+			m.SetTile(tiles[0].MapTile, d)
+			l.Build(tr, 300, 200)
+			found := false
+			for _, op := range l.Ops {
+				if op.Kind == Bitmap && op.Src == d {
+					found = true
+					if op.Invert != tc.invert {
+						t.Fatalf("tile invert = %v, want %v", op.Invert, tc.invert)
+					}
+				}
 			}
-		}
-	}
-	if !found {
-		t.Fatal("no tile painted")
+			if !found {
+				t.Fatal("no tile painted")
+			}
+		})
 	}
 }
 

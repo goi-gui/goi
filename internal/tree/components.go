@@ -35,7 +35,9 @@ type Component struct {
 	Text        Prop[string]
 	Placeholder Prop[string]
 	Icon        Prop[string]
-	Trailing    Prop[string]
+	// Keys is the shortcut a Kbd draws, with `+` separating keycaps.
+	Keys     Prop[string]
+	Trailing Prop[string]
 	// FilledIcon draws every icon the component paints from the filled Material
 	// Symbols instance. FilledLeadingIcon and FilledTrailingIcon fill one slot,
 	// for a component that wants the two to differ.
@@ -184,6 +186,7 @@ func newComponent() Component {
 		Text:               newProp(nil, "text", DirtyLayout, ""),
 		Placeholder:        newProp(nil, "placeholder", DirtyLayout, ""),
 		Icon:               newProp(nil, "icon", DirtyLayout, ""),
+		Keys:               newProp(nil, "keys", DirtyLayout, ""),
 		Trailing:           newProp(nil, "trailingIcon", DirtyLayout, ""),
 		FilledIcon:         newProp(nil, "filledIcon", DirtyPaint, false),
 		FilledLeadingIcon:  newProp(nil, "filledLeadingIcon", DirtyPaint, false),
@@ -272,6 +275,8 @@ func (c *Component) one(kind, name string) NamedProp {
 		return LayoutStringProp(b, "placeholder", &c.Placeholder)
 	case "icon":
 		return LayoutStringProp(b, "icon", &c.Icon)
+	case "keys":
+		return LayoutStringProp(b, "keys", &c.Keys)
 	case "leadingIcon":
 		return LayoutStringProp(b, "leadingIcon", &c.Icon)
 	case "leadingIconColor":
@@ -443,6 +448,20 @@ func (c *Button) ModifierColorRole(name string) string {
 	}
 	return ""
 }
+
+// Kbd shows a keyboard shortcut as separate keycaps, one per `+`-separated key.
+type Kbd struct {
+	Component
+	// HoverKey is the keycap under the pointer, -1 when none.
+	HoverKey int
+	// KeyRects are the painted keycap boxes in window coordinates, so input can
+	// tell which key is hovered.
+	KeyRects []Rect
+}
+
+// Kind implements Node.
+func (*Kbd) Kind() string              { return "Kbd" }
+func (c *Kbd) namedProps() []NamedProp { return c.props("Kbd") }
 
 // IconButton is a button that shows only an icon.
 type IconButton struct {

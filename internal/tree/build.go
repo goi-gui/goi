@@ -1169,6 +1169,8 @@ func newM3Component(name string) Node {
 			Gap:              newProp(nil, "gap", DirtyLayout, 8.0),
 			LabelText:        label,
 		}
+	case "Kbd":
+		return &Kbd{Component: newComponent(), HoverKey: -1}
 	case "IconButton":
 		return &IconButton{
 			Component:  newComponent(),

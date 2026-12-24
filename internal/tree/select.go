@@ -33,7 +33,7 @@ type Select struct {
 	// Multiple keeps several choices in Indices instead of one SelectedIndex.
 	Multiple Prop[bool]
 	// Searchable lets the field take text and narrows the list to the options
-	// that contain it.
+	// that fuzzily match it.
 	Searchable Prop[bool]
 	// Indices holds the chosen options in multiple mode.
 	Indices ListProp[float64]
@@ -184,18 +184,47 @@ func (s *Select) Query() string {
 }
 
 // Matches returns the option indexes the open list shows, in order: every
-// option, or those that contain the query, case-insensitively.
+// option, or those that fuzzily match the query, best match first. Each
+// whitespace-separated word of the query must be an ordered subsequence of the
+// option, case-insensitively; compact and word-start matches rank ahead and
+// ties keep option order.
 func (s *Select) Matches() []int {
 	if s == nil {
 		return nil
 	}
 	options := s.Options.Get()
-	query := strings.ToLower(strings.TrimSpace(s.Query()))
-	out := make([]int, 0, len(options))
-	for i, opt := range options {
-		if query == "" || strings.Contains(strings.ToLower(opt), query) {
-			out = append(out, i)
+	tokens := strings.Fields(strings.ToLower(strings.TrimSpace(s.Query())))
+	if len(tokens) == 0 {
+		out := make([]int, len(options))
+		for i := range out {
+			out[i] = i
 		}
+		return out
+	}
+	type ranked struct {
+		index int
+		score int
+	}
+	matches := make([]ranked, 0, len(options))
+	for i, opt := range options {
+		hay := strings.ToLower(opt)
+		score, match := 0, true
+		for _, token := range tokens {
+			s, ok := fuzzyScore(hay, token)
+			if !ok {
+				match = false
+				break
+			}
+			score += s
+		}
+		if match {
+			matches = append(matches, ranked{index: i, score: score})
+		}
+	}
+	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score < matches[j].score })
+	out := make([]int, len(matches))
+	for i, m := range matches {
+		out[i] = m.index
 	}
 	return out
 }

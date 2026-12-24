@@ -33,7 +33,7 @@ func (l *List) paintMap(m *tree.Map, r tree.Rect, clip tree.Rect) {
 			Clip:       clipArr(inner),
 			ClipBox:    box,
 			ClipRadius: radius,
-			Invert:     m.ReverseTileColors.Get(),
+			Invert:     l.Theme != nil && l.Theme.Dark,
 		})
 	}
 	l.paintMapAttribution(m, r, inner)

@@ -18,6 +18,7 @@ var Kinds = []Kind{
 	{"Divider", false},
 	// Content: components that are plain nodes with behaviour.
 	{"Icon", false},
+	{"Kbd", false},
 	{"Code", false},
 	{"Terminal", false},
 	{"WebView", false},
@@ -138,6 +139,7 @@ func Lookup(name string) (Kind, bool) {
 var props = map[string][]string{
 	"Button":           {"label", "gap", "leadingIcon", "trailingIcon", "filledIcon", "filledLeadingIcon", "filledTrailingIcon", "leadingIconColor", "trailingIconColor", "leadingIconSize", "trailingIconSize", "variant", "color", "disabled", "role", "fontSize", "weight", "fontWeight", "fontStyle", "align", "wrap", "truncate", "maxLines", "decoration", "decorationStyle", "decorationThickness", "decorationColor"},
 	"Icon":             {"icon", "filledIcon", "color"},
+	"Kbd":              {"keys"},
 	"IconButton":       {"icon", "filledIcon", "variant", "disabled", "selected", "iconColor", "iconSize", "iconWidth", "iconHeight"},
 	"FAB":              {"label", "icon", "filledIcon", "variant", "disabled"},
 	"FABMenu":          {"icon", "filledIcon", "variant", "disabled", "expanded"},
@@ -213,7 +215,7 @@ var props = map[string][]string{
 	"QRCode":           {"data", "errorCorrection", "foreground"},
 	"Barcode":          {"data", "foreground"},
 	"Mermaid":          {"data"},
-	"Map":              {"tiles", "attribution", "center", "zoom", "bbox", "reverseTileColors", "disablePan", "disableZoom"},
+	"Map":              {"tiles", "attribution", "center", "zoom", "bbox", "disablePan", "disableZoom"},
 	"Geom":             {"data", "lineColor", "fillColor"},
 	"Point":            {"coordinate"},
 	"Path":             {"coordinates", "lineColor"},
@@ -444,7 +446,7 @@ func TypeOf(name string) PropType {
 		"filledIcon", "filledLeadingIcon", "filledTrailingIcon", "linear", "zoomable", "brushable",
 		"sortable", "numeric", "striped", "showHeader", "stickyHeader", "sortAscending",
 		"grid", "axis", "legend", "values", "stacked", "horizontal", "smooth", "points",
-		"disablePan", "disableZoom", "reverseTileColors", "keepAlive":
+		"disablePan", "disableZoom", "keepAlive":
 		return Bool
 	case "value", "end", "center", "min", "max", "step", "length", "spacing", "gap", "size", "hourFormat", "separatorSize",
 		"rowHeight", "headerHeight", "sortColumn", "selectedRow", "shrink", "frozenColumns", "active",

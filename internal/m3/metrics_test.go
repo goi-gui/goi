@@ -121,3 +121,41 @@ func TestStrokeHelpers(t *testing.T) {
 		t.Fatalf("maxf(2, 7) = %v", got)
 	}
 }
+
+func TestKbdMetricsAndKeys(t *testing.T) {
+	keys := KbdKeys(" CTRL + ALT+DELETE ")
+	if len(keys) != 3 || keys[0] != "CTRL" || keys[1] != "ALT" || keys[2] != "DELETE" {
+		t.Fatalf("KbdKeys = %q", keys)
+	}
+	if got := KbdKeys("CTRL+PLUS+\\+"); len(got) != 3 || got[1] != "+" || got[2] != "+" {
+		t.Fatalf("KbdKeys plus = %q", got)
+	}
+	one := MetricsFor("Kbd", &ComponentView{Keys: "A"}, metricsMeasurer)
+	three := MetricsFor("Kbd", &ComponentView{Keys: "CTRL+ALT+DELETE"}, metricsMeasurer)
+	if one.H != KbdKeyHeight || one.W < KbdMinKeyW {
+		t.Fatalf("single key = %+v", one)
+	}
+	if three.W <= one.W || three.H != KbdKeyHeight {
+		t.Fatalf("three keys = %+v, want wider than %+v", three, one)
+	}
+	if empty := MetricsFor("Kbd", &ComponentView{}, metricsMeasurer); empty != (Metrics{}) {
+		t.Fatalf("empty Kbd = %+v", empty)
+	}
+	for name, want := range map[string]string{
+		"Command": "keyboard_command_key", "Option": "keyboard_option_key",
+		"CTRL": "keyboard_control_key", "Shift": "shift", "Tab": "keyboard_tab",
+		"Windows": KbdWindowsGlyph, "Meta": "keyboard_command_key", "Super": "keyboard_command_key",
+	} {
+		if got := KbdGlyph(name); got != want {
+			t.Errorf("KbdGlyph(%q) = %q, want %q", name, got, want)
+		}
+	}
+	for name, want := range map[string]string{
+		"cmd": "Command", "ALT": "Alt", "Option": "Option", "windows": "Windows", "meta": "Meta", "super": "Super",
+		"⌘": "Command", "caps lock": "Caps Lock",
+	} {
+		if got := KbdName(name); got != want {
+			t.Errorf("KbdName(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

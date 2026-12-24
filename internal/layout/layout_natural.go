@@ -487,6 +487,7 @@ func (e *Engine) componentOf(b *tree.NodeBase) (*m3.ComponentView, bool) {
 		Text:        c.Text.Get(),
 		Placeholder: c.Placeholder.Get(),
 		Icon:        c.Icon.Get(),
+		Keys:        c.Keys.Get(),
 		Trailing:    c.Trailing.Get(),
 		Variant:     c.Variant.Get(),
 		Thickness:   c.Thickness.Get(),

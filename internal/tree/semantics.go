@@ -75,6 +75,10 @@ func (b *NodeBase) Semantic() (Semantic, bool) {
 		if s.Label == "" {
 			s.Label = n.Text.Get()
 		}
+	case *Kbd:
+		if s.Label == "" {
+			s.Label = n.Keys.Get()
+		}
 	case *RichText:
 		if s.Label == "" {
 			s.Label = n.Text.Text.Get()
@@ -265,6 +269,8 @@ func semanticRole(kind string, b *NodeBase) string {
 		return "navigation"
 	case "NavigationItem":
 		return "link"
+	case "Kbd":
+		return "text"
 	case "Icon":
 		// A glyph is decoration unless the design names it.
 		if b.SemanticLabel() != "" {

@@ -153,8 +153,8 @@ type Op struct {
 	// 0..1, so a cover or contain fit only changes the quad and the UVs.
 	Src *img.Data
 	UV  [4]float32
-	// Invert flips the bitmap's RGB, keeping alpha. A map uses it to turn a
-	// light raster tile set into something a dark scheme can sit on.
+	// Invert darkens a light raster tile for a dark scheme: the shader inverts
+	// RGB, rotates the hue so blue water stays blue, and mutes saturation.
 	Invert bool
 
 	// Text fields.
@@ -362,7 +362,7 @@ func (l *List) BuildClip(tr *tree.Tree, w, h float64, clip tree.Rect) {
 // anchor occupied during the walk; family is the inherited text family at that
 // point, because the final paint runs after the walk.
 type tooltipPaint struct {
-	c      *tree.Component
+	text   string
 	r      tree.Rect
 	family string
 }
@@ -371,13 +371,21 @@ type tooltipPaint struct {
 // when the anchor itself is clipped away, so a tooltip scrolled out of view
 // does not float over the page.
 func (l *List) queueTooltip(c *tree.Component, r, clip tree.Rect) {
-	if !c.Hover || c.Text.Get() == "" {
+	if !c.Hover {
+		return
+	}
+	l.queueTooltipText(c.Text.Get(), r, clip)
+}
+
+// queueTooltipText queues a tooltip bubble anchored at r.
+func (l *List) queueTooltipText(text string, r, clip tree.Rect) {
+	if text == "" {
 		return
 	}
 	if vis := intersect(clip, r); vis.W <= 0 || vis.H <= 0 {
 		return
 	}
-	l.tooltips = append(l.tooltips, tooltipPaint{c: c, r: r, family: l.family})
+	l.tooltips = append(l.tooltips, tooltipPaint{text: text, r: r, family: l.family})
 }
 
 // paintTooltips draws the queued bubbles last, with the whole window as the
@@ -387,7 +395,7 @@ func (l *List) paintTooltips() {
 	for _, tip := range l.tooltips {
 		outer := l.family
 		l.family = tip.family
-		l.paintTooltip(tip.c, tip.r, l.window)
+		l.paintTooltip(tip.text, tip.r, l.window)
 		l.family = outer
 	}
 	l.tooltips = l.tooltips[:0]

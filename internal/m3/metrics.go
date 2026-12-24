@@ -184,6 +184,24 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 			return Metrics{W: 6, H: 6}
 		}
 		return Metrics{W: maxf(labelWidth(m, kind, label)+8, 16), H: 16}
+	case "Kbd":
+		keys := KbdKeys(c.Keys)
+		if len(keys) == 0 {
+			return Metrics{}
+		}
+		st := typeScale.LabelMedium
+		w := 0.0
+		for i, key := range keys {
+			if i > 0 {
+				w += KbdGap
+			}
+			kw := KbdGlyphSize
+			if KbdGlyph(key) == "" {
+				kw, _ = m(key, st.Size, st.Weight)
+			}
+			w += KbdKeyWidth(kw)
+		}
+		return Metrics{W: w, H: KbdKeyHeight}
 	case "Checkbox":
 		return Metrics{W: withLabel(18, 8, labelWidth(m, kind, label)), H: 18}
 	case "RadioButton":
@@ -387,6 +405,7 @@ func MetricsFor(kind string, c *ComponentView, m Measurer) Metrics {
 // an import cycle with tree.
 type ComponentView struct {
 	Label, Supporting, Text, Placeholder  string
+	Keys                                  string
 	Action                                string
 	Page, Pages                           float64
 	Stars                                 float64

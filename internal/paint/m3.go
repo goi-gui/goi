@@ -461,6 +461,8 @@ func (l *List) paintComponent(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		l.paintChip(c, r, clip)
 	case "Badge":
 		l.paintBadge(c, r, clip)
+	case "Kbd":
+		l.paintKbd(c, r, clip)
 	case "Checkbox":
 		l.paintCheckbox(c, r, clip)
 	case "RadioButton":

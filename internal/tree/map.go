@@ -46,9 +46,6 @@ type Map struct {
 	// BBox is [west, south, east, north] in degrees. While it has four items it
 	// frames the view and wins over center and zoom.
 	BBox ListProp[float64]
-	// ReverseTileColors inverts the tile RGB after decoding, which is what a
-	// dark theme over a light raster service needs.
-	ReverseTileColors Prop[bool]
 	// DisablePan and DisableZoom take the matching pointer gesture away.
 	DisablePan  Prop[bool]
 	DisableZoom Prop[bool]
@@ -72,15 +69,14 @@ type Map struct {
 // validator and the builder agree on what an unwritten property means.
 func newMap() *Map {
 	return &Map{
-		Component:         newComponent(),
-		Tiles:             newProp(nil, "tiles", DirtyPaint, "https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
-		Attribution:       newProp(nil, "attribution", DirtyPaint, "© OpenStreetMap contributors"),
-		Center:            newProp(nil, "center", DirtyPaint, ""),
-		Zoom:              newProp(nil, "zoom", DirtyPaint, 2.0),
-		BBox:              ListProp[float64]{parse: listParse[float64](schema.TypeNumber)},
-		ReverseTileColors: newProp(nil, "reverseTileColors", DirtyPaint, false),
-		DisablePan:        newProp(nil, "disablePan", DirtyPaint, false),
-		DisableZoom:       newProp(nil, "disableZoom", DirtyPaint, false),
+		Component:   newComponent(),
+		Tiles:       newProp(nil, "tiles", DirtyPaint, "https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
+		Attribution: newProp(nil, "attribution", DirtyPaint, "© OpenStreetMap contributors"),
+		Center:      newProp(nil, "center", DirtyPaint, ""),
+		Zoom:        newProp(nil, "zoom", DirtyPaint, 2.0),
+		BBox:        ListProp[float64]{parse: listParse[float64](schema.TypeNumber)},
+		DisablePan:  newProp(nil, "disablePan", DirtyPaint, false),
+		DisableZoom: newProp(nil, "disableZoom", DirtyPaint, false),
 	}
 }
 
@@ -96,7 +92,6 @@ func (m *Map) namedProps() []NamedProp {
 		StringProp(&m.NodeBase, "center", &m.Center),
 		NumberProp(&m.NodeBase, "zoom", DirtyPaint, &m.Zoom),
 		ListPropOf(&m.NodeBase, "bbox", DirtyPaint, &m.BBox),
-		BoolProp(&m.NodeBase, "reverseTileColors", DirtyPaint, &m.ReverseTileColors),
 		BoolProp(&m.NodeBase, "disablePan", DirtyPaint, &m.DisablePan),
 		BoolProp(&m.NodeBase, "disableZoom", DirtyPaint, &m.DisableZoom),
 	)
