@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/goi-gui/goi/internal/img"
+	"github.com/goi-gui/goi/internal/platform"
 	"github.com/goi-gui/goi/internal/render"
 	"github.com/goi-gui/goi/internal/svg"
 	"github.com/goi-gui/goi/internal/tree"
@@ -61,6 +62,9 @@ func isAssetSrc(src string) bool { return strings.HasPrefix(src, assetScheme) }
 func (a *App) readSrc(src string) ([]byte, error) {
 	if isPickSrc(src) {
 		if b, ok := a.picked[src]; ok {
+			return b, nil
+		}
+		if b, ok := platform.DroppedFile(src); ok {
 			return b, nil
 		}
 		return nil, fmt.Errorf("%s: not picked this session", src)

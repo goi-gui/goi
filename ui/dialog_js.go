@@ -2,7 +2,10 @@
 
 package ui
 
-import "errors"
+import (
+	"errors"
+	"path/filepath"
+)
 
 // ErrDialogCanceled is what a dialog returns when the user dismisses it. The
 // browser has no native file dialog to dismiss, but the name exists so an app
@@ -23,8 +26,14 @@ func OpenFiles(opts ...DialogOption) ([]string, error) { return nil, errNoBrowse
 // SaveFile needs a download, which a design can start itself.
 func SaveFile(opts ...DialogOption) (string, error) { return "", errNoBrowserDialog }
 
-// SaveBytes needs a download, which a design can start itself.
-func SaveBytes(name string, data []byte) error { return errNoBrowserDialog }
+// SaveBytes downloads data under name, the browser's form of saving a file.
+func SaveBytes(name string, data []byte) error {
+	if name == "" {
+		return errors.New("ui: saving needs a file name")
+	}
+	mime, _ := mimeForPattern(filepath.Ext(name))
+	return downloadBytes(name, data, mime)
+}
 
 // OpenFolder has no browser equivalent.
 func OpenFolder(opts ...DialogOption) (string, error) { return "", errNoBrowserDialog }

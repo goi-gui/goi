@@ -2,10 +2,7 @@
 
 package ui
 
-import (
-	"errors"
-	"syscall/js"
-)
+import "errors"
 
 // PrintSupported reports that the browser can download the PDF for printing.
 func PrintSupported() bool { return true }
@@ -21,21 +18,8 @@ func (w *Window) Print(opt PDFOptions) error {
 	if err != nil {
 		return err
 	}
-	g := js.Global()
-	doc := g.Get("document")
-	if !doc.Truthy() {
+	if err := downloadBytes(printName(opt), data, "application/pdf"); err != nil {
 		return ErrPrintUnsupported
 	}
-	u8 := g.Get("Uint8Array").New(len(data))
-	js.CopyBytesToJS(u8, data)
-	blob := g.Get("Blob").New([]any{u8}, map[string]any{"type": "application/pdf"})
-	url := g.Get("URL").Call("createObjectURL", blob)
-	a := doc.Call("createElement", "a")
-	a.Set("href", url)
-	a.Set("download", printName(opt))
-	doc.Get("body").Call("appendChild", a)
-	a.Call("click")
-	a.Call("remove")
-	g.Get("URL").Call("revokeObjectURL", url)
 	return nil
 }

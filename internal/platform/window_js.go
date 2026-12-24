@@ -11,6 +11,7 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -31,7 +32,8 @@ type Window struct {
 	// data-raw-handle, so several apps on one page each find their own.
 	handle uintptr
 
-	closing bool
+	closing   bool
+	destroyed bool
 	// ready marks the first presented frame, so the page is told once.
 	ready bool
 
@@ -50,10 +52,16 @@ type Window struct {
 	resizable, minimizable, maximizable bool
 	minW, minH, maxW, maxH              int
 	fullscreen, maximized, minimized    bool
+	// fullscreenFromMax remembers that maximize went fullscreen on this page,
+	// so restoring it leaves fullscreen too.
+	fullscreenFromMax bool
 
-	raf     js.Func
-	stop    js.Func
-	layouts js.Func
+	raf        js.Func
+	stop       js.Func
+	layouts    js.Func
+	observer   js.Value
+	themeQuery js.Value
+	themeFn    js.Func
 	// ime is the invisible textarea the browser's input method composes into.
 	// A canvas cannot host a candidate window, so this element is what gives the
 	// IME something to edit while the app still draws its own caret.
@@ -242,14 +250,10 @@ func (p *Window) listen() {
 		// A press on the app moves the keyboard here, so a page with several
 		// canvases types into the one the pointer is on.
 		c.Call("focus", map[string]any{"preventScroll": true})
+		e.Call("preventDefault")
 		x, y := p.local(e)
 		button := e.Get("button").Int()
 		shift := e.Get("shiftKey").Bool()
-		if button == 3 || button == 4 {
-			// The Router handles these as Back/Forward; do not also let the
-			// browser leave the canvas app's page.
-			e.Call("preventDefault")
-		}
 		p.post(func(in Input) {
 			in.PointerTouch(p.touchOnly)
 			in.MouseDown(x, y, button, shift)
@@ -281,6 +285,96 @@ func (p *Window) listen() {
 	})
 	c.Call("addEventListener", "mouseleave", leave)
 
+	// The design draws its own ContextMenu on button 2, so the browser's menu
+	// must not cover it.
+	context := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		args[0].Call("preventDefault")
+		return nil
+	})
+	c.Call("addEventListener", "contextmenu", context)
+
+	// Files dragged from the desktop can be dropped on the canvas. The browser
+	// exposes no path, so the bytes are stored under a picked-file src that
+	// every reader understands.
+	var dragActive bool
+	dragenter := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		args[0].Call("preventDefault")
+		if !dragActive {
+			dragActive = true
+			p.post(func(in Input) { in.DropBegin() })
+		}
+		x, y := p.local(args[0])
+		p.post(func(in Input) { in.DropPosition(x, y) })
+		return nil
+	})
+	c.Call("addEventListener", "dragenter", dragenter)
+	dragover := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		e := args[0]
+		e.Call("preventDefault")
+		x, y := p.local(e)
+		p.post(func(in Input) { in.DropPosition(x, y) })
+		return nil
+	})
+	c.Call("addEventListener", "dragover", dragover)
+	dragleave := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		e := args[0]
+		if e.Get("relatedTarget").IsNull() || e.Get("relatedTarget").IsUndefined() {
+			dragActive = false
+			p.post(func(in Input) { in.DropComplete() })
+		}
+		return nil
+	})
+	c.Call("addEventListener", "dragleave", dragleave)
+	drop := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		e := args[0]
+		e.Call("preventDefault")
+		dt := e.Get("dataTransfer")
+		if dt.IsUndefined() || dt.IsNull() {
+			return nil
+		}
+		files := dt.Get("files")
+		n := files.Length()
+		if n == 0 {
+			return nil
+		}
+		x, y := p.local(e)
+		srcs := make([]string, n)
+		left := n
+		for i := 0; i < n; i++ {
+			i := i
+			file := files.Index(i)
+			var read js.Func
+			read = js.FuncOf(func(_ js.Value, rargs []js.Value) any {
+				read.Release()
+				if len(rargs) > 0 {
+					if buf := rargs[0]; !buf.IsUndefined() && !buf.IsNull() {
+						data := make([]byte, buf.Get("byteLength").Int())
+						js.CopyBytesToGo(data, buf)
+						srcs[i] = PutDroppedFile(file.Get("name").String(), data)
+					}
+				}
+				left--
+				if left == 0 {
+					dragActive = false
+					p.post(func(in Input) {
+						in.DropBegin()
+						in.DropPosition(x, y)
+						for _, src := range srcs {
+							if src != "" {
+								in.DropFile(src)
+							}
+						}
+						in.DropComplete()
+					})
+				}
+				return nil
+			})
+			file.Call("arrayBuffer").Call("then", read)
+		}
+		return nil
+	})
+	c.Call("addEventListener", "drop", drop)
+
 	// A hidden tab is a phone app that went home: the framework pauses its
 	// players there, and the app hears the same change.
 	visibility := js.FuncOf(func(js.Value, []js.Value) any {
@@ -288,7 +382,27 @@ func (p *Window) listen() {
 		p.post(func(in Input) { in.Lifecycle(hidden) })
 		return nil
 	})
-	js.Global().Get("document").Call("addEventListener", "visibilitychange", visibility)
+	doc := js.Global().Get("document")
+	doc.Call("addEventListener", "visibilitychange", visibility)
+
+	locale := js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		p.post(func(in Input) { in.LocaleChanged() })
+		return nil
+	})
+	js.Global().Call("addEventListener", "languagechange", locale)
+
+	fullscreenChange := js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		fe := doc.Get("fullscreenElement")
+		on := fe.Truthy() && !fe.IsNull() && !fe.IsUndefined() && fe.Equal(c)
+		if !on && p.fullscreenFromMax {
+			p.fullscreenFromMax = false
+			p.maximized = false
+		}
+		p.fullscreen = on
+		p.post(func(in Input) { in.Expose() })
+		return nil
+	})
+	doc.Call("addEventListener", "fullscreenchange", fullscreenChange)
 
 	// The input method composes into the hidden textarea; what it produces is
 	// the app's preedit and committed text, on the same path SDL's IME uses.
@@ -338,23 +452,50 @@ func (p *Window) listen() {
 
 	wheel := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		e := args[0]
-		// A wheel notch is 100 delta units in every browser; the framework
-		// measures its scrolling in notches, so the sign is enough here.
-		dy := -e.Get("deltaY").Float() / 100
-		dx := e.Get("deltaX").Float() / 100
-		shift := e.Get("shiftKey").Bool()
-		p.post(func(in Input) { in.Scroll(dx, dy, shift) })
+		dx, dy := e.Get("deltaX").Float(), e.Get("deltaY").Float()
+		mode := 0
+		if m := e.Get("deltaMode"); m.Type() == js.TypeNumber {
+			mode = m.Int()
+		}
+		sx, sy, pinch, isPinch := wheelInput(dx, dy, mode, float64(p.height), e.Get("ctrlKey").Bool())
+		if isPinch {
+			if pinch != 1 {
+				p.post(func(in Input) { in.Pinch(pinch) })
+			}
+		} else {
+			shift := e.Get("shiftKey").Bool()
+			p.post(func(in Input) { in.Scroll(sx, sy, shift) })
+		}
 		e.Call("preventDefault")
 		return nil
 	})
 	c.Call("addEventListener", "wheel", wheel, map[string]any{"passive": false})
+	// Safari reports trackpad pinch as gesture events with a cumulative scale.
+	gestureLast := 1.0
+	gesture := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		e := args[0]
+		e.Call("preventDefault")
+		scale := e.Get("scale").Float()
+		if e.Get("type").String() == "gesturestart" || scale <= 0 {
+			gestureLast = 1
+			return nil
+		}
+		if step := scale / gestureLast; step > 0 && step != 1 {
+			p.post(func(in Input) { in.Pinch(step) })
+		}
+		gestureLast = scale
+		return nil
+	})
+	c.Call("addEventListener", "gesturestart", gesture, map[string]any{"passive": false})
+	c.Call("addEventListener", "gesturechange", gesture, map[string]any{"passive": false})
 
 	keydown := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		e := args[0]
 		// Only the app whose canvas, or whose hidden input, is focused hears a
 		// key. Without that filter every app on a page would type at once.
-		active := js.Global().Get("document").Get("activeElement")
-		if !active.Equal(c) && !(p.ime.Truthy() && active.Equal(p.ime)) {
+		active := doc.Get("activeElement")
+		imeActive := p.ime.Truthy() && active.Equal(p.ime)
+		if !active.Equal(c) && !imeActive {
 			return nil
 		}
 		// An IME owns the keyboard while it composes, and the composition
@@ -362,14 +503,22 @@ func (p *Window) listen() {
 		if e.Get("isComposing").Bool() {
 			return nil
 		}
-		if e.Get("ctrlKey").Bool() || e.Get("metaKey").Bool() {
-			e.Call("preventDefault")
-		}
 		key, text, handled := decodeKey(e)
 		mods := Mods{
 			Shift: e.Get("shiftKey").Bool(),
-			Ctrl:  e.Get("ctrlKey").Bool() || e.Get("metaKey").Bool(),
+			Ctrl:  e.Get("ctrlKey").Bool(),
 			Alt:   e.Get("altKey").Bool(),
+			Super: e.Get("metaKey").Bool(),
+		}
+		if key == KeySpace && imeActive {
+			// Let the browser type the space into the hidden textarea; its
+			// input event commits it like any other printable key.
+			handled = false
+		}
+		if key == KeyV && (mods.Ctrl || mods.Super) {
+			e.Call("preventDefault")
+			p.postPasteKey(mods)
+			return nil
 		}
 		if key != KeyNone {
 			p.post(func(in Input) { in.Key(key, mods) })
@@ -421,22 +570,41 @@ func (p *Window) listen() {
 		c.Call("removeEventListener", "mousemove", mouse)
 		c.Call("removeEventListener", "mousedown", down)
 		c.Call("removeEventListener", "mouseleave", leave)
+		c.Call("removeEventListener", "contextmenu", context)
+		c.Call("removeEventListener", "dragenter", dragenter)
+		c.Call("removeEventListener", "dragover", dragover)
+		c.Call("removeEventListener", "dragleave", dragleave)
+		c.Call("removeEventListener", "drop", drop)
 		c.Call("removeEventListener", "wheel", wheel)
+		c.Call("removeEventListener", "gesturestart", gesture)
+		c.Call("removeEventListener", "gesturechange", gesture)
 		js.Global().Call("removeEventListener", "mouseup", up)
 		js.Global().Call("removeEventListener", "keydown", keydown)
 		js.Global().Call("removeEventListener", "focus", focus)
 		js.Global().Call("removeEventListener", "blur", blur)
-		js.Global().Get("document").Call("removeEventListener", "copy", copyFn)
-		js.Global().Get("document").Call("removeEventListener", "cut", copyFn)
-		js.Global().Get("document").Call("removeEventListener", "paste", pasteFn)
+		js.Global().Call("removeEventListener", "languagechange", locale)
+		doc.Call("removeEventListener", "visibilitychange", visibility)
+		doc.Call("removeEventListener", "fullscreenchange", fullscreenChange)
+		doc.Call("removeEventListener", "copy", copyFn)
+		doc.Call("removeEventListener", "cut", copyFn)
+		doc.Call("removeEventListener", "paste", pasteFn)
 		mouse.Release()
 		down.Release()
 		up.Release()
 		leave.Release()
+		context.Release()
+		dragenter.Release()
+		dragover.Release()
+		dragleave.Release()
+		drop.Release()
 		wheel.Release()
+		gesture.Release()
 		keydown.Release()
 		focus.Release()
 		blur.Release()
+		locale.Release()
+		visibility.Release()
+		fullscreenChange.Release()
 		copyFn.Release()
 		pasteFn.Release()
 		for _, f := range p.imeFuncs {
@@ -461,8 +629,9 @@ func (p *Window) listen() {
 			}
 			return nil
 		})
-		js.Global().Get("ResizeObserver").New(cb).Call("observe", c)
 		p.layouts = cb
+		p.observer = ctor.New(cb)
+		p.observer.Call("observe", c)
 	}
 }
 
@@ -481,12 +650,22 @@ func decodeKey(e js.Value) (Key, string, bool) {
 	if key.Type() != js.TypeString {
 		return KeyNone, "", false
 	}
-	return keyFor(key.String(), e.Get("ctrlKey").Bool() || e.Get("metaKey").Bool())
+	altGraph := false
+	if gm := e.Get("getModifierState"); gm.Type() == js.TypeFunction {
+		altGraph = e.Call("getModifierState", "AltGraph").Bool()
+	}
+	return keyForState(key.String(), e.Get("ctrlKey").Bool(), e.Get("metaKey").Bool(), e.Get("altKey").Bool(), altGraph)
 }
 
-// keyFor is the pure half of decodeKey: a DOM key name plus the Ctrl/Meta
-// state, in framework terms.
+// keyFor is the pure half of decodeKey with Ctrl only.
 func keyFor(s string, ctrl bool) (Key, string, bool) {
+	return keyForState(s, ctrl, false, false, false)
+}
+
+// keyForState maps a DOM key name and modifier state to a framework key.
+// Ctrl+Alt letters and AltGraph are printable characters on many layouts, not
+// shortcuts, so they are left for the browser to commit as text.
+func keyForState(s string, ctrl, meta, alt, altGraph bool) (Key, string, bool) {
 	switch s {
 	case "Backspace":
 		return KeyBackspace, "", true
@@ -513,68 +692,89 @@ func keyFor(s string, ctrl bool) (Key, string, bool) {
 	case "ArrowDown":
 		return KeyDown, "", true
 	}
-	if ctrl {
-		switch s {
-		case "a", "A":
-			return KeyA, "", true
-		case "b", "B":
-			return KeyB, "", true
-		case "c", "C":
-			return KeyC, "", true
-		case "d", "D":
-			return KeyD, "", true
-		case "e", "E":
-			return KeyE, "", true
-		case "f", "F":
-			return KeyF, "", true
-		case "g", "G":
-			return KeyG, "", true
-		case "h", "H":
-			return KeyH, "", true
-		case "i", "I":
-			return KeyI, "", true
-		case "j", "J":
-			return KeyJ, "", true
-		case "k", "K":
-			return KeyK, "", true
-		case "l", "L":
-			return KeyL, "", true
-		case "m", "M":
-			return KeyM, "", true
-		case "n", "N":
-			return KeyN, "", true
-		case "o", "O":
-			return KeyO, "", true
-		case "p", "P":
-			return KeyP, "", true
-		case "q", "Q":
-			return KeyQ, "", true
-		case "r", "R":
-			return KeyR, "", true
-		case "s", "S":
-			return KeyS, "", true
-		case "t", "T":
-			return KeyT, "", true
-		case "u", "U":
-			return KeyU, "", true
-		case "v", "V":
-			return KeyV, "", true
-		case "w", "W":
-			return KeyW, "", true
-		case "x", "X":
-			return KeyX, "", true
-		case "y", "Y":
-			return KeyY, "", true
-		case "z", "Z":
-			return KeyZ, "", true
+	if len(s) == 1 && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) {
+		c := s[0]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
 		}
-		return KeyNone, "", false
+		shortcut := (ctrl || meta) && !altGraph && !(ctrl && alt && !meta)
+		// A plain letter is also left to the browser so its input event types
+		// the character (and dead keys/IME work); only a real shortcut consumes
+		// the default.
+		return KeyA + Key(c-'A'), "", shortcut
 	}
-	// A printable key is left to the browser: it types into the hidden textarea
-	// and the resulting `input` event commits the text, which is what makes
-	// dead keys, AltGr and an input method all take the same path. Consuming it
-	// here would type everything twice.
 	return KeyNone, "", false
+}
+
+// wheelInput converts one DOM wheel event into framework scroll units, or a
+// pinch scale when Ctrl is held (which is how browsers report a trackpad pinch).
+// deltaMode 1 is lines and 2 is pages, normalized to pixels first.
+func wheelInput(dx, dy float64, deltaMode int, pageHeight float64, ctrl bool) (scrollX, scrollY, pinch float64, isPinch bool) {
+	dx = normalizeWheelDelta(dx, deltaMode, pageHeight)
+	dy = normalizeWheelDelta(dy, deltaMode, pageHeight)
+	if ctrl {
+		if dy == 0 {
+			return 0, 0, 1, true
+		}
+		return 0, 0, math.Exp(-dy * 0.005), true
+	}
+	return dx / 100, -dy / 100, 0, false
+}
+
+func normalizeWheelDelta(delta float64, deltaMode int, pageHeight float64) float64 {
+	switch deltaMode {
+	case 1:
+		return delta * 33
+	case 2:
+		if pageHeight > 0 {
+			return delta * pageHeight
+		}
+		return delta * 800
+	}
+	return delta
+}
+
+// postPasteKey refreshes the clipboard cache from the browser's clipboard
+// before delivering Ctrl+V, so text copied outside the app pastes correctly.
+// When the API is missing or refused, the cached value is used as before.
+func (p *Window) postPasteKey(mods Mods) {
+	nav := js.Global().Get("navigator")
+	clip := nav.Get("clipboard")
+	if clip.IsUndefined() || clip.IsNull() || clip.Get("readText").Type() != js.TypeFunction {
+		p.post(func(in Input) { in.Key(KeyV, mods) })
+		return
+	}
+	settled := false
+	var okFn, failFn js.Func
+	release := func() {
+		if settled {
+			return
+		}
+		settled = true
+		okFn.Release()
+		failFn.Release()
+	}
+	okFn = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) > 0 && args[0].Type() == js.TypeString {
+			clipboard = args[0].String()
+		}
+		release()
+		p.post(func(in Input) { in.Key(KeyV, mods) })
+		return nil
+	})
+	failFn = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		release()
+		p.post(func(in Input) { in.Key(KeyV, mods) })
+		return nil
+	})
+	var promise js.Value
+	if !tryJS(func() { promise = clip.Call("readText") }) ||
+		!promise.Truthy() || promise.Get("then").Type() != js.TypeFunction {
+		release()
+		p.post(func(in Input) { in.Key(KeyV, mods) })
+		return
+	}
+	promise.Call("then", okFn, failFn)
 }
 
 // startFrames drives the app from requestAnimationFrame: each display refresh
@@ -598,10 +798,13 @@ func (p *Window) startFrames() {
 // watchTheme follows the platform's light/dark preference.
 func (p *Window) watchTheme() {
 	query := js.Global().Call("matchMedia", "(prefers-color-scheme: dark)")
-	query.Call("addEventListener", "change", js.FuncOf(func(_ js.Value, _ []js.Value) any {
+	fn := js.FuncOf(func(_ js.Value, _ []js.Value) any {
 		p.post(func(in Input) { in.ThemeChanged() })
 		return nil
-	}))
+	})
+	p.themeQuery = query
+	p.themeFn = fn
+	query.Call("addEventListener", "change", fn)
 }
 
 // SetInput installs the input sink and delivers the size the page settled on
@@ -804,13 +1007,26 @@ func (p *Window) ShouldClose() bool { return p.closing }
 // Destroy removes the listeners and the frame pump. The canvas stays, so a page
 // can show it again.
 func (p *Window) Destroy() {
-	if p.closing {
+	if p.destroyed {
 		return
 	}
+	p.destroyed = true
 	p.closing = true
 	if p.stop.Truthy() {
 		p.stop.Invoke()
 		p.stop.Release()
+	}
+	if p.themeQuery.Truthy() && p.themeFn.Truthy() {
+		p.themeQuery.Call("removeEventListener", "change", p.themeFn)
+	}
+	if p.themeFn.Truthy() {
+		p.themeFn.Release()
+	}
+	if p.observer.Truthy() {
+		p.observer.Call("disconnect")
+	}
+	if p.layouts.Truthy() {
+		p.layouts.Release()
 	}
 	if p.raf.Truthy() {
 		js.Global().Call("cancelAnimationFrame", p.raf)
@@ -851,9 +1067,18 @@ func (p *Window) Minimizable() bool { return p.minimizable }
 
 // SetMaximized goes fullscreen, which is the closest a page has to maximizing.
 func (p *Window) SetMaximized(on bool) {
-	p.maximized = on
 	if on {
-		p.SetFullscreen(true)
+		p.maximized = true
+		if !p.fullscreen {
+			p.fullscreenFromMax = true
+			p.SetFullscreen(true)
+		}
+		return
+	}
+	p.maximized = false
+	if p.fullscreenFromMax {
+		p.fullscreenFromMax = false
+		p.SetFullscreen(false)
 	}
 }
 
@@ -883,15 +1108,81 @@ func (p *Window) SetSizeLimits(minW, minH, maxW, maxH int) {
 
 // SetFullscreen asks the browser for fullscreen on the canvas.
 func (p *Window) SetFullscreen(on bool) {
-	p.fullscreen = on
 	if on {
-		p.canvas.Call("requestFullscreen")
+		if p.fullscreen {
+			return
+		}
+		p.fullscreen = true
+		p.requestFullscreen()
 		return
 	}
-	doc := js.Global().Get("document")
-	if doc.Get("fullscreenElement").Truthy() {
-		doc.Call("exitFullscreen")
+	// A maximize request owns its fullscreen until maximize is turned off.
+	if p.fullscreenFromMax || !p.fullscreen {
+		return
 	}
+	p.fullscreen = false
+	doc := js.Global().Get("document")
+	if fe := doc.Get("fullscreenElement"); fe.Truthy() && !fe.IsNull() && !fe.IsUndefined() {
+		tryJS(func() { ignorePromise(doc.Call("exitFullscreen")) })
+	}
+}
+
+// ignorePromise keeps a rejected browser promise from surfacing as an
+// unhandled rejection and releases its callback when it settles.
+func ignorePromise(promise js.Value) {
+	if promise.Type() != js.TypeObject || promise.Get("catch").Type() != js.TypeFunction {
+		return
+	}
+	var fn js.Func
+	fn = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		fn.Release()
+		return nil
+	})
+	promise.Call("catch", fn)
+}
+
+// requestFullscreen asks for canvas fullscreen and rolls the state back if the
+// browser refuses (for example without a user gesture).
+func (p *Window) requestFullscreen() {
+	var res js.Value
+	if !tryJS(func() { res = p.canvas.Call("requestFullscreen") }) {
+		p.fullscreen = false
+		if p.fullscreenFromMax {
+			p.fullscreenFromMax = false
+			p.maximized = false
+		}
+		return
+	}
+	if res.Type() != js.TypeObject || res.Get("then").Type() != js.TypeFunction {
+		return
+	}
+	var ok, fail js.Func
+	settled := false
+	cleanup := func() {
+		if settled {
+			return
+		}
+		settled = true
+		ok.Release()
+		fail.Release()
+	}
+	ok = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		cleanup()
+		return nil
+	})
+	fail = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		cleanup()
+		if p.fullscreen {
+			p.fullscreen = false
+			if p.fullscreenFromMax {
+				p.fullscreenFromMax = false
+				p.maximized = false
+			}
+			p.post(func(in Input) { in.Expose() })
+		}
+		return nil
+	})
+	res.Call("then", ok, fail)
 }
 
 // Fullscreen reports the state last asked for.
@@ -924,7 +1215,10 @@ func Clipboard() string { return clipboard }
 func SetClipboard(s string) {
 	clipboard = s
 	if c := js.Global().Get("navigator").Get("clipboard"); c.Truthy() {
-		c.Call("writeText", s)
+		var res js.Value
+		if tryJS(func() { res = c.Call("writeText", s) }) {
+			ignorePromise(res)
+		}
 	}
 }
 

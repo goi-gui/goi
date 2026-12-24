@@ -1,13 +1,8 @@
 package ui
 
 import (
-	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -215,72 +210,15 @@ func (a *App) blurWebview() {
 	}
 }
 
-// webviewURL turns a goi:// embedded asset into a file URL. The design
-// container is extracted once, because WebKit resolves the page's relative CSS,
-// scripts and images from the directory it was loaded from.
-//
-// shortcut: the first goi:// load copies the whole container, so a design with
-// large media pays that once; serve the media through a plain URL if it hurts.
+// webviewURL turns a goi:// embedded asset into something the platform view
+// can load. The desktop extracts the container to file URLs; the browser makes
+// a blob URL for the requested file.
 func (a *App) webviewURL(src string) (string, error) {
 	if !strings.HasPrefix(src, "goi://") {
 		return src, nil
 	}
-	if a.assets == nil {
-		return "", errors.New("web view: goi:// needs an embedded design")
-	}
 	rel := strings.TrimLeft(strings.TrimPrefix(src, "goi://"), "/")
-	if a.webviewDir == "" {
-		dir, err := os.MkdirTemp("", "goi-webview-")
-		if err != nil {
-			return "", err
-		}
-		err = fs.WalkDir(a.assets, ".", func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				return os.MkdirAll(filepath.Join(dir, filepath.FromSlash(path)), 0o755)
-			}
-			in, err := a.assets.Open(path)
-			if err != nil {
-				return err
-			}
-			defer in.Close()
-			out, err := os.Create(filepath.Join(dir, filepath.FromSlash(path)))
-			if err != nil {
-				return err
-			}
-			defer out.Close()
-			_, err = io.Copy(out, in)
-			return err
-		})
-		if err != nil {
-			os.RemoveAll(dir)
-			return "", err
-		}
-		a.webviewDir = dir
-	}
-	path := filepath.Join(a.webviewDir, filepath.FromSlash(rel))
-	// A design may name ../ in a goi:// path; the page stays inside the
-	// extracted design, never the rest of the disk.
-	if inside, err := filepath.Rel(a.webviewDir, path); err != nil || inside == ".." ||
-		strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("web view: %s is outside the design", src)
-	}
-	if _, err := os.Stat(path); err != nil {
-		return "", fmt.Errorf("web view: %s: %w", src, err)
-	}
-	return fileURL(path), nil
-}
-
-// fileURL builds a file URL that escapes the path and uses the three-slash
-// form Windows needs (file:///C:/...).
-func fileURL(path string) string {
-	slash := filepath.ToSlash(path)
-	if !strings.HasPrefix(slash, "/") {
-		slash = "/" + slash
-	}
-	return (&url.URL{Scheme: "file", Path: slash}).String()
+	return a.webviewAssetURL(rel)
 }
 
 // webviewFrame returns the view's full window-space box and the visible clip

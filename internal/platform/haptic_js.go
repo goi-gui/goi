@@ -1,5 +1,20 @@
 package platform
 
-// Haptic is a no-op in a browser: the page has its own vibration API, and goi
-// does not reach into it.
-func Haptic(strength float32, length uint32) {}
+import "syscall/js"
+
+// Haptic asks the browser for a short vibration; browsers with no Vibration
+// API ignore it, like a desktop with no haptic device.
+func Haptic(strength float32, length uint32) {
+	if length == 0 {
+		return
+	}
+	_ = strength
+	nav := js.Global().Get("navigator")
+	if nav.Type() != js.TypeObject {
+		return
+	}
+	if nav.Get("vibrate").Type() != js.TypeFunction {
+		return
+	}
+	nav.Call("vibrate", int(length))
+}

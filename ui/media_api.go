@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/goi-gui/goi/internal/media"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -71,10 +70,10 @@ func IsPlayingMedia(n Node) bool {
 	return ok && m.Playing && !m.Paused
 }
 
-// MediaAvailable reports whether an ffmpeg binary was found. A design that needs
-// a player can show a fallback when it is false, and it is what a settings page
-// reads.
-func MediaAvailable() bool { return media.Available() }
+// MediaAvailable reports whether media playback is available: on the desktop an
+// ffmpeg binary was found, and in a browser the page's own media stack plays
+// the file. A design that needs a player can show a fallback when it is false.
+func MediaAvailable() bool { return mediaAvailable() }
 
 // MediaError returns why a player could not start: a missing ffmpeg, an
 // unreadable file, or a codec ffmpeg cannot decode.

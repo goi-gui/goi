@@ -1,12 +1,12 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -257,25 +257,28 @@ func (c *Camera) TakePhotoJPEG(w interface{ Write([]byte) (int, error) }, qualit
 }
 
 // SavePhoto writes the latest frame to path; .jpg/.jpeg selects JPEG (quality
-// 90) and anything else PNG.
+// 90) and anything else PNG. A browser build downloads the picture named after
+// the path's base name.
 func (c *Camera) SavePhoto(path string) error {
 	img, err := c.TakePhoto()
 	if err != nil {
 		return err
 	}
 	ext := strings.ToLower(filepath.Ext(path))
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if ext == ".jpg" || ext == ".jpeg" {
-		return jpeg.Encode(f, img, &jpeg.Options{Quality: 90})
-	}
-	if ext != ".png" && ext != "" {
+	var buf bytes.Buffer
+	switch ext {
+	case ".jpg", ".jpeg":
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+			return err
+		}
+	case ".png", "":
+		if err := png.Encode(&buf, img); err != nil {
+			return err
+		}
+	default:
 		return fmt.Errorf("ui: unsupported photo extension %q (use .png or .jpg)", ext)
 	}
-	return png.Encode(f, img)
+	return saveFileBytes(path, buf.Bytes())
 }
 
 // SetZoom sets digital zoom 0.5..10 applied to Read and TakePhoto; 1 is the

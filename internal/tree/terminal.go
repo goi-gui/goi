@@ -1911,6 +1911,7 @@ func (t *Terminal) Key(k Key, m Mods) bool {
 			out = "\x1bOD"
 		}
 	case KeySpace:
+		t.lastKey, t.lastKeyAt = ' ', time.Now()
 		out = " "
 	default:
 		return false

@@ -38,6 +38,12 @@ func mimeForPattern(pattern string) (string, bool) {
 		return "application/pdf", true
 	case "json":
 		return "application/json", true
+	case "html", "htm":
+		return "text/html", true
+	case "css":
+		return "text/css", true
+	case "js", "mjs":
+		return "text/javascript", true
 	case "txt", "md", "log", "goi":
 		return "text/plain", true
 	case "csv":

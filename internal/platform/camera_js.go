@@ -4,6 +4,7 @@ package platform
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"syscall/js"
 )
@@ -121,16 +122,26 @@ func ListCameras() ([]CameraInfo, error) {
 	standard := []CameraFormat{{640, 480, 30}, {1280, 720, 30}, {1920, 1080, 30}}
 	for i, d := range devs {
 		label := d.Get("label").String()
-		facing := "unknown"
-		lower := label
-		if containsFold(lower, "front") || containsFold(lower, "user") || containsFold(lower, "facetime") {
-			facing = "front"
-		} else if containsFold(lower, "back") || containsFold(lower, "rear") || containsFold(lower, "environment") {
-			facing = "back"
+		name := label
+		if name == "" {
+			name = fmt.Sprintf("Camera %d", i)
 		}
-		out = append(out, CameraInfo{Index: i, Facing: facing, Formats: append([]CameraFormat(nil), standard...)})
+		out = append(out, CameraInfo{
+			Index: i, Name: name, Facing: cameraFacingLabel(label),
+			Formats: append([]CameraFormat(nil), standard...),
+		})
 	}
 	return out, nil
+}
+
+func cameraFacingLabel(label string) string {
+	if containsFold(label, "front") || containsFold(label, "user") || containsFold(label, "facetime") {
+		return "front"
+	}
+	if containsFold(label, "back") || containsFold(label, "rear") || containsFold(label, "environment") {
+		return "back"
+	}
+	return "unknown"
 }
 
 func containsFold(s, sub string) bool {
@@ -194,6 +205,7 @@ func OpenCameraWithOptions(index int, opt CameraOptions) (*Camera, error) {
 		index = 0
 	}
 	deviceID := devs[index].Get("deviceId").String()
+	facing := cameraFacingLabel(devs[index].Get("label").String())
 	constraints := js.Global().Get("Object").New()
 	budget := map[string]any{}
 	videoConstraints := map[string]any{"width": map[string]any{"ideal": w}, "height": map[string]any{"ideal": h}, "frameRate": map[string]any{"ideal": fps}}
@@ -203,7 +215,7 @@ func OpenCameraWithOptions(index int, opt CameraOptions) (*Camera, error) {
 	constraints.Set("video", toJS(videoConstraints))
 	constraints.Set("audio", false)
 	_ = budget
-	c := &Camera{index: index, width: w, height: h, fps: fps, facing: "unknown", readyCh: make(chan error, 1)}
+	c := &Camera{index: index, width: w, height: h, fps: fps, facing: facing, readyCh: make(chan error, 1)}
 	document := js.Global().Get("document")
 	if document.Type() != js.TypeObject {
 		return nil, ErrCameraUnsupported
@@ -337,7 +349,23 @@ func (c *Camera) Connected() bool {
 	if c.video.Type() == js.TypeUndefined {
 		return false
 	}
-	return c.video.Get("srcObject").Truthy()
+	if !c.video.Get("srcObject").Truthy() {
+		return false
+	}
+	if c.stream.IsUndefined() || c.stream.IsNull() {
+		return false
+	}
+	tracks := c.stream.Call("getVideoTracks")
+	if tracks.Length() == 0 {
+		return false
+	}
+	for i := 0; i < tracks.Length(); i++ {
+		t := tracks.Index(i)
+		if t.Get("readyState").String() == "live" && !t.Get("ended").Bool() {
+			return true
+		}
+	}
+	return false
 }
 func (c *Camera) Close() {
 	if c == nil || c.closed {

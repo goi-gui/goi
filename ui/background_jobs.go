@@ -70,7 +70,13 @@ func backgroundJobsPathLocked() string {
 	if backgroundJobStorePath != "" {
 		return backgroundJobStorePath
 	}
-	return filepath.Join(DataDir(), "background_jobs.json")
+	dir := DataDir()
+	if dir == "" {
+		// A platform with no app data directory (a browser page) still runs the
+		// queue in memory; only persistence is skipped.
+		return ""
+	}
+	return filepath.Join(dir, "background_jobs.json")
 }
 
 func loadBackgroundJobsLocked() {
@@ -82,6 +88,9 @@ func loadBackgroundJobsLocked() {
 		backgroundJobs = map[string]*BackgroundJob{}
 	}
 	path := backgroundJobsPathLocked()
+	if path == "" {
+		return
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return
@@ -117,6 +126,9 @@ func saveBackgroundJobsLocked() error {
 		return nil
 	}
 	path := backgroundJobsPathLocked()
+	if path == "" {
+		return nil
+	}
 	store := backgroundJobStore{Jobs: make([]BackgroundJob, 0, len(backgroundJobs))}
 	for _, j := range backgroundJobs {
 		store.Jobs = append(store.Jobs, *j)

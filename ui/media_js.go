@@ -43,6 +43,9 @@ type mediaPlayer struct {
 	// volume and muted are mirrored to the element when they change.
 	volume float64
 	muted  bool
+	// loadedFn and failedFn are released when the player goes away.
+	loadedFn js.Func
+	failedFn js.Func
 }
 
 // loadMedia attaches an element to every Audio and Video in a freshly built
@@ -110,6 +113,7 @@ func (a *App) startPlayer(n tree.Node) (*mediaPlayer, error) {
 		a.Post(func() { a.applyElementInfo(p) })
 		return nil
 	})
+	p.loadedFn = loaded
 	p.el.Call("addEventListener", "loadedmetadata", loaded)
 	failed := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		msg := "the browser could not play this source"
@@ -126,14 +130,69 @@ func (a *App) startPlayer(n tree.Node) (*mediaPlayer, error) {
 		})
 		return nil
 	})
+	p.failedFn = failed
 	p.el.Call("addEventListener", "error", failed)
 	m.Loading = true
 	m.LoadErr = nil
 	a.media = append(a.media, p)
 	if m.Playing && !m.Paused {
-		p.el.Call("play")
+		a.playPlayer(p)
 	}
 	return p, nil
+}
+
+// playPlayer starts the element and mirrors a browser refusal (for example an
+// unmuted autoplay blocked until a gesture) back into the tree instead of
+// retrying every frame.
+func (a *App) playPlayer(p *mediaPlayer) {
+	if p == nil || p.el.IsUndefined() || p.el.IsNull() {
+		return
+	}
+	res := p.el.Call("play")
+	if res.Type() != js.TypeObject || res.Get("then").Type() != js.TypeFunction {
+		return
+	}
+	var okFn, failFn js.Func
+	settled := false
+	cleanup := func() {
+		if settled {
+			return
+		}
+		settled = true
+		okFn.Release()
+		failFn.Release()
+	}
+	okFn = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		cleanup()
+		return nil
+	})
+	failFn = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		cleanup()
+		a.Post(func() {
+			m := p.m
+			if m.Playing && !m.Paused && p.el.Get("paused").Bool() {
+				m.Playing, m.Paused = false, true
+				m.Playback.Emit(false)
+				m.Base().MarkDirty(tree.DirtyPaint)
+				a.markDirty(tree.DirtyPaint)
+			}
+		})
+		return nil
+	})
+	res.Call("then", okFn, failFn)
+}
+
+func releasePlayer(p *mediaPlayer) {
+	if p.loadedFn.Truthy() {
+		p.el.Call("removeEventListener", "loadedmetadata", p.loadedFn)
+		p.loadedFn.Release()
+		p.loadedFn = js.Func{}
+	}
+	if p.failedFn.Truthy() {
+		p.el.Call("removeEventListener", "error", p.failedFn)
+		p.failedFn.Release()
+		p.failedFn = js.Func{}
+	}
 }
 
 // applyElementInfo copies what the element knows onto the node.
@@ -235,6 +294,8 @@ func (a *App) dropPlayer(n tree.Node) {
 		}
 		a.media = append(a.media[:i], a.media[i+1:]...)
 		p.el.Call("pause")
+		releasePlayer(p)
+		p.el.Set("src", "")
 		return
 	}
 }
@@ -259,17 +320,39 @@ func (a *App) playMedia(n tree.Node) {
 		a.markDirty(tree.DirtyLayout)
 		return
 	}
-	p.el.Call("play")
+	a.playPlayer(p)
 	m.Base().MarkDirty(tree.DirtyPaint)
 	a.markDirty(tree.DirtyLayout)
 }
 
-// pauseAllMedia is a no-op in a page: the browser suspends a hidden tab's media
-// itself, and each element keeps its own state.
-func (a *App) pauseAllMedia() []tree.Node { return nil }
+// pauseAllMedia pauses every running player when the tab goes to the
+// background, except a published audio session, matching the desktop and
+// phone lifecycle.
+func (a *App) pauseAllMedia() []tree.Node {
+	if a.win == nil || a.win.tree == nil {
+		return nil
+	}
+	var paused []tree.Node
+	a.win.tree.Walk(func(n tree.Node) {
+		m, ok := tree.MediaNode(n)
+		if !ok || !m.Playing || m.Paused {
+			return
+		}
+		if audio, ok := n.(*tree.Audio); ok && audio.Session.Get() {
+			return
+		}
+		a.pauseMedia(n)
+		paused = append(paused, n)
+	})
+	return paused
+}
 
-// resumeMedia is the other half of pauseAllMedia, a no-op in a page.
-func (a *App) resumeMedia(nodes []tree.Node) {}
+// resumeMedia restarts the players pauseAllMedia stopped.
+func (a *App) resumeMedia(nodes []tree.Node) {
+	for _, n := range nodes {
+		a.playMedia(n)
+	}
+}
 
 // pauseMedia holds the picture where it is.
 func (a *App) pauseMedia(n tree.Node) {
@@ -395,7 +478,7 @@ func (a *App) syncMedia() bool {
 			return
 		}
 		if m.Playing && !m.Paused && p.el.Get("paused").Bool() {
-			p.el.Call("play")
+			a.playPlayer(p)
 		}
 		if !m.Playing && !p.el.Get("paused").Bool() && m.Paused {
 			p.el.Call("pause")
@@ -450,7 +533,7 @@ func (a *App) tickMedia(dt float64) (bool, time.Duration) {
 		}
 		if m.Loop.Get() && m.Duration > 0 && p.el.Get("currentTime").Float() >= m.Duration.Seconds() {
 			a.seekMedia(p.node, 0)
-			p.el.Call("play")
+			a.playPlayer(p)
 			changed = true
 			continue
 		}
@@ -519,6 +602,7 @@ func (p *mediaPlayer) grabFrame(v *tree.Video, at time.Duration) bool {
 func (a *App) closeMedia() {
 	for _, p := range a.media {
 		p.el.Call("pause")
+		releasePlayer(p)
 	}
 	a.media = a.media[:0]
 }
