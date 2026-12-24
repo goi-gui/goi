@@ -25,8 +25,9 @@ import (
 const maxWidth = 1600
 
 // renderTimeout bounds one layout and one raster, so a pathological source
-// cannot stall a render forever.
-const renderTimeout = 5 * time.Second
+// cannot stall a render forever. It matches resvg's own default and leaves
+// room for slower machines and larger diagrams.
+const renderTimeout = 15 * time.Second
 
 // Engine owns the two halves of rendering. The layout renderer is safe for
 // concurrent use; the rasterizer is not, so the ui layer calls one engine from
