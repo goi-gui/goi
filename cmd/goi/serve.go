@@ -521,7 +521,11 @@ func (s *devServer) resolvedFlags() (resolvedFlags, bool) {
 
 func (s *devServer) ignored(name string) bool {
 	base := filepath.Base(name)
-	if base == "goi_embed_gen.go" || strings.HasPrefix(base, ".") || strings.HasPrefix(base, "#") || strings.HasSuffix(base, "~") {
+	if strings.HasPrefix(base, ".") || strings.HasPrefix(base, "#") || strings.HasSuffix(base, "~") {
+		return true
+	}
+	switch base {
+	case "goi_embed_gen.go", "goi_design_gen.go", "goi_setup_gen.go", "goi_android_gen.go", "goi_ios_gen.go":
 		return true
 	}
 	switch strings.ToLower(filepath.Ext(base)) {
@@ -535,7 +539,8 @@ func (s *devServer) ignored(name string) bool {
 	rel = filepath.ToSlash(rel)
 	return rel == "dist" || strings.HasPrefix(rel, "dist/") ||
 		rel == ".git" || strings.HasPrefix(rel, ".git/") ||
-		rel == "node_modules" || strings.HasPrefix(rel, "node_modules/")
+		rel == "node_modules" || strings.HasPrefix(rel, "node_modules/") ||
+		rel == "goi_gen_setup" || strings.HasPrefix(rel, "goi_gen_setup/")
 }
 
 func (s *devServer) assetsRel(name string) (string, bool) {

@@ -50,10 +50,12 @@ func TestResolveFlagsAutoDropsStaleFeatureTags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(flags.Tags, []string{"abc"}) {
-		t.Fatalf("tags = %v, want the custom flag alone", flags.Tags)
+	// net stays on even with no URL in the design, because remote image URLs
+	// can come from Go data at run time.
+	if !reflect.DeepEqual(flags.Tags, []string{"net", "abc"}) {
+		t.Fatalf("tags = %v, want net plus the custom flag", flags.Tags)
 	}
-	if flags.FeatureKey != "" || !flags.Auto {
+	if flags.FeatureKey != "net" || !flags.Auto {
 		t.Fatalf("flags = %+v", flags)
 	}
 }
@@ -71,7 +73,7 @@ Window {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"emoji", "markdown", "code"}
+	want := []string{"emoji", "markdown", "code", "net"}
 	if !reflect.DeepEqual(flags.Tags, want) {
 		t.Fatalf("tags = %v, want %v", flags.Tags, want)
 	}
@@ -101,7 +103,7 @@ func TestResolveFlagsRetiresDialog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(flags.Tags, []string{"abc"}) {
+	if !reflect.DeepEqual(flags.Tags, []string{"net", "abc"}) {
 		t.Fatalf("tags = %v, dialog should be retired", flags.Tags)
 	}
 }
@@ -157,8 +159,8 @@ func TestResolveFlagsAutoDetectsTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(flags.Tags) != 1 || flags.Tags[0] != "terminal" {
-		t.Fatalf("tags = %v, want the terminal font", flags.Tags)
+	if !reflect.DeepEqual(flags.Tags, []string{"net", "terminal"}) {
+		t.Fatalf("tags = %v, want net and the terminal font", flags.Tags)
 	}
 }
 
@@ -172,8 +174,8 @@ Window { Text { text: name } }`, "name: app\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(flags.Tags, []string{"setup"}) {
-		t.Fatalf("tags = %v, want setup", flags.Tags)
+	if !reflect.DeepEqual(flags.Tags, []string{"net", "setup"}) {
+		t.Fatalf("tags = %v, want net and setup", flags.Tags)
 	}
 
 	plain := flagProject(t, `Window { }`, "name: app\n")
@@ -181,7 +183,7 @@ Window { Text { text: name } }`, "name: app\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(flags.Tags) != 0 {
+	if !reflect.DeepEqual(flags.Tags, []string{"net"}) {
 		t.Fatalf("setup was detected without a block: %v", flags.Tags)
 	}
 }

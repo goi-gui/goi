@@ -70,8 +70,7 @@ func packIOSProject(dir string, opts packOptions, stdout, stderr io.Writer) (str
 			return "", err
 		}
 		out := filepath.Join(outDir, cfg.Name+".app")
-		_ = os.RemoveAll(out)
-		if err := copyDir(app, out); err != nil {
+		if err := syncDir(app, out); err != nil {
 			return "", err
 		}
 		return out, nil

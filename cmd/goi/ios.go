@@ -250,20 +250,7 @@ func runIOSProject(dir string, opts iosRunOptions, stdout, stderr io.Writer) err
 		return buildIOSApp(dir, cfg, tools, iosPlatformSimulator, project, stdout, stderr)
 	}
 	install := func() error {
-		if sim.State != "Booted" {
-			if out, err := exec.Command("xcrun", "simctl", "boot", sim.UDID).CombinedOutput(); err != nil {
-				msg := strings.TrimSpace(string(out))
-				if !strings.Contains(msg, "already booted") {
-					return fmt.Errorf("boot simulator %s: %w: %s", sim.Name, err, msg)
-				}
-			}
-			_ = exec.Command("xcrun", "simctl", "bootstatus", sim.UDID, "-b").Run()
-		}
-		app := project.appPath(iosPlatformSimulator)
-		if out, err := exec.Command("xcrun", "simctl", "install", sim.UDID, app).CombinedOutput(); err != nil {
-			return fmt.Errorf("install on %s: %w: %s", sim.Name, err, strings.TrimSpace(string(out)))
-		}
-		return nil
+		return installIOSSimulatorApp(sim, project.appPath(iosPlatformSimulator))
 	}
 	launch := func() error {
 		stopApp()
@@ -320,6 +307,23 @@ func runIOSProject(dir string, opts iosRunOptions, stdout, stderr io.Writer) err
 	})
 	stopApp()
 	return err
+}
+
+// installIOSSimulatorApp boots sim when it is not running and installs app.
+func installIOSSimulatorApp(sim iosSimulator, app string) error {
+	if sim.State != "Booted" {
+		if out, err := exec.Command("xcrun", "simctl", "boot", sim.UDID).CombinedOutput(); err != nil {
+			msg := strings.TrimSpace(string(out))
+			if !strings.Contains(msg, "already booted") {
+				return fmt.Errorf("boot simulator %s: %w: %s", sim.Name, err, msg)
+			}
+		}
+		_ = exec.Command("xcrun", "simctl", "bootstatus", sim.UDID, "-b").Run()
+	}
+	if out, err := exec.Command("xcrun", "simctl", "install", sim.UDID, app).CombinedOutput(); err != nil {
+		return fmt.Errorf("install on %s: %w: %s", sim.Name, err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // watchIOSProject calls changed when files change. It uses the same snapshot

@@ -30,30 +30,25 @@ func buildAndroidLibrary(dir string, cfg config, flags resolvedFlags, tools andr
 // release one that keeps the embedded design and carries no log. strip drops
 // the symbol table for the package.
 func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools androidTools, target androidTarget, dev, strip bool, stdout, stderr io.Writer) error {
-	cleanup, err := prepareEmbed(dir, cfg.Entrypoint, cfg.Assets, !dev)
-	if err != nil {
+	if err := prepareEmbed(dir, cfg.Entrypoint, cfg.Assets, !dev); err != nil {
 		return err
 	}
-	defer cleanup()
 	designCount := 0
 	compiledSetup := false
 	if !dev {
-		cleanupDesigns, count, skipped, err := prepareDesignCodegenDetailed(dir, cfg.Entrypoint, cfg.Assets)
+		count, skipped, err := prepareDesignCodegenDetailed(dir, cfg.Entrypoint, cfg.Assets)
 		if err != nil {
 			return err
 		}
-		defer cleanupDesigns()
 		designCount = count
 		if len(skipped) > 0 {
 			return fmt.Errorf("goi: setup cannot be compiled natively: %s", strings.Join(skipped, "; "))
 		}
 		compiledSetup = true
 	}
-	entryCleanup, err := prepareAndroidEntry(dir, cfg, dev)
-	if err != nil {
+	if err := prepareAndroidEntry(dir, cfg, dev); err != nil {
 		return err
 	}
-	defer entryCleanup()
 
 	if err := installAndroidDeps(dir, tools, target, stdout); err != nil {
 		return err
@@ -64,7 +59,7 @@ func buildAndroidLibraryWith(dir string, cfg config, flags resolvedFlags, tools 
 	so := filepath.Join(dir, "android", "app", "src", "main", "jniLibs", target.ABI, "libmain.so")
 	fmt.Fprintln(stdout, "goi: building libmain.so")
 	args := []string{"build"}
-	tags := flags.Tags
+	tags := appendBuildTag(flags.Tags, "goi_embed")
 	if dev {
 		tags = appendBuildTag(tags, "goi_dev")
 	}
@@ -178,23 +173,24 @@ func installAndroidLibs(jniLibs string, target androidTarget) error {
 	return os.MkdirAll(filepath.Join(jniLibs, target.ABI), 0o755)
 }
 
-// prepareAndroidEntry writes the SDL_main entry an Android build needs unless
-// the project already has one. Like the embed file it is removed afterwards.
-func prepareAndroidEntry(dir string, cfg config, dev bool) (func(), error) {
-	noop := func() {}
+// prepareAndroidEntry updates the generated SDL_main entry an Android build
+// needs unless the project already has one of its own.
+func prepareAndroidEntry(dir string, cfg config, dev bool) error {
 	pkgDir := resolvePath(dir, cfg.Entrypoint)
 	has, err := packageHasSDLMain(pkgDir)
 	if err != nil || has {
-		return noop, err
+		if err == nil && has {
+			// The user added an entry of their own; drop any generated one a
+			// previous build left behind so Android does not compile two.
+			file := filepath.Join(pkgDir, "goi_android_gen.go")
+			if hasGeneratedMark(file, androidGeneratedMark) {
+				_ = os.Remove(file)
+			}
+		}
+		return err
 	}
 	file := filepath.Join(pkgDir, "goi_android_gen.go")
-	if _, err := os.Stat(file); err == nil {
-		return noop, fmt.Errorf("%s already exists", file)
-	}
-	if err := os.WriteFile(file, []byte(androidEntrySource(cfg.ID, cfg, dev)), 0o644); err != nil {
-		return noop, err
-	}
-	return func() { os.Remove(file) }, nil
+	return writeGeneratedFile(file, androidEntrySource(cfg.ID, cfg, dev), androidGeneratedMark, 0o644)
 }
 
 // androidEntrySource is what SDLActivity calls. It runs the project's own main,
@@ -936,6 +932,9 @@ func packageHasSDLMain(dir string) (bool, error) {
 		b, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			return false, err
+		}
+		if entry.Name() == "goi_android_gen.go" && strings.Contains(string(b), androidGeneratedMark) {
+			continue
 		}
 		if strings.Contains(string(b), "SDL_main") {
 			return true, nil

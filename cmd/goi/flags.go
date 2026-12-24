@@ -130,7 +130,9 @@ func containsFlag(flags []string, want string) bool {
 // optional features they need. A missing container has no features; an
 // unreadable one is a real error.
 func scanFeatures(assetsDir string) ([]string, error) {
-	found := map[string]bool{}
+	// Remote URLs can come from Go data at run time, which no design scan can
+	// see, so auto always keeps network support.
+	found := map[string]bool{"net": true}
 	err := filepath.WalkDir(assetsDir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -147,9 +149,6 @@ func scanFeatures(assetsDir string) ([]string, error) {
 		}
 		if hasEmoji(src) {
 			found["emoji"] = true
-		}
-		if hasRemoteURL(src) {
-			found["net"] = true
 		}
 		file, _ := syntax.Parse(src)
 		if file != nil && len(file.Setups) > 0 {
@@ -168,8 +167,6 @@ func scanFeatures(assetsDir string) ([]string, error) {
 				found["mermaid"] = true
 			case "SVG":
 				found["svg"] = true
-			case "Map":
-				found["net"] = true
 			case "Terminal":
 				found["terminal"] = true
 			case "WebView":
@@ -188,13 +185,6 @@ func scanFeatures(assetsDir string) ([]string, error) {
 		}
 	}
 	return out, nil
-}
-
-// hasRemoteURL catches a URL in a string or an expression, where inspecting
-// only a literal src would miss a fetch and leave net out of the build.
-func hasRemoteURL(src []byte) bool {
-	lower := strings.ToLower(string(src))
-	return strings.Contains(lower, "http://") || strings.Contains(lower, "https://")
 }
 
 // hasEmoji reports whether text contains a rune from the emoji blocks the
