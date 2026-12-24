@@ -4507,16 +4507,15 @@ second deadline covers an app that never draws.
   a canvas or font, and `paint` cannot leak drawing state into hit-testing
   because the dependency runs one way.
 
-- **Mobile and build-time generated files are reused incrementally.** Android
-  and iOS builds used to create and delete their generated embed, design, setup
-  and entry files (including the `goi_gen_setup/` directory) on every build.
-  Those files (and the directory) now stay in the project and are written only
-  when their content changes, with `goi_embed` / `goi_compiled` build tags so
-  development runs and manual builds ignore them. Stale generated setup
-  packages are pruned when designs stop using them, and watchers ignore the
-  generated paths. iOS simulator packaging syncs the `.app` bundle in place
-  instead of deleting and recopying unchanged files; the generated `Info.plist`
-  and entitlements are also skipped when unchanged.
+- **Only the Android and iOS project folders are kept between builds.** The
+  generated `android/` and `ios/` project directories are created once and
+  updated only where their content changes (including `Info.plist`,
+  entitlements, resources and generated project files). Build-time generated Go
+  sources (`goi_embed_gen.go`, `goi_design_gen.go`, `goi_setup_gen.go`,
+  `goi_android_gen.go`, `goi_ios_gen.go`) and the temporary `goi_gen_setup/`
+  directory are still removed after every build, so nothing generated is left
+  beside the project's own files. iOS simulator packaging also syncs the `.app`
+  bundle in place instead of deleting and recopying unchanged files.
 
 - **Dark map tiles follow the theme with hue rotation, not a plain inversion.**
   Inverting a light OSM tile turned its blue water red-brown. A dark theme now
@@ -4593,3 +4592,25 @@ second deadline covers an app that never draws.
   now moves the history index instead of truncating it, so `Forward` can
   return to the page left behind; `Push` still discards forward entries like a
   browser.
+
+- **`goi uninstall` mirrors `goi install` per user.** It validates `name`/`id`
+  with `checkPackIdentity` before turning them into paths to remove, deletes the
+  Linux symlink, lib directory, desktop entry and icon (or `~/Applications`
+  bundle), runs the Windows per-user uninstaller with `/S`, and calls `adb
+  uninstall` / `simctl uninstall` for `-d`. Running it when nothing is installed
+  reports that and succeeds.
+
+- **Browser builds fill in the web platform APIs instead of stubbing desktop
+  features.** `window_js.go` maps DOM keydown without swallowing plain letters
+  or AltGr text, reads the clipboard before Ctrl/Cmd+V, maps Ctrl+wheel and
+  Safari gestures to pinch, handles line/page wheel deltas, prevents the native
+  context menu, accepts dropped files under a `goi://picked/` src, and tracks
+  fullscreen/maximize changes from the browser. Browser stubs now use the
+  Notification, Vibration, Screen Wake Lock, Web Share and `prefers-reduced-motion`
+  APIs; `NotifyAt` uses Go timers; SaveBytes/SavePDF/SavePhoto download the file;
+  `MediaAvailable` is true and the browser media player pauses on a hidden tab
+  and reports autoplay refusals; `WebView` is an iframe cropped over the canvas
+  with a message bridge and queued callbacks on the UI goroutine. File dialogs
+  that return a local path and secure keyring storage remain unsupported because
+  a page has neither a path or a non-plaintext secure store; background jobs run
+  in memory when `DataDir` is empty.

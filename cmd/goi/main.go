@@ -8,6 +8,7 @@
 //	goi build
 //	goi pack
 //	goi install
+//	goi uninstall
 //
 // init prompts for the values a flag did not give, then writes a module, a
 // cmd/main.go, a goi.yaml and an assets/ui/Main.goi holding the hello example:
@@ -318,7 +319,7 @@ func newRootCmd(goCmd commandRunner, goRun runFunc) *cobra.Command {
 	}
 	root.SetOut(os.Stdout)
 	root.SetErr(os.Stderr)
-	root.AddCommand(newInitCmd(goCmd), newRunCmd(goRun), newServeCmd(goRun), newBuildCmd(goRun), newPackCmd(goRun), newInstallCmd(goRun), newSetupCmd(goRun), newUpdateCmd(goRun), newDoctorCmd(), newVersionCmd())
+	root.AddCommand(newInitCmd(goCmd), newRunCmd(goRun), newServeCmd(goRun), newBuildCmd(goRun), newPackCmd(goRun), newInstallCmd(goRun), newUninstallCmd(), newSetupCmd(goRun), newUpdateCmd(goRun), newDoctorCmd(), newVersionCmd())
 	return root
 }
 
@@ -557,45 +558,26 @@ func dirEmpty(dir string) bool {
 	return err != nil || len(entries) == 0
 }
 
-// ensureGitignore writes the build output and generated-file patterns into
-// .gitignore without dropping entries the app already had.
+// ensureGitignore writes dist/ into .gitignore without dropping entries the app
+// already had.
 func ensureGitignore(dir string) error {
 	path := filepath.Join(dir, ".gitignore")
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	wanted := []string{
-		"dist/",
-		"goi_gen_setup/",
-		"goi_embed_gen.go",
-		"goi_design_gen.go",
-		"goi_setup_gen.go",
-		"goi_android_gen.go",
-		"goi_ios_gen.go",
-	}
-	have := map[string]bool{}
-	for _, line := range strings.Split(string(b), "\n") {
-		have[strings.TrimSpace(line)] = true
-	}
-	var add []string
-	for _, entry := range wanted {
-		if have[entry] {
-			continue
+	lines := strings.Split(string(b), "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "dist" || line == "dist/" || line == "/dist" || line == "/dist/" {
+			return nil
 		}
-		if entry == "dist/" && (have["dist"] || have["/dist"] || have["/dist/"]) {
-			continue
-		}
-		add = append(add, entry)
-	}
-	if len(add) == 0 {
-		return nil
 	}
 	text := string(b)
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	text += strings.Join(add, "\n") + "\n"
+	text += "dist/\n"
 	return os.WriteFile(path, []byte(text), 0o644)
 }
 
@@ -695,16 +677,19 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 		return "", err
 	}
 	logTags(stdout, "build", flags)
-	if err := prepareEmbed(dir, cfg.Entrypoint, cfg.Assets, compileDesigns); err != nil {
+	cleanup, err := prepareEmbed(dir, cfg.Entrypoint, cfg.Assets, compileDesigns)
+	if err != nil {
 		return "", err
 	}
+	defer cleanup()
 	designCount := 0
 	compiledSetup := false
 	if compileDesigns {
-		count, skipped, err := prepareDesignCodegenDetailed(dir, cfg.Entrypoint, cfg.Assets)
+		cleanupDesigns, count, skipped, err := prepareDesignCodegenDetailed(dir, cfg.Entrypoint, cfg.Assets)
 		if err != nil {
 			return "", err
 		}
+		defer cleanupDesigns()
 		designCount = count
 		if len(skipped) > 0 {
 			return "", fmt.Errorf("goi: setup cannot be compiled natively: %s", strings.Join(skipped, "; "))
@@ -716,7 +701,7 @@ func buildProjectWith(dir, targetOS, targetArch string, goRun runFunc, stdout, s
 		return "", err
 	}
 	pkg := "./" + filepath.ToSlash(cfg.Entrypoint)
-	tags := appendBuildTag(buildTags(flags.Tags), "goi_embed")
+	tags := buildTags(flags.Tags)
 	if dev {
 		tags = appendBuildTag(tags, "goi_dev")
 	}

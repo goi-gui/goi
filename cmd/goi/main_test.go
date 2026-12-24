@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -201,25 +202,14 @@ func TestBuildProject(t *testing.T) {
 	if gotDir != dir {
 		t.Fatalf("dir = %q, want %q", gotDir, dir)
 	}
-	wantArgs := []string{"build", "-tags", "nofakecgo,emoji,goi_embed,goi_compiled,goi_compiled_setup",
+	wantArgs := []string{"build", "-tags", "nofakecgo,emoji,goi_compiled,goi_compiled_setup",
 		"-trimpath", "-ldflags", "-s -w -H windowsgui", "-o", wantOut, "./cmd"}
 	if strings.Join(gotArgs, " ") != strings.Join(wantArgs, " ") {
 		t.Fatalf("args = %v, want %v", gotArgs, wantArgs)
 	}
-	for _, file := range []string{"assets/goi_embed_gen.go", "cmd/goi_embed_gen.go", "cmd/goi_design_gen.go", "cmd/goi_setup_gen.go"} {
-		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
-			t.Fatalf("%s should stay for the next incremental build: %v", file, err)
-		}
-	}
-	// The generated files are build-tagged, so a development build does not
-	// compile them.
-	for _, file := range []string{"assets/goi_embed_gen.go", "cmd/goi_embed_gen.go"} {
-		b, err := os.ReadFile(filepath.Join(dir, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(b), "//go:build goi_embed") {
-			t.Errorf("%s lacks the goi_embed tag:\n%s", file, b)
+	for _, file := range []string{"assets/goi_embed_gen.go", "cmd/goi_embed_gen.go", "cmd/goi_design_gen.go"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s was not cleaned up", file)
 		}
 	}
 	if got := envValue(gotEnv, "CGO_ENABLED"); len(envValues(gotEnv, "CGO_ENABLED")) != 1 || got != "0" {
@@ -523,8 +513,8 @@ func TestInitProjectWritesGitignore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), "dist/") || !strings.Contains(string(b), "goi_gen_setup/") {
-		t.Fatalf(".gitignore = %q, want dist/ and goi_gen_setup/", b)
+	if !strings.Contains(string(b), "dist/") {
+		t.Fatalf(".gitignore = %q, want dist/", b)
 	}
 
 	// An existing file keeps its entries.

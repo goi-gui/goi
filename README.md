@@ -134,7 +134,8 @@ it needs by id. Hot reload updates the open window as the file changes; the
 - **Packaging.** `goi pack` writes a Linux AppImage, macOS `.app`, Windows
   installer or Android APK/AAB with the `goi.yaml` identity and icon and the
   SDL3 runtime bundled, or an iOS Simulator `.app` / device `.ipa`; `goi install`
-  builds and installs for the current user (or a phone with `-d`); `goi doctor`
+  builds and installs for the current user (or a phone with `-d`), and `goi
+  uninstall` removes it; `goi doctor`
   reports the packagers a machine still needs. `goi build --os js --arch wasm`
   produces the browser target. `goi run -d ios` builds, installs and runs on the
   iOS Simulator with the same hot reload as the desktop targets.
