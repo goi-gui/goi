@@ -63,7 +63,7 @@ func TestRouterPushShowsTheMatchingRoute(t *testing.T) {
 	}
 }
 
-func TestRouterBackDropsTheForwardHistory(t *testing.T) {
+func TestRouterBackAndForwardKeepHistory(t *testing.T) {
 	_, r := routerTree(t)
 	r.Push("/users/1")
 	r.Push("/users/2")
@@ -73,9 +73,17 @@ func TestRouterBackDropsTheForwardHistory(t *testing.T) {
 	if got := r.Path.Get(); got != "/users/1" {
 		t.Fatalf("path = %q after back", got)
 	}
-	// Back removes the page it left, so Forward has nowhere to go.
+	if !r.CanForward() || !r.Forward() {
+		t.Fatal("forward did not move after a back")
+	}
+	if got := r.Path.Get(); got != "/users/2" {
+		t.Fatalf("path = %q after forward", got)
+	}
 	if r.CanForward() || r.Forward() {
-		t.Fatal("forward moved after a back")
+		t.Fatal("forward moved past the last entry")
+	}
+	if !r.Back() {
+		t.Fatal("back to the first entry did not move")
 	}
 	if !r.Back() {
 		t.Fatal("back to the root did not move")
@@ -85,6 +93,11 @@ func TestRouterBackDropsTheForwardHistory(t *testing.T) {
 	}
 	if got := r.Path.Get(); got != "/" {
 		t.Fatalf("path = %q, want the root", got)
+	}
+	r.Forward()
+	r.Push("/settings/a")
+	if r.CanForward() {
+		t.Fatal("push kept a forward entry")
 	}
 }
 
@@ -104,6 +117,47 @@ func TestRouterReplaceAndReset(t *testing.T) {
 	}
 	if !routeOf(t, r, "/files/*").Base().Visible() {
 		t.Fatal("the wildcard route is hidden")
+	}
+}
+
+// TestRouterParamQueryExpressions: router.param and router.query work as
+// property values and follow navigation, including a direct Path write.
+func TestRouterParamQueryExpressions(t *testing.T) {
+	tr, diag := BuildSource([]byte(`Window {
+	Router {
+		path: "/users/42?tab=posts"
+		pageTransition: none
+		Route {
+			path: "/users/:id"
+			Text { id: label text: router.param("id") + ":" + router.query("tab") }
+		}
+		Route { path: "/settings/:tab" Text { text: "Settings" } }
+	}
+	Text { id: summary text: formatf("%s/%s", router.param("id"), router.query("tab")) }
+}`), nil)
+	if !diag.Empty() {
+		t.Fatalf("%v", diag)
+	}
+	tr.SyncRouters()
+	tr.ApplyExpressions()
+	label, _ := tr.ByID("label")
+	if got := label.(*Text).Text.Get(); got != "42:posts" {
+		t.Fatalf("label = %q, want 42:posts", got)
+	}
+	summary, _ := tr.ByID("summary")
+	if got := summary.(*Text).Text.Get(); got != "42/posts" {
+		t.Fatalf("summary = %q, want 42/posts", got)
+	}
+	tr.Router().Push("/users/7?tab=comments")
+	tr.ApplyExpressions()
+	if got := label.(*Text).Text.Get(); got != "7:comments" {
+		t.Fatalf("label after push = %q", got)
+	}
+	// A direct Path write reaches expressions before the Router's frame sync.
+	tr.Router().Path.Set("/users/9?tab=likes")
+	tr.ApplyExpressions()
+	if got := label.(*Text).Text.Get(); got != "9:likes" {
+		t.Fatalf("label after path write = %q", got)
 	}
 }
 

@@ -144,6 +144,28 @@ func (v *validator) checkValueCall(e *syntax.Element, pd *Prop, call *syntax.Cal
 		}
 		v.checkCallArgs(e, pd.Name, call, pr.Type.Args, call.At+syntax.Pos(len("props.")+len(callee.Prop)))
 		v.checkCallResult(e, pd, call, "props."+callee.Prop, pr.Type.Result)
+	case "router":
+		if !RouterMethod(callee.Prop) {
+			v.add(call.At, callee.End(), fmt.Sprintf("%s.%s: router has no method %q", e.Name, pd.Name, callee.Prop),
+				syntax.Suggest(callee.Prop, RouterMethods))
+			return
+		}
+		if !RouterStringMethod(callee.Prop) {
+			v.add(call.At, callee.End(),
+				fmt.Sprintf("%s.%s: router.%s is an action, not a value; call it from an event or setup function", e.Name, pd.Name, callee.Prop), "")
+			return
+		}
+		if len(call.Args) != 1 {
+			v.add(call.At, callee.End(),
+				fmt.Sprintf("%s.%s: router.%s takes 1 argument(s), got %d", e.Name, pd.Name, callee.Prop, len(call.Args)), "")
+			return
+		}
+		param := &Prop{Name: "router." + callee.Prop, Type: TypeString}
+		for _, a := range call.Args {
+			v.checkLiteral(e, param, a)
+			v.checkRefs(e, param, a)
+		}
+		v.checkCallResult(e, pd, call, "router."+callee.Prop, &syntax.Type{Kind: syntax.TypeScalar, Name: "string"})
 	default:
 		v.add(call.At, call.At+syntax.Pos(len(callee.ID)+1+len(callee.Prop)),
 			fmt.Sprintf("%s.%s: a call on %q is an event, not a value; use a store handler or a setup function", e.Name, pd.Name, callee.ID), "")

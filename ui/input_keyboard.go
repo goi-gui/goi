@@ -53,15 +53,15 @@ func (i *interactor) back() {
 	}
 }
 
-// visibleBackRouter returns the first visible Router with an earlier entry.
-func visibleBackRouter(t *tree.Tree) *tree.Router {
+// visibleRouter returns the first visible Router that can move via can.
+func visibleRouter(t *tree.Tree, can func(*tree.Router) bool) *tree.Router {
 	var router *tree.Router
 	if t != nil {
 		t.WalkVisible(func(n tree.Node) {
 			if router != nil {
 				return
 			}
-			if r, ok := n.(*tree.Router); ok && r.CanBack() {
+			if r, ok := n.(*tree.Router); ok && can(r) {
 				router = r
 			}
 		})
@@ -70,13 +70,25 @@ func visibleBackRouter(t *tree.Tree) *tree.Router {
 }
 
 // routerBack walks the visible routers and steps the first one that has a
-// history entry, so the phone's back button leaves a page before the app.
+// history entry, so the phone's back button and a mouse back button leave a
+// page before the app.
 func (i *interactor) routerBack() bool {
-	router := visibleBackRouter(i.tree)
+	router := visibleRouter(i.tree, (*tree.Router).CanBack)
 	if router == nil {
 		return false
 	}
 	router.Back()
+	i.markDirty()
+	return true
+}
+
+// routerForward steps the first visible router with a forward history entry.
+func (i *interactor) routerForward() bool {
+	router := visibleRouter(i.tree, (*tree.Router).CanForward)
+	if router == nil {
+		return false
+	}
+	router.Forward()
 	i.markDirty()
 	return true
 }
@@ -95,7 +107,7 @@ func (i *interactor) systemBack(ev systemBackEvent) {
 		if i.focus != nil || i.dragActive || i.dragCandidate != nil || openDrawerAt(i.tree) != nil {
 			return
 		}
-		if r := visibleBackRouter(i.tree); r != nil && r.StartSwipe(-1) {
+		if r := visibleRouter(i.tree, (*tree.Router).CanBack); r != nil && r.StartSwipe(-1) {
 			i.systemBackRouter = r
 			i.markDirty()
 		}

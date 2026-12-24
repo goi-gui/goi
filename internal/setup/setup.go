@@ -125,7 +125,7 @@ type Scope struct {
 	call    func(string, []any) (any, error)
 	node    func(string, string, []any)
 	window  func(string, []any)
-	router  func(string, []any)
+	router  func(string, []any) string
 	// synced is the last DataVersion copied into the interpreted bridge.
 	synced   uint64
 	hasStore bool
@@ -303,10 +303,11 @@ func newScope(st syntax.Setup, stores []syntax.DataStore, shapes []syntax.DataSh
 					s.window(method, args)
 				}
 			}),
-			"RouterCall": reflect.ValueOf(func(method string, args []any) {
+			"RouterCall": reflect.ValueOf(func(method string, args []any) string {
 				if s.router != nil {
-					s.router(method, args)
+					return s.router(method, args)
 				}
+				return ""
 			}),
 		},
 	})

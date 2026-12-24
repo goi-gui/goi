@@ -165,9 +165,10 @@ var ScrollMethods = []string{
 	"autoScroll", "autoScrollSmooth",
 }
 
-// RouterMethods are the Router actions an event can call through the window's
-// `router` handle or a Router element's id, as in `router.push("/users")`.
-var RouterMethods = []string{"push", "replace", "replaceAll", "back", "forward", "reset", "openURL"}
+// RouterMethods are the Router actions and reads an event or setup function
+// can call through the window's `router` handle or a Router element's id, as in
+// `router.push("/users")` or `router.param("id")`.
+var RouterMethods = []string{"push", "replace", "replaceAll", "back", "forward", "reset", "openURL", "param", "query"}
 
 // RouterMethod reports whether name is a Router action.
 func RouterMethod(name string) bool {
@@ -177,6 +178,12 @@ func RouterMethod(name string) bool {
 		}
 	}
 	return false
+}
+
+// RouterStringMethod reports whether a Router method returns a captured value
+// instead of acting on the navigation.
+func RouterStringMethod(name string) bool {
+	return name == "param" || name == "query"
 }
 
 // NodeMethods are the methods an event can call on an element by id, as in

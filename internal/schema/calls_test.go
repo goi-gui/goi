@@ -88,6 +88,21 @@ func TestCallDiagnostics(t *testing.T) {
 			"store Test {\n\topen func()\n}\nWindow { Rectangle { width: store.Test.open() } }",
 			"returns nothing; a value needs a result",
 		},
+		{
+			"router action is not a value",
+			"Window { Text { text: router.push(\"/x\") } }",
+			"router.push is an action, not a value",
+		},
+		{
+			"router read arity",
+			"Window { Text { text: router.param() } }",
+			"router.param takes 1 argument(s), got 0",
+		},
+		{
+			"unknown router method",
+			"Window { Text { text: router.nope(\"id\") } }",
+			`router has no method "nope"`,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,6 +130,9 @@ func TestCallDiagnosticsAccepted(t *testing.T) {
 		"Window { Rectangle { width: max(120, min(window.width / 3, 480)) } }",
 		"setup {\n\tfunc pair(a, b uint) uint { return a + b }\n}\nWindow { Column { gap: pair(1, 2) } }",
 		"props {\n\tonOpen func(id string)\n}\nColumn { Button { onClick: func() { props.onOpen(\"x\") } } }",
+		"Window { Router { path: \"/users/42?tab=posts\" Route { path: \"/users/:id\" Text { text: router.param(\"id\") } } } }",
+		"Window { Text { text: router.query(\"tab\") } }",
+		"Window { Text { text: formatf(\"%s:%s\", router.param(\"id\"), router.query(\"tab\")) } }",
 	}
 	for _, src := range good {
 		f, diag := syntax.Parse([]byte(src))

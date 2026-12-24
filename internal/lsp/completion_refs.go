@@ -42,11 +42,19 @@ var routerMethodDocs = map[string]routerMethod{
 	},
 	"back": {
 		sig: "router.back()",
-		doc: "Pops the current entry and returns to the previous page; the page left is removed from the stack. Takes no arguments, so it can be passed directly as a handler: onClick: router.back.",
+		doc: "Steps to the previous history entry and keeps the page left behind for router.forward. Takes no arguments, so it can be passed directly as a handler: onClick: router.back.",
 	},
 	"forward": {
 		sig: "router.forward()",
-		doc: "Moves to the entry ahead when one exists. Takes no arguments and can be passed directly as a handler.",
+		doc: "Moves to the next history entry when one exists; a new router.push discards the forward entries. Takes no arguments and can be passed directly as a handler.",
+	},
+	"param": {
+		sig: "router.param(name string) string",
+		doc: "Returns the value captured for a :name segment of the active Route, or \"\" when there is none. For example router.param(\"id\") is \"42\" on /users/42.",
+	},
+	"query": {
+		sig: "router.query(name string) string",
+		doc: "Returns a query parameter of the current location, or \"\" when it is missing or empty. For example router.query(\"tab\") is \"posts\" on /users/42?tab=posts.",
 	},
 }
 

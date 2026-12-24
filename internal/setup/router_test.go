@@ -77,3 +77,54 @@ func TestRouterPushFromInline(t *testing.T) {
 		t.Fatalf("path = %q, want /b", got)
 	}
 }
+
+// TestRouterParamAndQueryFromSetup: setup functions and inline handlers read
+// the active route's captured params and query values from the router handle.
+func TestRouterParamAndQueryFromSetup(t *testing.T) {
+	f := parse(t, `setup {
+	var got string
+
+	func userId() string { return router.param("id") }
+	func tab() string { return router.query("tab") }
+	func result() string { return got }
+}
+
+Window {
+	Column {
+		Router {
+			path: "/users/42?tab=posts"
+
+			Route { path: "/users/:id" Text { text: "User" } }
+		}
+
+		Button { id: go label: "go" onClick: func() {
+			got = router.param("id") + ":" + router.query("tab")
+		} }
+	}
+}`)
+	r, err := NewFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.Build(f, &tree.Hooks{Setup: r.For, SetupHas: r.Has, Release: r.Release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Bind(tr)
+	tr.SyncRouters()
+	sc := r.For(f.Src, "")
+	if v, found, err := sc.Call("userId", nil); err != nil || !found || v != "42" {
+		t.Fatalf("userId = %v, found=%v, err=%v", v, found, err)
+	}
+	if v, found, err := sc.Call("tab", nil); err != nil || !found || v != "posts" {
+		t.Fatalf("tab = %v, found=%v, err=%v", v, found, err)
+	}
+	btn, _ := tr.ByID("go")
+	btn.Base().Click.Emit(tree.ClickEvent{})
+	if err := tr.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if v, found, err := sc.Call("result", nil); err != nil || !found || v != "42:posts" {
+		t.Fatalf("inline router reads = %v, found=%v, err=%v", v, found, err)
+	}
+}

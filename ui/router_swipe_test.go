@@ -66,11 +66,15 @@ func TestRouterSwipeBackFollowsFingerAndCommits(t *testing.T) {
 	if changed != 1 {
 		t.Fatalf("changed = %d, want 1", changed)
 	}
-	if pages.CanForward() {
-		t.Fatal("swipe back kept the page it left on the stack")
+	if !pages.CanForward() {
+		t.Fatal("swipe back dropped the page it left")
 	}
-	if !a.Visible() || b.Visible() {
-		t.Fatalf("after swipe: a=%v b=%v", a.Visible(), b.Visible())
+	if !pages.Forward() || pages.Path.Get() != "/b" {
+		t.Fatalf("forward after swipe back did not return to /b: %q", pages.Path.Get())
+	}
+	settleRouter(t, win)
+	if pages.Path.Get() != "/b" || a.Visible() || !b.Visible() {
+		t.Fatalf("after forward: path=%q a=%v b=%v", pages.Path.Get(), a.Visible(), b.Visible())
 	}
 }
 
@@ -120,7 +124,7 @@ func TestRouterSwipeBelowThresholdWithPauseCancels(t *testing.T) {
 	}
 }
 
-func TestRouterBackPopsHistory(t *testing.T) {
+func TestRouterBackKeepsForwardHistory(t *testing.T) {
 	_, win, in := inputFixture(t, routerSwipeUI, 320, 200)
 	pages := MustByID[*Router](win, "pages")
 	settleRouter(t, win)
@@ -133,15 +137,42 @@ func TestRouterBackPopsHistory(t *testing.T) {
 	if got := pages.Path.Get(); got != "/b" {
 		t.Fatalf("back path = %q, want /b", got)
 	}
-	if pages.CanForward() {
-		t.Fatal("back kept the page it left in the stack")
+	if !pages.CanForward() {
+		t.Fatal("back dropped the forward history")
 	}
+	if !pages.Forward() || pages.Path.Get() != "/c" {
+		t.Fatalf("forward path = %q, want /c", pages.Path.Get())
+	}
+	in.back()
 	in.back()
 	if got := pages.Path.Get(); got != "/" {
 		t.Fatalf("second back path = %q, want /", got)
 	}
 	if pages.CanBack() {
-		t.Fatal("history was not popped down to the first entry")
+		t.Fatal("history was not walked back to the first entry")
+	}
+}
+
+func TestRouterMouseSideButtons(t *testing.T) {
+	_, win, in := inputFixture(t, routerSwipeUI, 320, 200)
+	pages := MustByID[*Router](win, "pages")
+	settleRouter(t, win)
+	pages.Push("/b")
+	pages.Push("/c")
+	settleRouter(t, win)
+
+	in.MouseDown(100, 100, 3, false)
+	in.MouseUp(100, 100, 3)
+	if got := pages.Path.Get(); got != "/b" {
+		t.Fatalf("mouse back path = %q, want /b", got)
+	}
+	if !pages.CanForward() {
+		t.Fatal("mouse back dropped the forward history")
+	}
+	in.MouseDown(100, 100, 4, false)
+	in.MouseUp(100, 100, 4)
+	if got := pages.Path.Get(); got != "/c" {
+		t.Fatalf("mouse forward path = %q, want /c", got)
 	}
 }
 

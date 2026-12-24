@@ -4593,7 +4593,7 @@ func TestHoverEventOnAFragmentInstance(t *testing.T) {
 func TestRouterIntellisense(t *testing.T) {
 	c := newClient(t)
 	dir := t.TempDir()
-	want := []string{"push", "replace", "replaceAll", "reset", "openURL", "back", "forward"}
+	want := []string{"push", "replace", "replaceAll", "reset", "openURL", "back", "forward", "param", "query"}
 
 	checkCompletion := func(name, src, marker string) {
 		t.Helper()

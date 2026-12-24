@@ -33,6 +33,16 @@ func (i *interactor) MouseDown(x, y float64, button int, shift bool) {
 	i.event("MouseDown", "x", x, "y", y, "button", button, "shift", shift)
 	i.cursorX, i.cursorY = x, y
 	i.pointerInside = true
+	// Side mouse buttons navigate like a browser: button 3 back, button 4
+	// forward. They do not press or click whatever is under the pointer.
+	if button == 3 || button == 4 {
+		if button == 3 {
+			i.routerBack()
+		} else {
+			i.routerForward()
+		}
+		return
+	}
 	if button == 0 && i.pressSelMenu(x, y) {
 		return
 	}
@@ -469,6 +479,9 @@ func (i *interactor) MouseUp(x, y float64, button int) {
 		// release, and asking for text input again after it keeps it here.
 		i.app.reassertTextInput()
 		i.app.pressWebview = nil
+		return
+	}
+	if button == 3 || button == 4 {
 		return
 	}
 	if i.splitDrag != nil {

@@ -198,6 +198,38 @@ func (b *NodeBase) PercentWidth() (float64, bool) {
 	return p.Val / 100, true
 }
 
+// PercentHeight reports a declared percentage height as a fraction.
+func (b *NodeBase) PercentHeight() (float64, bool) {
+	spec, ok := b.exprSpecFor("height")
+	if !ok {
+		return 0, false
+	}
+	p, ok := spec.value.(*syntax.Percent)
+	if !ok {
+		return 0, false
+	}
+	return p.Val / 100, true
+}
+
+// DeclaredSize reports which axes have a size layout can place before reading
+// content: a positive literal or a percentage (`size: 50%` counts for both).
+// An axis whose size comes from the content stays false.
+func (b *NodeBase) DeclaredSize() (width, height bool) {
+	width, height = b.width.Get() > 0, b.height.Get() > 0
+	if _, ok := b.PercentWidth(); ok {
+		width = true
+	}
+	if _, ok := b.PercentHeight(); ok {
+		height = true
+	}
+	if spec, ok := b.exprSpecFor("size"); ok {
+		if _, ok := spec.value.(*syntax.Percent); ok {
+			width, height = true, true
+		}
+	}
+	return width, height
+}
+
 // colorRef is a theme or custom colour a design wrote inside an expression:
 // the role name, not the value. It stays a name so a change of theme keeps the
 // property following the scheme, exactly like the literal `background:
@@ -868,6 +900,17 @@ func (c *evalCtx) eval(v syntax.Value, percent float64) (any, bool) {
 					return n, true
 				}
 				return v, true
+			}
+			if x.Callee.ID == "router" && schema.RouterStringMethod(x.Callee.Prop) {
+				args := make([]any, len(x.Args))
+				for i, a := range x.Args {
+					v, ok := c.eval(a, percent)
+					if !ok {
+						return nil, false
+					}
+					args[i] = v
+				}
+				return c.tree.CallRouterMethod(x.Callee.Prop, args), true
 			}
 			return nil, false
 		}

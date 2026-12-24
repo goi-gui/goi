@@ -25,7 +25,7 @@ type nativeProgram struct {
 	set        func(string, any)
 	node       func(string, string, []any)
 	window     func(string, []any)
-	router     func(string, []any)
+	router     func(string, []any) string
 	curProps   any
 	curStore   any
 	curState   any
@@ -135,10 +135,11 @@ func NewFile(f *syntax.File) (*Registry, error) {
 					p.window(method, args)
 				}
 			},
-			RouterCall: func(method string, args []any) {
+			RouterCall: func(method string, args []any) string {
 				if p.router != nil {
-					p.router(method, args)
+					return p.router(method, args)
 				}
+				return ""
 			},
 		})
 		r.programs[ss.src] = p

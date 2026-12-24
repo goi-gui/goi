@@ -63,6 +63,9 @@ type Router struct {
 	index   int
 	params  map[string]string
 	query   map[string]string
+	// loc is the location params and query were parsed from, so Param and Query
+	// can refresh them when Go wrote Path before the Router's frame sync.
+	loc string
 	// active is the Route the last sync showed; started keeps the first sync
 	// from animating.
 	active  *Route
@@ -150,6 +153,7 @@ func (r *Router) Sync() {
 	r.query = parseQuery(raw)
 	match, params := r.matchPath(path)
 	r.params = params
+	r.loc = loc
 
 	// The direction comes from the history, so Back mirrors a Push.
 	dir := 1
@@ -454,9 +458,6 @@ func (r *Router) finishSwipeCommit() {
 		r.swipe = routerSwipe{}
 		return
 	}
-	if s.dir < 0 {
-		r.history = r.history[:r.index]
-	}
 	r.index += s.dir
 	r.active = s.to
 	s.from.Base().endScrub(false)
@@ -596,14 +597,13 @@ func (r *Router) Replace(loc string) {
 	r.Changed.Emit(loc)
 }
 
-// Back pops the current location and returns to the previous one, so the page
-// left behind is removed from the history. It reports whether it moved.
+// Back steps to the previous location, keeping the current one ahead for
+// Forward, and reports whether it moved.
 func (r *Router) Back() bool {
 	if r == nil || r.index <= 0 || r.index >= len(r.history) {
 		return false
 	}
 	r.stopSwipeForNavigation()
-	r.history = r.history[:r.index]
 	r.index--
 	loc := r.history[r.index]
 	r.Path.Set(loc)
@@ -653,11 +653,32 @@ func (r *Router) CanForward() bool {
 	return r != nil && r.index+1 < len(r.history)
 }
 
+// refreshLocation reads params and query from Path when Go changed it before
+// the Router's frame sync ran. Param and Query call it so a design expression
+// and a Go reader see the new location at once.
+func (r *Router) refreshLocation() {
+	if r == nil {
+		return
+	}
+	loc := cleanLocation(r.Path.Get())
+	if loc == r.loc {
+		return
+	}
+	path, raw := splitLocation(loc)
+	if path == "" {
+		path = "/"
+	}
+	r.query = parseQuery(raw)
+	_, r.params = r.matchPath(path)
+	r.loc = loc
+}
+
 // Param returns a :name captured by the active route, or "".
 func (r *Router) Param(name string) string {
 	if r == nil {
 		return ""
 	}
+	r.refreshLocation()
 	return r.params[name]
 }
 
@@ -666,6 +687,7 @@ func (r *Router) Query(name string) string {
 	if r == nil {
 		return ""
 	}
+	r.refreshLocation()
 	return r.query[name]
 }
 

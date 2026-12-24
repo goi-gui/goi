@@ -26,7 +26,7 @@ type Runtime struct {
 	EnterState func(any)
 	NodeCall   func(id, method string, args []any)
 	WindowCall func(method string, args []any)
-	RouterCall func(method string, args []any)
+	RouterCall func(method string, args []any) string
 }
 
 // Bridge forwards calls made by generated setup code into its Runtime.
@@ -123,10 +123,11 @@ func (b *Bridge) WindowCall(method string, args []any) {
 	}
 }
 
-func (b *Bridge) RouterCall(method string, args []any) {
+func (b *Bridge) RouterCall(method string, args []any) string {
 	if b != nil && b.rt.RouterCall != nil {
-		b.rt.RouterCall(method, args)
+		return b.rt.RouterCall(method, args)
 	}
+	return ""
 }
 
 func (b *Bridge) Field(m map[string]any, name string) any { return rowField(m, name) }

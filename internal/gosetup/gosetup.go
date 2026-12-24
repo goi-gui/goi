@@ -66,6 +66,8 @@ const routerPrelude = "var router = struct {\n" +
 	"\topenURL    func(raw string)\n" +
 	"\tback       func()\n" +
 	"\tforward    func()\n" +
+	"\tparam      func(name string) string\n" +
+	"\tquery      func(name string) string\n" +
 	"}{}\n"
 
 func Analyze(code string) *Analysis {

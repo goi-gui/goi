@@ -105,12 +105,14 @@ func (goiWindow) fullscreen(goiArgs ...any)     { goiBridge.WindowCall("fullscre
 
 type goiRouter struct{}
 
-func (goiRouter) push(goiArgs ...any)    { goiBridge.RouterCall("push", goiArgs) }
-func (goiRouter) replace(goiArgs ...any) { goiBridge.RouterCall("replace", goiArgs) }
-func (goiRouter) back(goiArgs ...any)    { goiBridge.RouterCall("back", goiArgs) }
-func (goiRouter) forward(goiArgs ...any) { goiBridge.RouterCall("forward", goiArgs) }
-func (goiRouter) reset(goiArgs ...any)   { goiBridge.RouterCall("reset", goiArgs) }
-func (goiRouter) openURL(goiArgs ...any) { goiBridge.RouterCall("openURL", goiArgs) }
+func (goiRouter) push(goiArgs ...any)         { goiBridge.RouterCall("push", goiArgs) }
+func (goiRouter) replace(goiArgs ...any)      { goiBridge.RouterCall("replace", goiArgs) }
+func (goiRouter) back(goiArgs ...any)         { goiBridge.RouterCall("back", goiArgs) }
+func (goiRouter) forward(goiArgs ...any)      { goiBridge.RouterCall("forward", goiArgs) }
+func (goiRouter) reset(goiArgs ...any)        { goiBridge.RouterCall("reset", goiArgs) }
+func (goiRouter) openURL(goiArgs ...any)      { goiBridge.RouterCall("openURL", goiArgs) }
+func (goiRouter) param(goiArgs ...any) string { return goiBridge.RouterCall("param", goiArgs) }
+func (goiRouter) query(goiArgs ...any) string { return goiBridge.RouterCall("query", goiArgs) }
 
 type goiSetup struct {
 	Value       func(string) any

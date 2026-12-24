@@ -72,3 +72,19 @@ func TestRouterEventHandler(t *testing.T) {
 		t.Fatal("a bare router.push call was accepted as a handler")
 	}
 }
+
+// TestRouterParamQuerySetup: setup code can read the active route's param and
+// query through the router handle.
+func TestRouterParamQuerySetup(t *testing.T) {
+	src := `setup {
+	func userId() string { return router.param("id") }
+	func tab() string { return router.query("tab") }
+}
+
+Window {
+	Router { Route { path: "/users/:id" } }
+}`
+	if _, diag := validate(t, src); !diag.Empty() {
+		t.Fatalf("router.param/router.query were rejected: %v", diag)
+	}
+}

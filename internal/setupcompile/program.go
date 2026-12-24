@@ -1158,7 +1158,11 @@ func writeNodeProxies(b *strings.Builder, pkg string) {
 	}
 	b.WriteString("\ntype goiRouter struct{}\n\n")
 	for _, m := range schema.RouterMethods {
-		fmt.Fprintf(b, "func (goiRouter) %s(goiArgs ...any) { %s.RouterCall(%q, goiArgs) }\n", m, pkg, m)
+		if schema.RouterStringMethod(m) {
+			fmt.Fprintf(b, "func (goiRouter) %s(goiArgs ...any) string { return %s.RouterCall(%q, goiArgs) }\n", m, pkg, m)
+		} else {
+			fmt.Fprintf(b, "func (goiRouter) %s(goiArgs ...any) { %s.RouterCall(%q, goiArgs) }\n", m, pkg, m)
+		}
 	}
 	b.WriteString("\n")
 }

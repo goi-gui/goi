@@ -145,10 +145,11 @@ func (p *program) compile() error {
 					p.m.window(method, args)
 				}
 			}),
-			"RouterCall": reflect.ValueOf(func(method string, args []any) {
+			"RouterCall": reflect.ValueOf(func(method string, args []any) string {
 				if p.m.router != nil {
-					p.m.router(method, args)
+					return p.m.router(method, args)
 				}
+				return ""
 			}),
 		},
 	}); err != nil {
