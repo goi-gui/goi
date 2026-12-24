@@ -149,6 +149,11 @@ func visibleInTree(n tree.Node) bool {
 // Tab lands in a field ready to type; any other target releases the field.
 func (i *interactor) setKbd(n tree.Node) {
 	if i.kbd == n {
+		// A press clears character focus before retargeting keyboard focus; if it
+		// lands on the field that already holds it, put the focus back.
+		if c := comp(n); c != nil && isTextField(c) && i.focus != c {
+			i.setFocus(c)
+		}
 		return
 	}
 	if old := i.kbd; old != nil {

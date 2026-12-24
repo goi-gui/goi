@@ -648,7 +648,7 @@ func (i *interactor) dragScroll(x, y float64) bool {
 	if i.scrollLastAxis == tree.AxisNone {
 		i.scrollLastAxis = i.dragAxis
 	}
-	i.markDirty()
+	i.showScrollbar(last)
 	return true
 }
 
@@ -838,9 +838,24 @@ func scrollbarAreaAt(hit tree.Node) tree.Node {
 	return scrollableAt(hit)
 }
 
+// PointerTouch tells the UI whether pointer events come from a touch screen or
+// a hovering mouse, so a touch tap does not leave the pointer hovered over a
+// scroll area forever.
+func (i *interactor) PointerTouch(touch bool) {
+	i.pointerTouch = touch
+	if touch && i.hoverScroll != nil {
+		i.hoverScroll.Base().SetScrollbarHover(false)
+		i.hoverScroll = nil
+		i.markDirty()
+	}
+}
+
 // updateScrollHover keeps the area under the pointer marked, so its bar is up
 // while the pointer is inside and fades on the grace period after it leaves.
 func (i *interactor) updateScrollHover(hit tree.Node) {
+	if i.pointerTouch {
+		return
+	}
 	hover := scrollbarAreaAt(hit)
 	if hover == i.hoverScroll {
 		return
@@ -895,6 +910,7 @@ func (i *interactor) MouseLeave() {
 		i.hoverScroll = nil
 	}
 	i.updateCodeHover(nil, 0, 0)
+	i.updateKbdHover(nil, 0, 0)
 	i.hover = nil
 	if len(i.mouseNodes) > 0 {
 		ev := tree.MouseEvent{X: i.cursorX, Y: i.cursorY}

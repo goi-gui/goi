@@ -21,3 +21,13 @@ func AppDataDir() (string, error) {
 	}
 	return "/data/user/0/" + pkg + "/files", nil
 }
+
+// AppCacheDir is the app's private cache directory, which Android may clear
+// when storage runs low.
+func AppCacheDir() (string, error) {
+	dir, err := AppDataDir()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(dir, "/files") + "/cache", nil
+}

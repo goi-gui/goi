@@ -4506,3 +4506,90 @@ second deadline covers an app that never draws.
   imports only `tree` and the standard library. That keeps it testable without
   a canvas or font, and `paint` cannot leak drawing state into hit-testing
   because the dependency runs one way.
+
+- **Mobile and build-time generated files are reused incrementally.** Android
+  and iOS builds used to create and delete their generated embed, design, setup
+  and entry files (including the `goi_gen_setup/` directory) on every build.
+  Those files (and the directory) now stay in the project and are written only
+  when their content changes, with `goi_embed` / `goi_compiled` build tags so
+  development runs and manual builds ignore them. Stale generated setup
+  packages are pruned when designs stop using them, and watchers ignore the
+  generated paths. iOS simulator packaging syncs the `.app` bundle in place
+  instead of deleting and recopying unchanged files; the generated `Info.plist`
+  and entitlements are also skipped when unchanged.
+
+- **Dark map tiles follow the theme with hue rotation, not a plain inversion.**
+  Inverting a light OSM tile turned its blue water red-brown. A dark theme now
+  automatically inverts, rotates hue 180 degrees and mutes saturation in the
+  bitmap shader, so one cached tile still serves both themes without a keyed
+  dark provider; `reverseTileColors` is gone and the scheme decides.
+
+- **Hidden pages release their bitmaps, and the image atlas starts over.**
+  `shownInTree` treats a node as gone once it and every ancestor has left the
+  tree or finished its exit effect (`TakesSpace`). Hidden `Image` and `SVG`
+  nodes drop `Data`/`Anim`/`HDR`/fade state and their rendered markers, so the
+  next show reloads from the LRU or disk; Go-owned `SetImage` bitmaps are kept
+  because they have no source to reload from. The LRU's in-use set only counts
+  shown nodes, and eviction runs when visibility changes. The renderer gets a
+  forced reset (`GPU.ResetImageAtlas`) that empties and shrinks the atlas to the
+  pixel budget of the next frame's visible bitmaps, breaking the old `regions`
+  map's pointers to hidden bitmaps; a crossfade keeps its outgoing bitmap
+  tracked until it ends.
+- **Remote bytes live in the OS cache directory, not in the app data/config
+  directory.** `platform.AppCacheDir` is XDG cache / Library/Caches /
+  LocalAppData on desktop, Android's private cache directory and iOS's
+  `NSCachesDirectory`. `fetchRemote` stores one file per URL named by its
+  SHA-256 hash, with a JSON metadata line carrying expiry, TTL, ETag and
+  Last-Modified before the compressed body; the URL itself never appears on
+  disk. Freshness follows `Cache-Control`/`Expires` (24 h fallback), expired
+  entries revalidate with conditional GET, transport errors reuse a stale copy,
+  `no-store` removes the entry, and writes are atomic through a temp file plus
+  rename. The cache maintains itself without an app hook: on the first access
+  per root and at most once an hour it removes orphan temp files older than an
+  hour, entries more than a week past expiry (stale copies stay usable for
+  revalidation and offline fallback before that), and enforces the 128 MB mtime
+  LRU. `ImageDiskCache(-1)` disables it; browsers use their own HTTP cache
+  instead.
+
+- **A hidden page drops its decoded pictures, not just its node references.**
+  The first version left hidden bitmaps in the 64 MB LRU when it had room; a
+  photo grid therefore kept most of its peak memory after switching pages.
+  `finishShownImages` now calls `dropUnusedImages` (and the SVG twin) whenever
+  the shown bitmap set loses an entry: entries no shown node uses are deleted
+  immediately, independent of the budget, and the disk cache supplies the bytes
+  when the page returns. A release above 4 MB or of four bitmaps runs
+  `debug.FreeOSMemory` off the UI goroutine so the Go heap is returned to the OS
+  instead of waiting for a later allocation-driven GC; smaller releases keep
+  normal GC pacing.
+- **Lazy elements with both sides declared wait for layout.** A freshly built
+  gallery row has zero bounds before its first layout pass, and `lazyDeferred`
+  used to treat every zero box as sized-by-content, so all rows fetched at once.
+  With declared width and height (including a percentage width) the element now
+  asks for the next frame and lets layout place it first; only the rows inside
+  the viewport start loading. A lazy element with an auto side still loads
+  immediately because its content is what gives it a size.
+
+- **`goi install` installs directly below the user's home; it does not wrap
+  `goi pack` on Linux.** Putting the binary, SDL3 and a `~/.local/bin` symlink
+  below `~/.local/lib/<name>/` plus a desktop entry and icon makes a local
+  install work without `appimagetool`, while the AppImage stays the portable
+  package `goi pack` writes. macOS reuses the packed `.app` and syncs it into
+  `~/Applications`; Windows runs the per-user NSIS installer silently with
+  `/S`. Phone installs reuse the existing debug APK/simulator build paths and
+  their build flags, installing for the connected device or chosen simulator
+  without launching or watching; a physical iPhone needs signing and stays with
+  `goi pack`.
+
+- **`auto` always keeps the `net` tag.** Remote image and SVG URLs often come
+  from Go data or an API response, so a scan of the `.goi` files cannot prove a
+  build has none; a dynamic `Image` therefore used to build without `net` and
+  draw placeholders while the API text loaded. `scanFeatures` now starts with
+  `net` on and detects only the features a design can show statically.
+
+- **Mouse back/forward buttons navigate the Router, and Back keeps forward
+  history.** SDL mouse buttons 4/5 and DOM buttons 3/4 map to `Back`/`Forward`
+  on the first visible router that can move that way, and their release is
+  consumed so it does not click or drag the control under the pointer. `Back`
+  now moves the history index instead of truncating it, so `Forward` can
+  return to the page left behind; `Push` still discards forward entries like a
+  browser.

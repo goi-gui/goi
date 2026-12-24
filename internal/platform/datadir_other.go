@@ -16,11 +16,26 @@ func AppDataDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return filepath.Join(base, appDirName()), nil
+}
+
+// AppCacheDir is the directory for files the OS may clear at any time, named
+// after the executable inside the user's cache directory: XDG cache on Linux,
+// Library/Caches on macOS and LocalAppData on Windows.
+func AppCacheDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, appDirName()), nil
+}
+
+func appDirName() string {
 	name := "goi"
 	if exe, err := os.Executable(); err == nil {
 		if n := strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe)); n != "" {
 			name = n
 		}
 	}
-	return filepath.Join(base, name), nil
+	return name
 }

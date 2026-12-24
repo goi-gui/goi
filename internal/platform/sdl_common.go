@@ -44,6 +44,7 @@ type rawEvent struct {
 	down     bool
 	wheelX   float64
 	wheelY   float64
+	touch    bool
 	scancode int
 	mod      int
 	text     string

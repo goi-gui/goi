@@ -291,7 +291,7 @@ func TestBitmapRoundsItselfFromItsRadius(t *testing.T) {
 	}
 }
 
-// TestBitmapInvertFlag checks the map's reverseTileColors switch: the invert
+// TestBitmapInvertFlag checks the map tile dark-mode flag: the invert
 // flag must reach the one free float of the bitmap instance that the shader
 // reads.
 func TestBitmapInvertFlag(t *testing.T) {
@@ -340,6 +340,34 @@ func TestImageUVsAreInset(t *testing.T) {
 	want1 := float32(7.5) / 64
 	if inst.Params[2] != want0 || inst.Misc[0] != want1 {
 		t.Fatalf("uv = %v..%v, want %v..%v", inst.Params[2], inst.Misc[0], want0, want1)
+	}
+}
+
+// TestImageAtlasForceResetShrinksToTheCurrentFrame covers a page switch: the
+// old page's regions must not keep their decoded bitmaps and the atlas texture
+// must shrink back to what the new page draws.
+func TestImageAtlasForceResetShrinksToTheCurrentFrame(t *testing.T) {
+	at := newTestImageRenderer(1024)
+	old := &img.Data{W: 8, H: 8, Pix: make([]byte, 8*8*4)}
+	oldOp := paint.Op{Kind: paint.Bitmap, Src: old, Rect: [4]float32{0, 0, 8, 8}}
+	at.prepare(&paint.List{Ops: []paint.Op{oldOp}})
+	if _, ok := at.regions[at.keyFor(oldOp)]; !ok {
+		t.Fatal("the first image was not packed")
+	}
+
+	fresh := &img.Data{W: 8, H: 8, Pix: make([]byte, 8*8*4)}
+	freshOp := paint.Op{Kind: paint.Bitmap, Src: fresh, Rect: [4]float32{0, 0, 8, 8}}
+	g := &GPU{images: at}
+	g.ResetImageAtlas()
+	at.prepare(&paint.List{Ops: []paint.Op{freshOp}})
+	if _, ok := at.regions[at.keyFor(oldOp)]; ok {
+		t.Fatal("the hidden page's image stayed in the atlas")
+	}
+	if _, ok := at.regions[at.keyFor(freshOp)]; !ok {
+		t.Fatal("the current image was not repacked")
+	}
+	if at.w != initImageAtlasDim || at.h != initImageAtlasDim {
+		t.Fatalf("atlas = %dx%d, want %d after shrinking", at.w, at.h, initImageAtlasDim)
 	}
 }
 

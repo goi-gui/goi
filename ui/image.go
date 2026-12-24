@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/goi-gui/goi/internal/img"
+	"github.com/goi-gui/goi/internal/render"
 	"github.com/goi-gui/goi/internal/svg"
 	"github.com/goi-gui/goi/internal/tree"
 )
@@ -118,7 +119,7 @@ func (a *App) loadImages(tr *tree.Tree) {
 		}
 		if s, ok := n.(*tree.SVG); ok {
 			a.hasSVG = true
-			if !a.lazyDeferred(s) {
+			if shownInTree(s) && !a.lazyDeferred(s) {
 				a.loadSVG(s)
 			}
 			continue
@@ -128,7 +129,7 @@ func (a *App) loadImages(tr *tree.Tree) {
 			continue
 		}
 		a.hasImages = true
-		if !a.lazyDeferred(im) {
+		if shownInTree(im) && !a.lazyDeferred(im) {
 			a.loadImage(im, im.Src.Get())
 		}
 	}
@@ -262,12 +263,28 @@ func (a *App) syncImages() {
 	// The walk sees every node, so it also maintains the flag: a rebuilt row may
 	// be the first Image in the design, and one removed leaves no reason to walk.
 	a.hasImages = false
+	if a.nextShownImages == nil {
+		a.nextShownImages = map[*img.Data]bool{}
+	} else {
+		clear(a.nextShownImages)
+	}
+	next := a.nextShownImages
 	a.win.tree.Walk(func(n tree.Node) {
 		im, ok := n.(*tree.Image)
 		if !ok {
 			return
 		}
 		a.hasImages = true
+		if !shownInTree(im) {
+			a.releaseImage(im)
+			return
+		}
+		if im.Data != nil {
+			next[im.Data] = true
+		}
+		if im.Fade.Active && im.Fade.Prev != nil {
+			next[im.Fade.Prev] = true
+		}
 		if a.lazyDeferred(im) {
 			return
 		}
@@ -280,6 +297,9 @@ func (a *App) syncImages() {
 				}
 				if im.RenderedExposure != im.Exposure.Get() || im.RenderedToneMap != tm {
 					a.applyImageHDR(im)
+					if im.Data != nil {
+						next[im.Data] = true
+					}
 					return
 				}
 			}
@@ -303,10 +323,118 @@ func (a *App) syncImages() {
 			delete(a.imageTries, im)
 		}
 		a.loadImage(im, src)
+		if im.Data != nil {
+			next[im.Data] = true
+		}
+		if im.Fade.Active && im.Fade.Prev != nil {
+			next[im.Fade.Prev] = true
+		}
 		// A new bitmap may be a different size, and a design that declares no
 		// width or height takes the picture's.
 		im.Base().MarkDirty(tree.DirtyLayout)
 	})
+	a.finishShownImages(next)
+}
+
+// releaseImage drops a hidden node's bitmap and animation state. The cache
+// entry is dropped by finishShownImages once no shown element uses it, so the
+// next visit decodes from the disk cache instead of holding the hidden page's
+// pixels in memory.
+func (a *App) releaseImage(im *tree.Image) bool {
+	if im == nil || im.NoFile {
+		return false // a bitmap Go supplied has no src to reload from
+	}
+	changed := im.Data != nil || im.Anim != nil || im.HDR != nil ||
+		im.Fade.Active || im.Fade.Prev != nil || im.RenderedSrc != "" ||
+		im.Loading || im.LoadErr != nil || im.Frame != 0 || im.AnimTime != 0 || im.AnimDone ||
+		im.RenderedExposure != 0 || im.RenderedToneMap != ""
+	if !changed {
+		return false
+	}
+	im.Data, im.Anim, im.HDR = nil, nil, nil
+	im.Fade = tree.SrcFade{}
+	im.RenderedSrc = ""
+	im.RenderedExposure, im.RenderedToneMap = 0, ""
+	im.Frame, im.AnimTime, im.AnimDone = 0, 0, false
+	im.Loading = false
+	im.LoadErr = nil
+	im.NoRetry = false
+	delete(a.imageTries, im)
+	return true
+}
+
+// finishShownImages compares the set of bitmaps drawn this frame with the last
+// one. A picture whose visible page went away makes the image atlas start over
+// and lets the cache release everything no shown element uses, even when the
+// LRU still has room; returning decodes it from the disk cache again.
+func (a *App) finishShownImages(next map[*img.Data]bool) {
+	old := a.shownImages
+	lost, lostCount := false, 0
+	for d := range old {
+		if !next[d] {
+			lost = true
+			lostCount++
+		}
+	}
+	a.shownImages = next
+	// Clear the previous map right away: it holds *img.Data keys, and keeping
+	// it until the next pass would pin the hidden page's bitmaps when the loop
+	// goes idle.
+	clear(old)
+	a.nextShownImages = old
+	if !lost {
+		return
+	}
+	a.imageAtlasDirty = true
+	a.reclaimHeap(a.dropUnusedImages(), lostCount)
+}
+
+// dropUnusedImages removes decoded pictures no shown Image element uses and
+// returns the byte count released. Map tiles have their own map and order, so
+// a hidden gallery never drops them.
+func (a *App) dropUnusedImages() int {
+	inUse := a.imageSrcsInUse()
+	freed := 0
+	order := a.imageOrder[:0]
+	for _, src := range a.imageOrder {
+		if inUse[src] {
+			order = append(order, src)
+			continue
+		}
+		if d, ok := a.images[src]; ok {
+			a.imageBytes -= len(d.Pix)
+			img.ForgetAverage(d)
+			delete(a.images, src)
+			freed += len(d.Pix)
+		}
+		if anim, ok := a.anims[src]; ok {
+			a.imageBytes -= animBytes(anim)
+			delete(a.anims, src)
+			freed += animBytes(anim)
+		}
+		a.invalidateImage(src)
+	}
+	a.imageOrder = order
+	if a.imageBytes < 0 {
+		a.imageBytes = 0
+	}
+	return freed
+}
+
+// flushImageAtlasReset hands a pending atlas start-over to the GPU. A headless
+// test has no renderer, so the flag is simply cleared there.
+func (a *App) flushImageAtlasReset() {
+	if !a.imageAtlasDirty {
+		return
+	}
+	a.imageAtlasDirty = false
+	d, ok := a.driver.(*gpuDriver)
+	if !ok || d == nil || d.gpu == nil {
+		return
+	}
+	if g, ok := d.gpu.(*render.GPU); ok {
+		g.ResetImageAtlas()
+	}
 }
 
 // animData gives an animated node its own bitmap, so two elements with the same
@@ -420,7 +548,7 @@ func (a *App) imageSrcsInUse() map[string]bool {
 		return inUse
 	}
 	a.win.tree.Walk(func(n tree.Node) {
-		if im, ok := n.(*tree.Image); ok && im.RenderedSrc != "" {
+		if im, ok := n.(*tree.Image); ok && im.RenderedSrc != "" && !im.NoFile && shownInTree(im) {
 			inUse[im.RenderedSrc] = true
 		}
 	})
@@ -669,14 +797,25 @@ func (a *App) loadRemoteSVG(n *tree.SVG, src string) {
 // in the new nodes.
 func (a *App) finishSVGLoad(src string, b []byte, err error) {
 	delete(a.svgPending, src)
+	if a.win == nil || a.win.tree == nil {
+		return
+	}
+	waiting := false
+	a.win.tree.Walk(func(n tree.Node) {
+		if s, ok := n.(*tree.SVG); ok && s.Src.Get() == src && s.Loading {
+			waiting = true
+		}
+	})
+	if !waiting {
+		// No visible node wants this document anymore; fetchRemote already put
+		// the bytes on disk, so keeping the source in memory is not useful.
+		return
+	}
 	if err == nil {
 		if a.svgRemote == nil {
 			a.svgRemote = map[string][]byte{}
 		}
 		a.svgRemote[src] = b
-	}
-	if a.win == nil || a.win.tree == nil {
-		return
 	}
 	a.win.tree.Walk(func(n tree.Node) {
 		s, ok := n.(*tree.SVG)
@@ -712,12 +851,28 @@ func (a *App) syncSVGs() {
 		return
 	}
 	a.hasSVG = false
+	if a.nextShownSVGs == nil {
+		a.nextShownSVGs = map[*img.Data]bool{}
+	} else {
+		clear(a.nextShownSVGs)
+	}
+	next := a.nextShownSVGs
 	a.win.tree.Walk(func(n tree.Node) {
 		s, ok := n.(*tree.SVG)
 		if !ok {
 			return
 		}
 		a.hasSVG = true
+		if !shownInTree(s) {
+			a.releaseSVG(s)
+			return
+		}
+		if s.Data != nil {
+			next[s.Data] = true
+		}
+		if s.Fade.Active && s.Fade.Prev != nil {
+			next[s.Fade.Prev] = true
+		}
 		// Inline source is already in memory; only a file or URL waits for the
 		// viewport.
 		if s.InlineGen == 0 && a.lazyDeferred(s) {
@@ -730,6 +885,12 @@ func (a *App) syncSVGs() {
 				return
 			}
 			a.renderSVGData(s, s.Inline, color)
+			if s.Data != nil {
+				next[s.Data] = true
+			}
+			if s.Fade.Active && s.Fade.Prev != nil {
+				next[s.Fade.Prev] = true
+			}
 			s.Base().MarkDirty(tree.DirtyLayout)
 			return
 		}
@@ -744,8 +905,111 @@ func (a *App) syncSVGs() {
 			kind = tree.DirtyLayout
 		}
 		a.renderSVG(s, src, color)
+		if s.Data != nil {
+			next[s.Data] = true
+		}
+		if s.Fade.Active && s.Fade.Prev != nil {
+			next[s.Fade.Prev] = true
+		}
 		s.Base().MarkDirty(kind)
 	})
+	a.finishShownSVGs(next)
+}
+
+// releaseSVG drops a hidden SVG's rasterized bitmap. A file reloads from parse
+// or the raster cache; inline source rasterizes again from Inline bytes.
+func (a *App) releaseSVG(s *tree.SVG) bool {
+	if s == nil {
+		return false
+	}
+	changed := s.Data != nil || s.Fade.Active || s.Fade.Prev != nil ||
+		s.RenderedSrc != "" || s.RenderedGen != 0 || s.RenderedColor != 0 ||
+		s.Source != nil || s.Loading || s.LoadErr != nil || s.AnimTime != 0 ||
+		s.AnimDone || s.Frame != 0 || s.AnimDur != 0
+	if !changed {
+		return false
+	}
+	s.Data = nil
+	s.Fade = tree.SrcFade{}
+	s.RenderedSrc = ""
+	s.RenderedGen = 0
+	s.RenderedColor = 0
+	s.Source = nil
+	s.Loading = false
+	s.LoadErr = nil
+	s.AnimTime, s.AnimDone, s.Frame, s.AnimDur = 0, false, 0, 0
+	return true
+}
+
+// finishShownSVGs mirrors finishShownImages for rasterized SVG bitmaps and
+// their parsed/remote source caches.
+func (a *App) finishShownSVGs(next map[*img.Data]bool) {
+	old := a.shownSVGs
+	lost, lostCount := false, 0
+	for d := range old {
+		if !next[d] {
+			lost = true
+			lostCount++
+		}
+	}
+	a.shownSVGs = next
+	clear(old)
+	a.nextShownSVGs = old
+	if !lost {
+		return
+	}
+	a.imageAtlasDirty = true
+	a.reclaimHeap(a.dropUnusedSVGs(), lostCount)
+}
+
+// dropUnusedSVGs removes rasterized, parsed and remote SVG caches no shown SVG
+// element uses, returning the bytes released. A hidden page's remote SVG bytes
+// come back from the disk cache next time through fetchRemote.
+func (a *App) dropUnusedSVGs() int {
+	inUse := map[svgKey]bool{}
+	usedSrc := map[string]bool{}
+	if a.win != nil && a.win.tree != nil {
+		a.win.tree.Walk(func(n tree.Node) {
+			s, ok := n.(*tree.SVG)
+			if !ok || s.RenderedSrc == "" || !shownInTree(s) {
+				return
+			}
+			key := svgKey{src: s.RenderedSrc, color: svgColor(s.Color.Get())}
+			inUse[key] = true
+			usedSrc[key.src] = true
+		})
+	}
+	freed := 0
+	order := a.svgOrder[:0]
+	for _, key := range a.svgOrder {
+		if inUse[key] {
+			order = append(order, key)
+			continue
+		}
+		if d, ok := a.svgData[key]; ok {
+			a.svgBytes -= len(d.Pix)
+			delete(a.svgData, key)
+			freed += len(d.Pix)
+		}
+		a.invalidateSVG(key)
+	}
+	a.svgOrder = order
+	if a.svgBytes < 0 {
+		a.svgBytes = 0
+	}
+	for src, b := range a.svgRemote {
+		if usedSrc[src] || a.svgPending[src] {
+			continue
+		}
+		delete(a.svgRemote, src)
+		freed += len(b)
+	}
+	for src := range a.svgs {
+		if !usedSrc[src] && !a.svgPending[src] {
+			delete(a.svgs, src)
+		}
+	}
+	return freed
 }
 
 // loadRemoteImage shows the cached bitmap at once, or marks the node as loading
@@ -783,17 +1047,16 @@ func (a *App) loadRemoteImage(im *tree.Image, src string) {
 // lands after a hot reload still fills in the new nodes.
 func (a *App) finishImageLoad(src string, d *img.Data, anim *img.Anim, err error) {
 	delete(a.pending, src)
-	if d != nil {
-		a.cacheImage(src, d, anim)
-	}
 	if a.win == nil || a.win.tree == nil {
 		return
 	}
+	used := false
 	a.win.tree.Walk(func(n tree.Node) {
 		im, ok := n.(*tree.Image)
 		if !ok || im.Src.Get() != src || !im.Loading {
 			return
 		}
+		used = true
 		im.Loading = false
 		if d != nil {
 			beginImageFade(im)
@@ -806,6 +1069,15 @@ func (a *App) finishImageLoad(src string, d *img.Data, anim *img.Anim, err error
 		}
 		im.Base().MarkDirty(tree.DirtyPaint)
 	})
+	if !used {
+		// The page went away while the picture was in flight. Its bytes are
+		// already in the disk cache; keeping a decoded copy here would only
+		// hold memory no node shows.
+		return
+	}
+	if d != nil {
+		a.cacheImage(src, d, anim)
+	}
 	a.needsFrame = true
 }
 

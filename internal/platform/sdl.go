@@ -190,6 +190,10 @@ func eventWindowID(e *sdl.Event) uint32 {
 	return 0
 }
 
+// touchMouseID is SDL_TOUCH_MOUSEID: the Which value SDL puts on mouse
+// events it synthesizes from a finger on a touch screen.
+const touchMouseID = 0xFFFFFFFF
+
 func translateSDLEventBody(e *sdl.Event) (rawEvent, bool) {
 	switch e.Type {
 	case sdl.EVENT_QUIT:
@@ -212,10 +216,10 @@ func translateSDLEventBody(e *sdl.Event) (rawEvent, bool) {
 		return rawEvent{kind: evMouseLeave}, true
 	case sdl.EVENT_MOUSE_MOTION:
 		m := e.MouseMotionEvent()
-		return rawEvent{kind: evMotion, x: float64(m.X), y: float64(m.Y)}, true
+		return rawEvent{kind: evMotion, x: float64(m.X), y: float64(m.Y), touch: uint32(m.Which) == touchMouseID}, true
 	case sdl.EVENT_MOUSE_BUTTON_DOWN, sdl.EVENT_MOUSE_BUTTON_UP:
 		b := e.MouseButtonEvent()
-		return rawEvent{kind: evButton, x: float64(b.X), y: float64(b.Y), button: int(b.Button) - 1, down: b.Down}, true
+		return rawEvent{kind: evButton, x: float64(b.X), y: float64(b.Y), button: int(b.Button) - 1, down: b.Down, touch: uint32(b.Which) == touchMouseID}, true
 	case sdl.EVENT_MOUSE_WHEEL:
 		w := e.MouseWheelEvent()
 		return rawEvent{kind: evWheel, wheelX: float64(w.X), wheelY: float64(w.Y)}, true

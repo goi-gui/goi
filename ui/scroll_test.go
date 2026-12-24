@@ -91,6 +91,45 @@ func TestScrollbarDragMovesThePage(t *testing.T) {
 	}
 }
 
+// TestTouchScrollbarShowsWhileScrolling: a touch tap does not mark hover, so
+// the bar stays down until a drag scrolls, and a real mouse restores hover.
+func TestTouchScrollbarShowsWhileScrolling(t *testing.T) {
+	src := `Window { Column {
+		id: page
+		scroll: true
+		width: 100
+		height: 100
+		Rectangle { width: 100 height: 400 background: #ff0000 }
+	} }`
+	_, win, in := inputFixture(t, src, 100, 100)
+	page := MustByID[*Column](win, "page")
+	b := page.Base()
+	in.PointerTouch(true)
+	in.MouseMove(50, 50)
+	if b.ScrollbarHover() || b.ScrollbarVisible() {
+		t.Fatal("a touch move marked the scrollbar hovered")
+	}
+	in.MouseDown(50, 50, 0, false)
+	in.MouseUp(50, 50, 0)
+	if b.ScrollbarVisible() {
+		t.Fatal("a touch tap left the scrollbar visible")
+	}
+	in.MouseDown(50, 80, 0, false)
+	in.MouseMove(50, 40)
+	if b.ScrollOffset() == 0 {
+		t.Fatal("touch drag did not scroll")
+	}
+	if !b.ScrollbarVisible() || b.ScrollbarHover() {
+		t.Fatal("touch drag did not show the bar without hover")
+	}
+	in.MouseUp(50, 40, 0)
+	in.PointerTouch(false)
+	in.MouseMove(50, 50)
+	if !b.ScrollbarHover() || !b.ScrollbarVisible() {
+		t.Fatal("real mouse hover did not show the bar")
+	}
+}
+
 // TestScrollbarAutohideFollowsPointer pins the default: the bar is down until
 // the pointer enters the area or the area scrolls.
 func TestScrollbarAutohideFollowsPointer(t *testing.T) {

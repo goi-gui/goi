@@ -448,6 +448,33 @@ func (i *interactor) updateCodeHover(hit tree.Node, x, y float64) {
 	}
 }
 
+// updateKbdHover records which keycap of a Kbd is under the pointer, so a
+// symbol key can name itself in a tooltip.
+func (i *interactor) updateKbdHover(hit tree.Node, x, y float64) {
+	cur, _ := hit.(*tree.Kbd)
+	prev, _ := i.hover.(*tree.Kbd)
+	if prev != nil && prev != cur && prev.HoverKey != -1 {
+		prev.HoverKey = -1
+		prev.Base().MarkDirty(tree.DirtyPaint)
+		i.markDirty()
+	}
+	if cur == nil {
+		return
+	}
+	idx := -1
+	for j, r := range cur.KeyRects {
+		if r.Contains(x, y) {
+			idx = j
+			break
+		}
+	}
+	if cur.HoverKey != idx {
+		cur.HoverKey = idx
+		cur.Base().MarkDirty(tree.DirtyPaint)
+		i.markDirty()
+	}
+}
+
 // updateChartHover hands every chart the point under the pointer. It runs on
 // each move, because a chart's hot spot changes while the hovered node stays
 // the same.

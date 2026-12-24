@@ -346,6 +346,7 @@ func (p *Window) dispatch(ev rawEvent) {
 	case evMotion:
 		if p.input != nil {
 			x, y := p.toPoints(ev.x, ev.y)
+			p.input.PointerTouch(ev.touch)
 			p.input.MouseMove(x, y)
 		}
 	case evButton:
@@ -355,6 +356,7 @@ func (p *Window) dispatch(ev rawEvent) {
 		// Pointer events arrive in the same units as the window size, so they
 		// reach the layout through the same division.
 		x, y := p.toPoints(ev.x, ev.y)
+		p.input.PointerTouch(ev.touch)
 		if ev.down {
 			// SDL's button event carries no modifier state, so the current one
 			// is read instead; it is updated before the event is queued.

@@ -327,6 +327,10 @@ char *goi_ios_data_dir(void) {
     return goi_ios_copy_string(goi_ios_dir(NSApplicationSupportDirectory));
 }
 
+char *goi_ios_cache_dir(void) {
+    return goi_ios_copy_string(goi_ios_dir(NSCachesDirectory));
+}
+
 char *goi_ios_documents_dir(void) {
     return goi_ios_copy_string(goi_ios_dir(NSDocumentDirectory));
 }

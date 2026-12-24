@@ -68,6 +68,47 @@ func TestSelectSearchFilters(t *testing.T) {
 	}
 }
 
+// TestSelectSearchReopensFocused: picking a row leaves the field ready to type
+// again on the next click without needing a click outside first.
+func TestSelectSearchReopensFocused(t *testing.T) {
+	in, sel := searchSelectFixture(t, "")
+	field := absoluteRect(sel.Node())
+	clickAt(in, field.X+field.W/2, field.Y+field.H/2)
+	in.Char('f')
+	panel, _ := sel.Panel(field, tree.Rect{W: 400, H: 400})
+	clickAt(in, panel.X+60, panel.Y+tree.SelectPanelPad+tree.SelectRowHeight*0.5)
+	if sel.Shown.Get() {
+		t.Fatal("picking a row left the list open")
+	}
+	clickAt(in, field.X+field.W/2, field.Y+field.H/2)
+	if !sel.Shown.Get() {
+		t.Fatal("the list did not reopen")
+	}
+	in.Char('f')
+	if got := sel.Query(); got != "f" {
+		t.Fatalf("query after reopen = %q, want f", got)
+	}
+}
+
+// TestSelectSearchFuzzy: non-contiguous subsequences match, score ahead of
+// scattered letters, and ties keep option order.
+func TestSelectSearchFuzzy(t *testing.T) {
+	_, sel := searchSelectFixture(t, "")
+	sel.SetOpen(true)
+	sel.Text.Set("dtsch")
+	if got := fmt.Sprint(sel.Matches()); got != "[1]" {
+		t.Fatalf("dtsch = %s, want Deutschland", got)
+	}
+	sel.Text.Set("trky")
+	if got := fmt.Sprint(sel.Matches()); got != "[0]" {
+		t.Fatalf("trky = %s, want Türkiye", got)
+	}
+	sel.Text.Set("n")
+	if got := fmt.Sprint(sel.Matches()); got != "[3 2 1]" {
+		t.Fatalf("n = %s, want Finland, France, Deutschland", got)
+	}
+}
+
 // TestSelectSearchKeyboard: arrows walk the matches, Backspace widens them,
 // Escape closes and typing again opens the list fresh.
 func TestSelectSearchKeyboard(t *testing.T) {

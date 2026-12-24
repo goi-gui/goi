@@ -66,6 +66,10 @@ type imageRenderer struct {
 	// seen is the per-frame key set prepare counts with, reused so a frame with
 	// many ops does not allocate a map every time.
 	seen map[imageKey]struct{}
+	// forceReset asks the next prepare to empty and shrink the atlas to what
+	// the current frame needs; a hidden page's regions must not keep their
+	// bitmaps and texture memory alive.
+	forceReset bool
 }
 
 // imageAtlasSoftCap is how many regions may accumulate before a frame with a
@@ -181,7 +185,15 @@ func (t *imageRenderer) prepareExtra(list *paint.List, emoji []emojiQuad) {
 	// as well is what keeps a page of re-rendered diagrams from pushing later
 	// ones into the downscale path.
 	const atlasPix = maxImageAtlasDim * maxImageAtlasDim * 4
-	if missing > 0 && (t.packed+missing > imageAtlasSoftCap || t.packedPix+missingPix > atlasPix*3/4) {
+	if t.forceReset {
+		t.forceReset = false
+		side := initImageAtlasDim
+		for side < maxImageAtlasDim && side*side*4 < seenPix*2 {
+			side *= 2
+		}
+		t.resetSized(side)
+		missing, missingPix = len(seen), seenPix
+	} else if missing > 0 && (t.packed+missing > imageAtlasSoftCap || t.packedPix+missingPix > atlasPix*3/4) {
 		// A page of small pictures after a 4K one does not need the 4096²
 		// atlas the big one grew; start over at the size this frame needs.
 		side := initImageAtlasDim
@@ -551,6 +563,15 @@ func (t *imageRenderer) release() {
 	if t.texture != nil {
 		t.texture.Release()
 	}
+}
+
+// ResetImageAtlas asks the next frame to empty and shrink the bitmap atlas to
+// the images it draws. The UI calls it when a page's pictures leave the tree.
+func (g *GPU) ResetImageAtlas() {
+	if g == nil || g.images == nil {
+		return
+	}
+	g.images.forceReset = true
 }
 
 // ImageAtlasStats reports the bitmap atlas size, live region count and packed

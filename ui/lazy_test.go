@@ -98,6 +98,66 @@ func TestLazySVGWaitsForTheViewport(t *testing.T) {
 	}
 }
 
+// TestLazyImageWithDeclaredSizeWaitsForFirstLayout: a lazy picture added by a
+// rebuilt list has no bounds before its first layout; with both sides declared
+// it must wait for that layout instead of loading every row at once.
+func TestLazyImageWithDeclaredSizeWaitsForFirstLayout(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(testPNG(t))
+	}))
+	defer srv.Close()
+
+	a, win := reloadApp(t, `Window { Column {
+		width: 300
+		height: 100
+		Image { id: pic lazy: true src: "`+srv.URL+`/a.png" width: 40 height: 20 }
+	} }`)
+	win.tree.SetViewport(300, 100)
+	im := MustByID[*Image](win, "pic")
+	a.loadImages(win.tree)
+	a.syncImages()
+	if im.RenderedSrc != "" || im.Loading || hits.Load() != 0 {
+		t.Fatalf("a lazy image loaded before layout: src=%q hits=%d", im.RenderedSrc, hits.Load())
+	}
+
+	layout.New(textMeasurer{}).Layout(win.tree.Root, 300, 100)
+	a.syncImages()
+	if im.RenderedSrc == "" {
+		t.Fatal("a laid-out lazy image did not start loading")
+	}
+	pumpPosted(t, a, func() bool { return im.Data != nil })
+	if hits.Load() != 1 {
+		t.Fatalf("requests = %d, want 1", hits.Load())
+	}
+}
+
+// TestHasDeclaredSizeIncludesPercentages: width/height and the `size`
+// shorthand count whether written as a literal or a percentage, since layout
+// resolves percentages before reading content.
+func TestHasDeclaredSizeIncludesPercentages(t *testing.T) {
+	_, win := reloadApp(t, `Window { Column {
+		Image { id: percentHeight width: 40 height: 100% }
+		Image { id: percentSize size: 100% }
+		Image { id: autoHeight width: 40 }
+	} }`)
+	for id, want := range map[string]bool{
+		"percentHeight": true,
+		"percentSize":   true,
+		"autoHeight":    false,
+	} {
+		n, ok := win.tree.ByID(id)
+		if !ok {
+			t.Fatalf("no node %s", id)
+		}
+		if got := hasDeclaredSize(n); got != want {
+			t.Errorf("%s: hasDeclaredSize = %v, want %v", id, got, want)
+		}
+	}
+}
+
 // TestLazyImageLoadsWithoutADeclaredSize: a box whose size comes from the file
 // cannot wait for a viewport it does not have yet, so it loads at once instead
 // of staying a zero-sized hole forever.

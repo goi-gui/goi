@@ -14,6 +14,7 @@ void goi_ios_set_idle_timer(int disabled);
 
 // Filesystem and app lifecycle.
 char *goi_ios_data_dir(void);
+char *goi_ios_cache_dir(void);
 char *goi_ios_documents_dir(void);
 
 // Haptics, sharing, opening URLs.

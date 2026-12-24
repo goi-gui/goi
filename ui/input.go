@@ -48,6 +48,9 @@ type interactor struct {
 	// dragAxis is the one axis a drag scrolls, chosen when the press becomes a
 	// gesture. A sideways pull on a carousel must not nudge the page it sits in.
 	dragAxis tree.Axis
+	// pointerTouch marks pointer events synthesized from a touch screen, which
+	// has no hover; scrollbars follow drags instead of a resting pointer.
+	pointerTouch bool
 	// Drag momentum: the last move time and smoothed pan velocity (logical
 	// pixels per second), plus the outermost scroller the gesture moved so a
 	// release coasts the same chain the drag did.

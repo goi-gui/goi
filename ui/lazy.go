@@ -53,6 +53,19 @@ func (a *App) nodeOnScreen(n tree.Node) bool {
 	return vis.W > 0 && vis.H > 0
 }
 
+// shownInTree reports whether n and every ancestor still take space: a hidden
+// page stops counting once its exit effect ends, while a node playing its out
+// effect keeps its bitmap until the effect is over.
+func shownInTree(n tree.Node) bool {
+	for ; n != nil; n = n.Base().Parent() {
+		b := n.Base()
+		if b == nil || !b.TakesSpace() {
+			return false
+		}
+	}
+	return true
+}
+
 // lazyDeferred reports whether a lazy element should still wait. The box is
 // laid out first, so this only asks whether any part of it is inside the window
 // and the clipping ancestors' frames. A zero-sized box is not deferred: its
@@ -72,7 +85,23 @@ func (a *App) lazyDeferred(n tree.Node) bool {
 	}
 	r := absoluteRect(n)
 	if r.W <= 0 || r.H <= 0 {
+		if hasDeclaredSize(n) {
+			// Both sides are declared, so layout will place the box without
+			// reading the file; wait for that layout instead of loading every
+			// lazy picture in a freshly built list at once.
+			a.viewportWait = true
+			return true
+		}
 		return false
 	}
 	return !a.nodeOnScreen(n)
+}
+
+func hasDeclaredSize(n tree.Node) bool {
+	b := n.Base()
+	if b == nil {
+		return false
+	}
+	width, height := b.DeclaredSize()
+	return width && height
 }

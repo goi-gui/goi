@@ -724,6 +724,7 @@ func (i *interactor) MouseMove(x, y float64) {
 	i.showMediaControls(mediaAt(hit))
 	i.updateScrollHover(hit)
 	i.updateSliderHover(hit, x, y)
+	i.updateKbdHover(hit, x, y)
 	// A chart highlights the point under the pointer, which changes without the
 	// hovered node changing.
 	i.updateChartHover(x, y)

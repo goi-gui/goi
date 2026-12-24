@@ -129,6 +129,14 @@ type App struct {
 	anims      map[string]*img.Anim
 	imageBytes int
 	imageOrder []string
+	// shownImages/nextShownImages track the decoded bitmaps drawn last frame,
+	// so a picture whose page was hidden or removed tells the atlas to start
+	// over and release its old regions. The same pair exists for SVG.
+	shownImages     map[*img.Data]bool
+	nextShownImages map[*img.Data]bool
+	shownSVGs       map[*img.Data]bool
+	nextShownSVGs   map[*img.Data]bool
+	imageAtlasDirty bool
 	// hasAnim is true while the tree holds an animated Image, so the per-frame
 	// walk only runs when there is one.
 	hasAnim bool
@@ -378,6 +386,9 @@ func (a *App) LoadWindow(entry string) (*Window, error) {
 		a.themes = map[string]*Theme{"light": m3.Light(), "dark": m3.Dark()}
 	}
 	// Images resolve against the container above, so this runs after it is set.
+	// Settle the Router first so only the active route's pictures decode at
+	// startup; the other pages load when they are shown.
+	tr.SyncRouters()
 	a.loadImages(tr)
 	a.loadMedia(tr)
 	if err := a.initWindow(w); err != nil {

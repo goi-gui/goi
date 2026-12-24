@@ -185,6 +185,7 @@ type (
 	SegmentedButton  = tree.SegmentedButton
 	Select           = tree.Select
 	Chip             = tree.Chip
+	Kbd              = tree.Kbd
 	Badge            = tree.Badge
 	Checkbox         = tree.Checkbox
 	RadioButton      = tree.RadioButton

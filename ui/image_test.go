@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/goi-gui/goi/internal/img"
 	"github.com/goi-gui/goi/internal/tree"
 )
 
@@ -617,7 +618,9 @@ func TestHiddenAnimationCostsNothing(t *testing.T) {
 	a.loadImages(tr)
 	gif := MustByID[*Image](a.win, "gif")
 	svg := MustByID[*SVG](a.win, "svg")
-	gen := svg.Data.Gen
+	if gif.Data != nil || svg.Data != nil {
+		t.Fatal("a hidden page decoded its bitmap before being shown")
+	}
 
 	if changed, _ := a.tickAnimations(0.2); changed {
 		t.Fatal("a hidden page kept the frame loop awake")
@@ -625,18 +628,24 @@ func TestHiddenAnimationCostsNothing(t *testing.T) {
 	if gif.Frame != 0 || gif.AnimTime != 0 {
 		t.Fatalf("hidden gif advanced: frame=%d time=%v", gif.Frame, gif.AnimTime)
 	}
-	if svg.AnimTime != 0 || svg.Data.Gen != gen {
-		t.Fatalf("hidden svg advanced: time=%v gen=%d", svg.AnimTime, svg.Data.Gen)
-	}
 
-	// Shown, it plays again.
+	// Shown, it loads and plays again.
 	page, err := ByID[*Column](a.win, "page")
 	if err != nil {
 		t.Fatal(err)
 	}
 	page.SetVisible(true)
+	a.syncSVGs()
+	a.syncImages()
+	if gif.Data == nil || svg.Data == nil {
+		t.Fatal("a shown hidden page did not load its bitmaps")
+	}
+	gen := svg.Data.Gen
 	if changed, _ := a.tickAnimations(0.2); !changed {
 		t.Fatal("a shown animation did not resume")
+	}
+	if svg.Data.Gen == gen {
+		t.Fatal("the shown animated SVG did not advance")
 	}
 }
 
@@ -668,16 +677,19 @@ func TestAnimatedSVGSurvivesTransportAndPageSwitching(t *testing.T) {
 	if data == nil {
 		t.Fatal("the animated SVG drew nothing")
 	}
-	opaque := func() int {
+	opaque := func(d *img.Data) int {
+		if d == nil {
+			return 0
+		}
 		count := 0
-		for i := 3; i < len(data.Pix); i += 4 {
-			if data.Pix[i] != 0 {
+		for i := 3; i < len(d.Pix); i += 4 {
+			if d.Pix[i] != 0 {
 				count++
 			}
 		}
 		return count
 	}
-	first := opaque()
+	first := opaque(data)
 	if first == 0 {
 		t.Fatal("the first frame is empty")
 	}
@@ -686,8 +698,13 @@ func TestAnimatedSVGSurvivesTransportAndPageSwitching(t *testing.T) {
 		switch i % 7 {
 		case 0:
 			page.SetVisible(false)
+			a.syncSVGs()
+			if n.Data != nil {
+				t.Fatal("a hidden SVG kept its bitmap")
+			}
 		case 1:
 			page.SetVisible(true)
+			a.syncSVGs()
 		case 2:
 			n.Pause()
 		case 3:
@@ -699,16 +716,16 @@ func TestAnimatedSVGSurvivesTransportAndPageSwitching(t *testing.T) {
 		}
 		a.tickAnimations(0.02)
 	}
-	if n.Data != data {
-		t.Fatal("the bitmap was replaced, which packs a new atlas region")
-	}
 	// Stop leaves the first frame on screen; the pixels must still be there.
 	if n.Paused.Get() {
 		// Actually play once more so the last state is drawn.
 		n.Play()
 		a.tickAnimations(0.5)
 	}
-	if got := opaque(); got < first/2 {
+	if n.Data == nil {
+		t.Fatal("the shown SVG has no bitmap")
+	}
+	if got := opaque(n.Data); got < first/2 {
 		t.Fatalf("opaque pixels fell from %d to %d: the drawing is fading", first, got)
 	}
 	if n.LoadErr != nil {

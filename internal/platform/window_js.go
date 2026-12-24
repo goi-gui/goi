@@ -60,7 +60,10 @@ type Window struct {
 	ime js.Value
 	// imeMode is the inputMode last put on the hidden textarea, so a focused
 	// field with a different keyboard sets it once.
-	imeMode   string
+	imeMode string
+	// touchOnly reports a touch-primary browser with no hover pointer, so the
+	// compatibility mouse events it emits should not hold hover state.
+	touchOnly bool
 	imeFuncs  []js.Func
 	composing bool
 	// pending is the size the page asked for before the app installed its
@@ -167,6 +170,7 @@ func New(title string, width, height int, decorated bool) (*Window, error) {
 		style.Set("width", fmt.Sprintf("%dpx", p.width))
 		style.Set("height", fmt.Sprintf("%dpx", p.height))
 	}
+	p.touchOnly = js.Global().Call("matchMedia", "(hover: none)").Get("matches").Bool()
 	p.applySize(p.width, p.height)
 	p.createIME()
 	p.listen()
@@ -225,7 +229,10 @@ func (p *Window) listen() {
 	mouse := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		e := args[0]
 		x, y := p.local(e)
-		p.post(func(in Input) { in.MouseMove(x, y) })
+		p.post(func(in Input) {
+			in.PointerTouch(p.touchOnly)
+			in.MouseMove(x, y)
+		})
 		return nil
 	})
 	c.Call("addEventListener", "mousemove", mouse)
@@ -238,7 +245,15 @@ func (p *Window) listen() {
 		x, y := p.local(e)
 		button := e.Get("button").Int()
 		shift := e.Get("shiftKey").Bool()
-		p.post(func(in Input) { in.MouseDown(x, y, button, shift) })
+		if button == 3 || button == 4 {
+			// The Router handles these as Back/Forward; do not also let the
+			// browser leave the canvas app's page.
+			e.Call("preventDefault")
+		}
+		p.post(func(in Input) {
+			in.PointerTouch(p.touchOnly)
+			in.MouseDown(x, y, button, shift)
+		})
 		return nil
 	})
 	c.Call("addEventListener", "mousedown", down)
@@ -247,7 +262,13 @@ func (p *Window) listen() {
 		e := args[0]
 		x, y := p.local(e)
 		button := e.Get("button").Int()
-		p.post(func(in Input) { in.MouseUp(x, y, button) })
+		if button == 3 || button == 4 {
+			e.Call("preventDefault")
+		}
+		p.post(func(in Input) {
+			in.PointerTouch(p.touchOnly)
+			in.MouseUp(x, y, button)
+		})
 		return nil
 	})
 	// A release outside the canvas still ends the drag, which is what a slider

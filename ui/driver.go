@@ -494,6 +494,7 @@ func (a *App) frame() {
 	// An Image src written as an expression, or a row built by a loop, only has
 	// its value once the expression pass above has run.
 	a.syncImages()
+	a.flushImageAtlasReset()
 	// A Mermaid diagram renders off the UI goroutine; this starts one when its
 	// box is on screen and applies a finished bitmap.
 	if a.syncMermaid() {

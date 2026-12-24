@@ -15,6 +15,10 @@ type Input interface {
 	MouseMove(x, y float64)
 	MouseDown(x, y float64, button int, shift bool)
 	MouseUp(x, y float64, button int)
+	// PointerTouch says whether the pointer events that follow come from a
+	// touch screen. A touch screen has no hover, so hover-only affordances
+	// such as auto-hiding scrollbars follow scroll movement instead.
+	PointerTouch(touch bool)
 	// MouseLeave reports that the pointer left the window, so hover state and
 	// anything that follows it can be cleared.
 	MouseLeave()

@@ -472,8 +472,21 @@ fn fs_main(in: VSOut) -> @location(0) vec4f {
 		var c = textureSampleLevel(images, imgSamp, uv, 0.0);
 		if (c.a <= 0.0) { discard; }
 		// A dark scheme over a light raster service asks for the tile's colours
-		// reversed; the alpha is the tile's own, so the map keeps its shape.
-		if (in.misc.w > 0.5) { c = vec4f(vec3f(1.0) - c.rgb, c.a); }
+		// darkened; the alpha is the tile's own, so the map keeps its shape.
+		if (in.misc.w > 0.5) {
+			// Invert, then rotate hue 180 degrees so blue water stays blue
+			// instead of turning red, and mute the result for the dark scheme.
+			let inv = vec3f(1.0) - c.rgb;
+			var d = vec3f(
+				dot(inv, vec3f(-0.574, 1.430, 0.144)),
+				dot(inv, vec3f(0.426, 0.430, 0.144)),
+				dot(inv, vec3f(0.426, 1.430, -0.856))
+			);
+			d = clamp(d, vec3f(0.0), vec3f(1.0));
+			let lum = dot(d, vec3f(0.213, 0.715, 0.072));
+			d = mix(vec3f(lum), d, vec3f(0.55)) * 0.95;
+			c = vec4f(d, c.a);
+		}
 		return vec4f(c.rgb, c.a * cov * in.color.a);
 	}
 

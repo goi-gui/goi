@@ -47,6 +47,19 @@ func AppDataDir() (string, error) {
 	return dir, nil
 }
 
+// AppCacheDir is the app's private Caches directory, which iOS may purge when
+// storage runs low.
+func AppCacheDir() (string, error) {
+	dir, err := iosCacheDir()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
 // --- Awake -----------------------------------------------------------------
 
 // applyAwake keeps the screen from locking while the app is in front.

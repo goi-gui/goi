@@ -43,6 +43,15 @@ func iosDataDir() (string, error) {
 	return C.GoString(p), nil
 }
 
+func iosCacheDir() (string, error) {
+	p := C.goi_ios_cache_dir()
+	if p == nil {
+		return "", errors.New("platform: cannot read the app cache directory")
+	}
+	defer C.free(unsafe.Pointer(p))
+	return C.GoString(p), nil
+}
+
 func iosDocumentsDir() (string, error) {
 	p := C.goi_ios_documents_dir()
 	if p == nil {
