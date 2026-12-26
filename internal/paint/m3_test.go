@@ -1702,3 +1702,39 @@ func TestTextFieldWithoutLabelCentersTheValue(t *testing.T) {
 		}
 	}
 }
+
+// TestButtonIconOnlyCentersGlyph guards the icon-only case: with no label the
+// glyph belongs in the middle of the button, not at the leading slot's 16dp
+// offset with the empty label's space still on the right.
+func TestButtonIconOnlyCentersGlyph(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		icon string
+		prop string
+	}{
+		{"leading", "backspace", `leadingIcon: backspace leadingIconSize: 28`},
+		{"trailing", "close", `trailingIcon: close trailingIconSize: 28`},
+	} {
+		l := m3list(t, `Window { Column { padding: 20 Button {
+			width: 81 height: 81 `+tc.prop+`
+		} } }`)
+		var btn, glyph *Op
+		for i := range l.Ops {
+			op := &l.Ops[i]
+			if op.Kind == Fill && op.Color == m3.Light().Colors.Primary {
+				btn = op
+			}
+			if op.Kind == Text && op.Icon && op.Text == tc.icon {
+				glyph = op
+			}
+		}
+		if btn == nil || glyph == nil {
+			t.Fatalf("%s: button=%v glyph=%v\n%s", tc.name, btn != nil, glyph != nil, l.Dump())
+		}
+		want := btn.Rect[0] + btn.Rect[2]/2
+		got := glyph.Rect[0] + glyph.Rect[2]/2
+		if math.Abs(float64(got-want)) > 0.01 {
+			t.Fatalf("%s: glyph centre x = %.2f, want button centre %.2f\n%s", tc.name, got, want, l.Dump())
+		}
+	}
+}

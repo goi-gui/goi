@@ -98,6 +98,10 @@ func (l *List) paintButton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 	if trailSize > 0 {
 		trailZone = trailSize + gap
 	}
+	// An icon-only button has no label to sit beside, so its glyph (or pair of
+	// glyphs) is centred in the container instead of taking the label's start
+	// offset and leaving the right side empty.
+	iconOnly := btn != nil && c.Label.Get() == "" && !buttonHasContent(btn)
 	if c.Icon.Get() != "" {
 		color := fg
 		if v := c.LeadingIconColor.Get(); v != 0 {
@@ -106,6 +110,19 @@ func (l *List) paintButton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		cx := left + side + leadSize/2
 		if l.RTL {
 			cx = right - side - leadSize/2
+		}
+		if iconOnly {
+			if trailSize > 0 {
+				total := leadSize + gap + trailSize
+				start := left + (right-left-total)/2
+				if l.RTL {
+					cx = start + trailSize + gap + leadSize/2
+				} else {
+					cx = start + leadSize/2
+				}
+			} else {
+				cx = left + (right-left)/2
+			}
 		}
 		l.leadingIconIn(c.Icon.Get(), leadSize, disabledAlpha(c, color),
 			cx, top+innerH/2, clip)
@@ -119,13 +136,26 @@ func (l *List) paintButton(c *tree.Component, r tree.Rect, clip tree.Rect) {
 		if l.RTL {
 			cx = left + side + trailSize/2
 		}
+		if iconOnly {
+			if leadSize > 0 {
+				total := leadSize + gap + trailSize
+				start := left + (right-left-total)/2
+				if l.RTL {
+					cx = start + trailSize/2
+				} else {
+					cx = start + leadSize + gap + trailSize/2
+				}
+			} else {
+				cx = left + (right-left)/2
+			}
+		}
 		l.trailingIconIn(c.Trailing.Get(), trailSize, disabledAlpha(c, color),
 			cx, top+innerH/2, clip)
 	}
 
 	// Default children replace the label. They are laid out by buttonChildren;
 	// paint only has to keep the label out of their way.
-	if btn == nil || buttonHasContent(btn) {
+	if btn == nil || buttonHasContent(btn) || c.Label.Get() == "" {
 		return
 	}
 	content := tree.Rect{X: left, Y: top, W: right - left, H: innerH}
