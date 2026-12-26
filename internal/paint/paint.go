@@ -819,7 +819,7 @@ func (l *List) paintContent(b *tree.NodeBase, r tree.Rect, clip, shadowClip tree
 	if cv, ok := b.Node().(*tree.Canvas); ok {
 		l.paintCanvas(cv, r, clip)
 	}
-	if sh, ok := b.Node().(*tree.Shader); ok {
+	if sh, ok := b.Node().(*tree.Shader); ok && !sh.Linear() {
 		if sh.Data != nil {
 			l.paintBitmap(sh.Data, "fill", &sh.NodeBase, false, 0, r, clip)
 		} else if sh.Error != "" {

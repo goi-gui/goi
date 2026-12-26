@@ -27,6 +27,7 @@ const customShaderHeader = `struct GoiUniforms {
 @group(0) @binding(3) var goiTex2: texture_2d<f32>;
 @group(0) @binding(4) var goiTex3: texture_2d<f32>;
 @group(0) @binding(5) var goiSamp: sampler;
+@group(0) @binding(6) var<uniform> goiParams: array<vec4f, 64>;
 
 struct GoiOut {
 	@builtin(position) pos: vec4f,
@@ -53,6 +54,74 @@ fn goi_vs(@builtin(vertex_index) vi: u32) -> GoiOut {
 `
 
 const shaderUniformSize = 112 // 7 vec4 records: size, pointer, frame, 4 palette entries
+const shaderParamsSize = 256 * 4
+const shaderParamFloats = 256
+
+// ShaderOutput is a persistent GPU-resident target for one linear Shader. Its
+// texture is used as the render target and is sampled directly by consumers.
+type ShaderOutput struct {
+	g        *GPU
+	id       uint64
+	tex      *wgpu.Texture
+	view     *wgpu.TextureView
+	w, h     int
+	version  uint64
+	released bool
+}
+
+func (o *ShaderOutput) releaseResources() {
+	if o == nil || o.released {
+		return
+	}
+	o.released = true
+	if o.view != nil {
+		o.view.Release()
+	}
+	if o.tex != nil {
+		o.tex.Release()
+	}
+	o.view, o.tex = nil, nil
+}
+
+// Release frees the stored GPU texture. The output cannot be used after this.
+func (o *ShaderOutput) Release() {
+	if o == nil || o.g == nil {
+		return
+	}
+	o.releaseResources()
+	delete(o.g.shaderOutputs, o)
+	o.g = nil
+}
+
+// NewShaderOutput creates an empty handle for a linear Shader's stored target.
+func (g *GPU) NewShaderOutput() *ShaderOutput {
+	if g == nil || g.closed {
+		return nil
+	}
+	if g.shaderOutputs == nil {
+		g.shaderOutputs = map[*ShaderOutput]struct{}{}
+	}
+	g.shaderOutputSeq++
+	o := &ShaderOutput{g: g, id: g.shaderOutputSeq}
+	g.shaderOutputs[o] = struct{}{}
+	return o
+}
+
+// ShaderInput is one texture input: either uploaded image data or another
+// Shader's stored GPU output view sampled directly.
+type ShaderInput struct {
+	Data   *img.Data
+	Output *ShaderOutput
+}
+
+// shaderBindingKey identifies the bound view without relying on pointer reuse
+// after a texture was released and recreated.
+type shaderBindingKey struct {
+	kind      uint8 // 0 white, 1 data, 2 output
+	dataSeq   uint64
+	outputID  uint64
+	outputVer uint64
+}
 
 type shaderTarget struct {
 	tex         *wgpu.Texture
@@ -83,14 +152,15 @@ func (t *shaderTarget) release() {
 // customShader is one compiled user program, its uniform slot and reusable
 // target/readback resources.
 type customShader struct {
-	module     *wgpu.ShaderModule
-	layout     *wgpu.BindGroupLayout
-	pl         *wgpu.PipelineLayout
-	pipeline   *wgpu.RenderPipeline
-	bindGroup  *wgpu.BindGroup
-	uniform    *wgpu.Buffer
-	target     *shaderTarget
-	bgTextures [4]*img.Data
+	module    *wgpu.ShaderModule
+	layout    *wgpu.BindGroupLayout
+	pl        *wgpu.PipelineLayout
+	pipeline  *wgpu.RenderPipeline
+	bindGroup *wgpu.BindGroup
+	uniform   *wgpu.Buffer
+	params    *wgpu.Buffer
+	target    *shaderTarget
+	bgKeys    [4]shaderBindingKey
 }
 
 func (s *customShader) release() {
@@ -102,13 +172,13 @@ func (s *customShader) release() {
 		s.target = nil
 	}
 	for _, r := range []interface{ Release() }{
-		s.bindGroup, s.uniform, s.pipeline, s.pl, s.layout, s.module,
+		s.bindGroup, s.params, s.uniform, s.pipeline, s.pl, s.layout, s.module,
 	} {
 		if r != nil {
 			r.Release()
 		}
 	}
-	s.bindGroup, s.uniform, s.pipeline, s.pl, s.layout, s.module = nil, nil, nil, nil, nil, nil
+	s.bindGroup, s.params, s.uniform, s.pipeline, s.pl, s.layout, s.module = nil, nil, nil, nil, nil, nil, nil
 }
 
 // ShaderRenderOptions carries extended Shader inputs: HDR tone mapping, extra
@@ -122,6 +192,11 @@ type ShaderRenderOptions struct {
 	Palette  [4][4]float32 // primary, secondary, tertiary, surface
 	Vertex   string
 	Textures []*img.Data
+	// Params is the 1 KB goiParams uniform, zero-filled when not set.
+	Params [shaderParamFloats]float32
+	// Inputs, when non-nil, takes precedence over Textures and can mix image
+	// data with another Shader's stored output view.
+	Inputs []ShaderInput
 }
 
 func (g *GPU) ensureShaderResources() error {
@@ -168,18 +243,18 @@ func (g *GPU) ensureShaderResources() error {
 	return nil
 }
 
-func (g *GPU) shaderTextureView(d *img.Data) (*wgpu.TextureView, error) {
+func (g *GPU) shaderTextureView(d *img.Data) (*wgpu.TextureView, uint64, error) {
 	if g.shaderTextures == nil {
 		g.shaderTextures = map[*img.Data]*modelTexture{}
 	}
 	if d == nil || d.W <= 0 || d.H <= 0 || len(d.Pix) < d.W*d.H*4 {
 		if err := g.ensureShaderResources(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		return g.shaderWhiteView, nil
+		return g.shaderWhiteView, 0, nil
 	}
 	if t := g.shaderTextures[d]; t != nil && t.gen == d.Gen {
-		return t.view, nil
+		return t.view, t.seq, nil
 	} else if t != nil {
 		if t.view != nil {
 			t.view.Release()
@@ -195,12 +270,12 @@ func (g *GPU) shaderTextureView(d *img.Data) (*wgpu.TextureView, error) {
 		Format: gputypes.TextureFormatRGBA8Unorm, Usage: gputypes.TextureUsageTextureBinding | gputypes.TextureUsageCopyDst,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("custom shader texture: %w", err)
+		return nil, 0, fmt.Errorf("custom shader texture: %w", err)
 	}
 	view, err := g.device.CreateTextureView(tex, nil)
 	if err != nil {
 		tex.Release()
-		return nil, fmt.Errorf("custom shader texture view: %w", err)
+		return nil, 0, fmt.Errorf("custom shader texture view: %w", err)
 	}
 	if err := g.queue.WriteTexture(
 		&wgpu.ImageCopyTexture{Texture: tex}, d.Pix[:d.W*d.H*4],
@@ -209,11 +284,12 @@ func (g *GPU) shaderTextureView(d *img.Data) (*wgpu.TextureView, error) {
 	); err != nil {
 		view.Release()
 		tex.Release()
-		return nil, fmt.Errorf("custom shader texture write: %w", err)
+		return nil, 0, fmt.Errorf("custom shader texture write: %w", err)
 	}
-	t := &modelTexture{tex: tex, view: view, gen: d.Gen}
+	g.shaderTextureSeq++
+	t := &modelTexture{tex: tex, view: view, gen: d.Gen, seq: g.shaderTextureSeq}
 	g.shaderTextures[d] = t
-	return view, nil
+	return view, t.seq, nil
 }
 
 func (g *GPU) shaderProgram(source string, hdr bool, vertex string) (*customShader, error) {
@@ -259,6 +335,10 @@ func (g *GPU) shaderProgram(source string, hdr bool, vertex string) (*customShad
 	entries = append(entries, gputypes.BindGroupLayoutEntry{
 		Binding: 5, Visibility: gputypes.ShaderStageFragment,
 		Sampler: &gputypes.SamplerBindingLayout{Type: gputypes.SamplerBindingTypeFiltering},
+	})
+	entries = append(entries, gputypes.BindGroupLayoutEntry{
+		Binding: 6, Visibility: gputypes.ShaderStageFragment,
+		Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform},
 	})
 	layout, err := g.device.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{
 		Label: "custom-shader-layout", Entries: entries,
@@ -309,7 +389,19 @@ func (g *GPU) shaderProgram(source string, hdr bool, vertex string) (*customShad
 		module.Release()
 		return nil, fmt.Errorf("custom shader uniform: %w", err)
 	}
-	s := &customShader{module: module, layout: layout, pl: pl, pipeline: pipeline, uniform: uniform}
+	params, err := g.device.CreateBuffer(&wgpu.BufferDescriptor{
+		Label: "custom-shader-params", Usage: gputypes.BufferUsageUniform | gputypes.BufferUsageCopyDst,
+		Size: shaderParamsSize,
+	})
+	if err != nil {
+		uniform.Release()
+		pipeline.Release()
+		pl.Release()
+		layout.Release()
+		module.Release()
+		return nil, fmt.Errorf("custom shader params: %w", err)
+	}
+	s := &customShader{module: module, layout: layout, pl: pl, pipeline: pipeline, uniform: uniform, params: params}
 	if g.customShaders == nil {
 		g.customShaders = map[string]*customShader{}
 	}
@@ -317,37 +409,65 @@ func (g *GPU) shaderProgram(source string, hdr bool, vertex string) (*customShad
 	return s, nil
 }
 
-func (g *GPU) ensureShaderBinding(s *customShader, textures []*img.Data) error {
-	var views [4]*wgpu.TextureView
-	for i := 0; i < 4; i++ {
-		var d *img.Data
-		if i < len(textures) {
-			d = textures[i]
+// resolveShaderInput returns the view to bind and a key that changes when the
+// underlying image generation or stored output target is replaced.
+func (g *GPU) resolveShaderInput(in ShaderInput) (*wgpu.TextureView, shaderBindingKey, error) {
+	if in.Output != nil {
+		o := in.Output
+		if o.g == g && !o.released && o.view != nil {
+			return o.view, shaderBindingKey{kind: 2, outputID: o.id, outputVer: o.version}, nil
 		}
-		v, err := g.shaderTextureView(d)
+		return g.shaderWhiteView, shaderBindingKey{}, nil
+	}
+	if in.Data != nil {
+		v, seq, err := g.shaderTextureView(in.Data)
+		if err != nil {
+			return nil, shaderBindingKey{}, err
+		}
+		if seq == 0 {
+			return v, shaderBindingKey{}, nil
+		}
+		return v, shaderBindingKey{kind: 1, dataSeq: seq}, nil
+	}
+	return g.shaderWhiteView, shaderBindingKey{}, nil
+}
+
+func (g *GPU) ensureShaderBinding(s *customShader, inputs []ShaderInput) error {
+	if err := g.ensureShaderResources(); err != nil {
+		return err
+	}
+	var views [4]*wgpu.TextureView
+	var keys [4]shaderBindingKey
+	for i := 0; i < 4; i++ {
+		var in ShaderInput
+		if i < len(inputs) {
+			in = inputs[i]
+		}
+		v, k, err := g.resolveShaderInput(in)
 		if err != nil {
 			return err
 		}
-		views[i] = v
+		views[i], keys[i] = v, k
 	}
 	same := s.bindGroup != nil
 	for i := 0; i < 4; i++ {
-		var d *img.Data
-		if i < len(textures) {
-			d = textures[i]
-		}
-		if s.bgTextures[i] != d {
+		if s.bgKeys[i] != keys[i] {
 			same = false
 		}
 	}
 	if same {
 		return nil
 	}
-	entries := []wgpu.BindGroupEntry{{Binding: 0, Buffer: s.uniform, Size: shaderUniformSize}}
+	entries := []wgpu.BindGroupEntry{
+		{Binding: 0, Buffer: s.uniform, Size: shaderUniformSize},
+	}
 	for i := 0; i < 4; i++ {
 		entries = append(entries, wgpu.BindGroupEntry{Binding: uint32(i + 1), TextureView: views[i]})
 	}
-	entries = append(entries, wgpu.BindGroupEntry{Binding: 5, Sampler: g.shaderSampler})
+	entries = append(entries,
+		wgpu.BindGroupEntry{Binding: 5, Sampler: g.shaderSampler},
+		wgpu.BindGroupEntry{Binding: 6, Buffer: s.params, Size: shaderParamsSize},
+	)
 	bg, err := g.device.CreateBindGroup(&wgpu.BindGroupDescriptor{
 		Label: "custom-shader-bind", Layout: s.layout, Entries: entries,
 	})
@@ -358,13 +478,61 @@ func (g *GPU) ensureShaderBinding(s *customShader, textures []*img.Data) error {
 		s.bindGroup.Release()
 	}
 	s.bindGroup = bg
-	for i := 0; i < 4; i++ {
-		if i < len(textures) {
-			s.bgTextures[i] = textures[i]
-		} else {
-			s.bgTextures[i] = nil
+	s.bgKeys = keys
+	return nil
+}
+
+// RetainShaderTextures releases uploaded texture inputs no longer present in
+// keep, so removed upper shaders and replaced images do not leak GPU textures.
+func (g *GPU) RetainShaderTextures(keep map[*img.Data]bool) {
+	for d, t := range g.shaderTextures {
+		if keep[d] {
+			continue
 		}
+		if t.view != nil {
+			t.view.Release()
+		}
+		if t.tex != nil {
+			t.tex.Release()
+		}
+		delete(g.shaderTextures, d)
 	}
+}
+
+// ensureShaderOutput sizes the persistent linear target, recreating it only
+// when its dimensions change. The target stays RGBA16Float without a readback
+// staging buffer.
+func (g *GPU) ensureShaderOutput(out *ShaderOutput, w, h int) error {
+	if out == nil || out.g != g || out.released {
+		return errors.New("render: shader output is not usable")
+	}
+	if out.tex != nil && out.w == w && out.h == h {
+		return nil
+	}
+	if out.view != nil {
+		out.view.Release()
+		out.view = nil
+	}
+	if out.tex != nil {
+		out.tex.Release()
+		out.tex = nil
+	}
+	tex, err := g.device.CreateTexture(&wgpu.TextureDescriptor{
+		Label: "custom-shader-linear-target", Size: wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
+		MipLevelCount: 1, SampleCount: 1, Dimension: gputypes.TextureDimension2D,
+		Format: gputypes.TextureFormatRGBA16Float,
+		Usage:  gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageTextureBinding,
+	})
+	if err != nil {
+		return fmt.Errorf("custom shader linear target: %w", err)
+	}
+	view, err := g.device.CreateTextureView(tex, nil)
+	if err != nil {
+		tex.Release()
+		return fmt.Errorf("custom shader linear target view: %w", err)
+	}
+	out.tex, out.view, out.w, out.h = tex, view, w, h
+	out.version++
 	return nil
 }
 
@@ -434,6 +602,18 @@ func (g *GPU) RenderShaderHDR(source string, pixelW, pixelH int, logicalW, logic
 // shader, 4 texture inputs, palette/frame/touch uniforms. Offscreen target and
 // readback buffers are cached per program/size and reused across frames.
 func (g *GPU) RenderShaderEx(source string, pixelW, pixelH int, logicalW, logicalH, scale float32, seconds float64, pointerX, pointerY float32, opts ShaderRenderOptions) (*image.RGBA, error) {
+	return g.renderShader(source, pixelW, pixelH, logicalW, logicalH, scale, seconds, pointerX, pointerY, opts, nil)
+}
+
+// RenderShaderLinear renders source into a persistent RGBA16Float target with
+// no tone mapping, readback or SDR bitmap. The target can be sampled directly
+// by another Shader through ShaderInput.Output.
+func (g *GPU) RenderShaderLinear(out *ShaderOutput, source string, pixelW, pixelH int, logicalW, logicalH, scale float32, seconds float64, pointerX, pointerY float32, opts ShaderRenderOptions) error {
+	_, err := g.renderShader(source, pixelW, pixelH, logicalW, logicalH, scale, seconds, pointerX, pointerY, opts, out)
+	return err
+}
+
+func (g *GPU) renderShader(source string, pixelW, pixelH int, logicalW, logicalH, scale float32, seconds float64, pointerX, pointerY float32, opts ShaderRenderOptions, linearOut *ShaderOutput) (*image.RGBA, error) {
 	if g == nil || g.closed {
 		return nil, errors.New("render: renderer is closed")
 	}
@@ -443,8 +623,9 @@ func (g *GPU) RenderShaderEx(source string, pixelW, pixelH int, logicalW, logica
 	if pixelW <= 0 || pixelH <= 0 {
 		return nil, fmt.Errorf("render: custom shader size must be positive, got %dx%d", pixelW, pixelH)
 	}
+	linear := linearOut != nil
 	mode := opts.ToneMap
-	if opts.HDR {
+	if !linear && opts.HDR {
 		switch mode {
 		case "", "aces", "reinhard", "filmic", "linear":
 			if mode == "" {
@@ -457,7 +638,8 @@ func (g *GPU) RenderShaderEx(source string, pixelW, pixelH int, logicalW, logica
 	if scale <= 0 {
 		scale = 1
 	}
-	prog, err := g.shaderProgram(source, opts.HDR, opts.Vertex)
+	hdrTarget := opts.HDR || linear
+	prog, err := g.shaderProgram(source, hdrTarget, opts.Vertex)
 	if err != nil {
 		return nil, err
 	}
@@ -478,12 +660,33 @@ func (g *GPU) RenderShaderEx(source string, pixelW, pixelH int, logicalW, logica
 	if err := g.queue.WriteBuffer(prog.uniform, 0, floatsToBytes(uniform)); err != nil {
 		return nil, fmt.Errorf("custom shader uniform: %w", err)
 	}
-	if err := g.ensureShaderBinding(prog, opts.Textures); err != nil {
+	params := opts.Params
+	if err := g.queue.WriteBuffer(prog.params, 0, floatsToBytes(params[:])); err != nil {
+		return nil, fmt.Errorf("custom shader params: %w", err)
+	}
+	inputs := opts.Inputs
+	if inputs == nil && len(opts.Textures) > 0 {
+		inputs = make([]ShaderInput, len(opts.Textures))
+		for i, d := range opts.Textures {
+			inputs[i] = ShaderInput{Data: d}
+		}
+	}
+	if err := g.ensureShaderBinding(prog, inputs); err != nil {
 		return nil, err
 	}
-	target, err := g.ensureShaderTarget(prog, pixelW, pixelH, opts.HDR)
-	if err != nil {
-		return nil, err
+	var target *shaderTarget
+	var targetView *wgpu.TextureView
+	if linear {
+		if err := g.ensureShaderOutput(linearOut, pixelW, pixelH); err != nil {
+			return nil, err
+		}
+		targetView = linearOut.view
+	} else {
+		target, err = g.ensureShaderTarget(prog, pixelW, pixelH, opts.HDR)
+		if err != nil {
+			return nil, err
+		}
+		targetView = target.view
 	}
 	enc, err := g.device.CreateCommandEncoder(nil)
 	if err != nil {
@@ -491,7 +694,7 @@ func (g *GPU) RenderShaderEx(source string, pixelW, pixelH int, logicalW, logica
 	}
 	pass, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
 		ColorAttachments: []wgpu.RenderPassColorAttachment{{
-			View: target.view, LoadOp: gputypes.LoadOpClear, StoreOp: gputypes.StoreOpStore,
+			View: targetView, LoadOp: gputypes.LoadOpClear, StoreOp: gputypes.StoreOpStore,
 			ClearValue: gputypes.Color{R: 0, G: 0, B: 0, A: 0},
 		}},
 	})
@@ -510,6 +713,9 @@ func (g *GPU) RenderShaderEx(source string, pixelW, pixelH int, logicalW, logica
 	}
 	if _, err := g.queue.Submit(cmdBuf); err != nil {
 		return nil, fmt.Errorf("custom shader submit: %w", err)
+	}
+	if linear {
+		return nil, nil
 	}
 	copyEnc, err := g.device.CreateCommandEncoder(nil)
 	if err != nil {

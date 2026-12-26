@@ -95,6 +95,7 @@ type modelTexture struct {
 	tex  *wgpu.Texture
 	view *wgpu.TextureView
 	gen  int
+	seq  uint64
 }
 
 type modelRenderer struct {

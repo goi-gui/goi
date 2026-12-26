@@ -661,10 +661,15 @@ type GPU struct {
 	customShaders map[string]*customShader
 	// Shader shared resources: sampler, white fallback texture and textures
 	// uploaded for goiTex0..3 inputs.
-	shaderSampler   *wgpu.Sampler
-	shaderWhiteTex  *wgpu.Texture
-	shaderWhiteView *wgpu.TextureView
-	shaderTextures  map[*img.Data]*modelTexture
+	shaderSampler    *wgpu.Sampler
+	shaderWhiteTex   *wgpu.Texture
+	shaderWhiteView  *wgpu.TextureView
+	shaderTextures   map[*img.Data]*modelTexture
+	shaderTextureSeq uint64
+	// shaderOutputs are the persistent linear Shader targets; they are released
+	// with the renderer or when their node leaves the tree.
+	shaderOutputs   map[*ShaderOutput]struct{}
+	shaderOutputSeq uint64
 	// model3d lazily owns the depth-buffered mesh pipeline and its GPU buffers.
 	model3d *modelRenderer
 	// hdrCaps records what the surface/adapter advertises for HDR output.
@@ -1581,6 +1586,11 @@ func (g *GPU) Release() {
 		sh.release()
 	}
 	g.customShaders = nil
+	for o := range g.shaderOutputs {
+		o.releaseResources()
+		o.g = nil
+	}
+	g.shaderOutputs = nil
 	for _, t := range g.shaderTextures {
 		if t.view != nil {
 			t.view.Release()

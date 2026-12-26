@@ -101,7 +101,7 @@ func (a *App) loadImages(tr *tree.Tree) {
 	a.hasMermaid = false
 	a.hasMaps = false
 	a.hasShaders = false
-	a.shaderStates = nil
+	a.releaseShaderStates()
 	a.hasModels = false
 	a.modelStates = nil
 	a.models = nil

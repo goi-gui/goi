@@ -4614,3 +4614,16 @@ second deadline covers an app that never draws.
   that return a local path and secure keyring storage remain unsupported because
   a page has neither a path or a non-plaintext secure store; background jobs run
   in memory when `DataDir` is empty.
+
+- **Custom Shaders expose goiParams and chain through GPU linear targets.** The
+  WGSL header always declares `goiParams: array<vec4f, 64>` at binding 6 with a
+  1 KB uniform buffer, written by `SetParams` without rebuilding the program,
+  pipeline, bind group or textures. `SetLinear(true)` renders into a per-node
+  persistent RGBA16Float target with no readback or bitmap, and `*Shader` inputs
+  bind another stage's stored texture view directly (RGBA16Float when linear,
+  RGBA8 uploaded frame otherwise). The UI scheduler topologically orders visible
+  shaders by their input edges so parents render before children in one frame,
+  each at most once; tree setters propagate dirty marks transitively through
+  `Shader` dependents, and Tarjan SCC detection reports cycles through `OnError`
+  and `Shader.Error` while skipping the blocked chain. Unreferenced or removed
+  stages release their stored textures and uploaded input views.
