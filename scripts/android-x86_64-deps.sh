@@ -14,12 +14,12 @@ if [ ! -f go.mod ]; then
 	exit 1
 fi
 
-go mod edit -replace github.com/gogpu/wgpu=github.com/goi-gui/wgpu@v0.35.7-goi.1
+go mod edit -replace github.com/gogpu/wgpu=github.com/goi-gui/wgpu@v0.35.7-goi.2
 go mod edit -replace github.com/go-webgpu/goffi=github.com/goi-gui/goffi@v0.6.8-goi.1
 
 cat <<'EOF'
 goi: added the patched GPU module replaces to go.mod:
 
-  replace github.com/gogpu/wgpu => github.com/goi-gui/wgpu v0.35.7-goi.1
+  replace github.com/gogpu/wgpu => github.com/goi-gui/wgpu v0.35.7-goi.2
   replace github.com/go-webgpu/goffi => github.com/goi-gui/goffi v0.6.8-goi.1
 EOF
